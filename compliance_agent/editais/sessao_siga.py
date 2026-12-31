@@ -48,6 +48,10 @@ _RX_CONVOCA = re.compile(r"solicit|convoc|apresent|enviar|envio|prazo|encaminh",
 
 # por que caiu, na ordem em que a frase decide (a 1ª que casa vence)
 CALOU = "não respondeu ou não enviou"
+# caiu sem motivo escrito DEPOIS de outra proposta ser classificada no mesmo lote: o pregoeiro encerra o julgamento e as que sobraram caem
+# juntas, em segundos (PE 080002/008913/2024: 14 às 09h31min40s, 15 s depois da classificada). Ficou atrás, não foi eliminada do páreo
+PRETERIDA = "já havia proposta classificada"
+_RX_CLASSIFICOU = re.compile(r"Proponente\s+.{3,190}?\s*Classificado para o (?:Lote|Item) (\d{1,3})", re.S)
 MOTIVOS = (
     ("pediu para sair", r"solicit\w+ (?:formalmente )?(?:a |sua )*(?:pr[óo]pria )?desclassifica|formalmente solicitou|desist|declin|pe(?:di\w*|ço) (?:a |nossa |minha )?desclassifica"),
     ("garantia de proposta não anexada", r"n[ãa]o\s+(?:\w+\s+){0,3}?(?:anex|apresent|envi|junt)\w*\s+(?:\w+\s+){0,2}?garantias?\s+d[ea]s?\s+propostas?"),
@@ -329,7 +333,9 @@ def _quedas(msgs: list[dict], lote: int | None) -> list[dict]:
                         and re.search(r"preg|governo|agente|equipe", x["autor"], re.I) and motivo(x["texto"]) == CALOU), None)
             porque = f"{exp['texto'][:300]} / {porque}" if exp else porque
         pedido = next((x for x in dela if _RX_CONVOCA.search(x["texto"]) and x not in falas), None)
-        out.append({"em": m["em"], "cnpj": cnpj, "nome": nome, "porque": porque[:600], "motivo": motivo(porque),
+        antes_dela = next((x for x in reversed(msgs[:i]) if (k := _RX_CLASSIFICOU.search(x["texto"])) and k[1] == c[3]), None)
+        preterida = not porque and antes_dela and (m["em"] - antes_dela["em"]).total_seconds() <= 900
+        out.append({"em": m["em"], "cnpj": cnpj, "nome": nome, "porque": porque[:600], "motivo": PRETERIDA if preterida else motivo(porque),
                     "min_desde_pedido": round((m["em"] - pedido["em"]).total_seconds() / 60) if pedido else None,
                     "min_de_chance": chance, "doc": m["doc"]})
     return out

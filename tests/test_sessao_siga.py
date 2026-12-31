@@ -200,3 +200,17 @@ def test_motivo_dado_na_fala_anterior_nao_se_perde():
     outra = d(12, 2, 0, "Sistema", "Proponente ALFA COMERCIO LTDA (11.111.111/0001-11) Desclassificado para o Lote 1.")
     assert S._quedas([diz, cai], 1)[0]["motivo"] is None
     assert S._quedas([fato, outra, diz, cai], 1)[1]["motivo"] is None
+
+
+def test_quem_caiu_depois_de_outra_ser_classificada_nao_foi_eliminado():
+    """080002/008913/2024: 14 quedas no mesmo segundo, 15 s depois da proposta classificada e antes de «Julgamento dos lances Encerrado»."""
+    from datetime import datetime as D
+    d = lambda mi, s, t, a="Sistema": {"em": D(2024, 9, 26, 9, mi, s), "autor": a, "texto": t, "doc": "1"}  # noqa: E731
+    ok = d(31, 25, "Proponente ALFA COMERCIO LTDA (11.111.111/0001-11) Classificado para o Lote 1.")
+    cai = d(31, 40, "Proponente BETA SERVICOS LTDA (22.222.222/0001-22) Desclassificado para o Lote 1.")
+    assert S._quedas([ok, cai], 1)[0]["motivo"] == S.PRETERIDA
+    # classificada de outro lote, queda sem classificada antes, e motivo escrito: nada muda
+    assert S._quedas([{**ok, "texto": ok["texto"].replace("Lote 1", "Lote 2")}, cai], 1)[0]["motivo"] is None
+    assert S._quedas([{**cai, "texto": cai["texto"].replace("BETA", "GAMA").replace("22.222", "33.333")}, cai], 1)[1]["motivo"] is None
+    dito = d(31, 30, "A BETA SERVICOS LTDA fica desclassificada: não apresentou o atestado.", "Pregoeiro")
+    assert S._quedas([ok, dito, cai], 1)[0]["motivo"] not in (None, S.PRETERIDA)

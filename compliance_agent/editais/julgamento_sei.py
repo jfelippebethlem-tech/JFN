@@ -24,7 +24,7 @@ from compliance_agent.detectores import coletor_ata as CA
 from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-7"
+VERSAO = "julg-8"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
 _RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)
@@ -48,6 +48,11 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
     if not lotes and not quedas:
         return None
     fora = {c for c, e in lotes.items() if all(e)} | {c for c in quedas if c not in lotes}
+    # quem só caiu porque outra já estava classificada não foi inabilitado; com lance menor que o da vencedora, continua na conta
+    caiu = [x for q in quadros.values() for x in q["quedas"] if x["cnpj"]]
+    barata = {p["cnpj"] for q in quadros.values() if (v := q.get("vencedor")) and v["lance"] for p in q["placar"].values()
+              if 0 < p["lance"] < v["lance"]}
+    fora -= {x["cnpj"] for x in caiu if x["motivo"] == SS.PRETERIDA} - {x["cnpj"] for x in caiu if x["motivo"] != SS.PRETERIDA} - barata
     det = [{"cnpj": c, "motivo": x["porque"], "diligencia": bool(_RX_DILIGENCIA.search(x["porque"]))}
            for c, x in quedas.items() if c in fora and x["porque"]]
     massa = max((m for q in quadros.values() if (m := SS.silencio_em_massa(q["quedas"]))), key=lambda m: m["n"], default=None)
