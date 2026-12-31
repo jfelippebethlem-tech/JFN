@@ -81,3 +81,18 @@ def test_rotinas_do_itcampo_rodam_na_vm1_para_nao_ficar_presas_na_fila():
     rot = grafo.carregar().rotinas
     for nome in ("atualizar_itcampo", "programas_seguranca_itcampo"):
         assert rot[nome].nos == ["vm1"] and "tools/atualizar_itcampo.sh" in rot[nome].comando
+
+
+def test_semanal_que_nunca_rodou_e_paga_pela_diaria(maquina):
+    """27/12/2026: a ficha da semanal de domingo não chegou a existir; sem ela rodar, ninguém criava a pendência."""
+    raiz, ligada, rodar = maquina
+    ligada.touch()
+    feita = raiz / "data/itcampo_atualizacao_semanal_em"
+    rc, _, pedidos = rodar("--diario")                                     # sem registro da última semanal
+    assert rc == 0 and "claude.cmd update" in pedidos and feita.is_file()
+    assert "claude.cmd update" not in rodar("--diario")[2]                 # paga uma vez só
+    velho = feita.stat().st_mtime - 8 * 86400
+    os.utime(feita, (velho, velho))
+    assert "claude.cmd update" in rodar("--diario")[2]
+    os.utime(feita, (velho, velho))
+    assert "--aplicar --seguranca" not in rodar("--simular")[2] and feita.stat().st_mtime == velho   # ensaio não conta como feita
