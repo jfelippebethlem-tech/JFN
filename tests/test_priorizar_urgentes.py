@@ -242,3 +242,15 @@ def test_tac_ja_provado_vai_por_ultimo_e_nada_sai_da_fila(con, esquema_tmp):  # 
     assert [_pr(con, f"fatos:{p}") for p in (so, mais, nao, dono)] == [56, 33, 40, 6]
     assert con.execute("SELECT count(*) FROM jobs WHERE estado = 'fila'").fetchone()[0] == 8
     assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 0
+
+
+def test_pericia_com_sinal_na_frente_e_sem_ob_atras(con, esquema_tmp):  # noqa: F811
+    con.execute(f"CREATE TABLE IF NOT EXISTS {esquema_tmp}.sinal_regra(processo_dig text, regra text, forca int)")
+    con.execute(f"DELETE FROM {esquema_tmp}.sinal_regra")
+    sinal, pago, sem, fraco, dono = (f"080002/00000{i}/2026" for i in range(1, 6))
+    con.execute(f"INSERT INTO {esquema_tmp}.sinal_regra VALUES ('0800020000012026', 'x', 2), ('0800020000042026', 'x', 1), ('0800020000042026', 'pago_por_tac', 3)")
+    for p, pr in ((sinal, 33), (pago, 33), (sem, 33), (fraco, 40), (dono, 6)):
+        fila.enfileirar(con, "periciar", f"periciar:{p}", {"processo": p}, prioridade=pr)
+    assert PU.pericia_por_rendimento(con, {pago, fraco}, esquema_tmp) == 2
+    assert [_pr(con, f"periciar:{p}") for p in (sinal, pago, sem, fraco, dono)] == [29, 33, 42, 40, 6]
+    assert PU.pericia_por_rendimento(con, set(), esquema_tmp) == 0                      # sem leitura de OB, ninguém recua
