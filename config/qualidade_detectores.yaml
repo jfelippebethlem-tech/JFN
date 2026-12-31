@@ -5924,6 +5924,45 @@ detectores:
     tier_motivo: n=8<30; amostra_nao_estratificada; ic95_sup=32.4%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.3244]
     manchete_efetiva: false
+  padrao.errata_sem_reabrir_prazo:
+    modulo: compliance_agent/padroes/errata_sem_reabrir_prazo.py
+    simbolo: varrer
+    afirma: "Errata muda a licitação e a sessão acontece sem correr de novo o prazo mínimo legal"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/errata_sem_reabrir_prazo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_errata_sem_reabrir_prazo.py::test_positivo_irm_errata_dois_dias_antes
+    controle_negativo: tests/test_padrao_errata_sem_reabrir_prazo.py::test_negativo_so_a_data_erro_formal_e_credenciamento
+    hipoteses_inocentes:
+    - hipotese: "Mudança que não afeta a proposta, com motivação escrita"
+      excluida_por: null
+    - hipotese: "Errata divulgada antes no SIGA, com assinatura posterior no SEI"
+      excluida_por: null
+    - hipotese: "Remarcação da sessão fora dos autos lidos"
+      excluida_por: null
+    dominio: "processos com errata de edital de licitação que muda mais que a data da sessão"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 12 achados do acervo do it-campo (39.963 pastas, 32 processos com errata que muda o edital), todos abertos na errata e na ata"
+      taxa: "0 leitura errada em 12, depois de cortadas cinco famílias (só a data; erro formal declarado; sessão suspensa no dia; certame adiado; aviso vizinho). Prova as datas; não mede se a mudança afetou a proposta"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/errata_sem_reabrir_prazo.py"
+      n: 12
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: edital_licitacao
+    especificacao: config/padroes/errata_sem_reabrir_prazo.yaml
+    tier: 2
+    tier_motivo: n=12<30; amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.2425]
+    manchete_efetiva: false
   padrao.autorizo_depois_da_ob:
     modulo: compliance_agent/padroes/autorizo_depois_da_ob.py
     simbolo: varrer

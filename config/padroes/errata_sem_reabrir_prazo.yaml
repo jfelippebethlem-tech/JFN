@@ -1,0 +1,22 @@
+id: errata_sem_reabrir_prazo
+nome: Errata muda a licitação e a sessão acontece sem correr de novo o prazo mínimo legal
+familia: edital_licitacao
+origem:
+  processo: SEI-150005/000005/2024
+  caso: irm-errata-dois-dias-antes-do-pregao
+norma:
+  - "Lei 14.133/2021, art. 55, I a IV e §1º (mudança no edital reabre o prazo, salvo se não afetar a proposta)"
+  - "Lei 8.666/1993, art. 21, §§2º e 4º"
+  - "Lei 10.520/2002, art. 4º, V (8 dias úteis)"
+sinal: >
+  Errata de edital, assinada ou publicada, que muda habilitação, objeto, planilha ou critério do lance, e a sessão veio antes do menor prazo legal contado dela: 8 dias úteis; concorrência da Lei 8.666, 30 dias corridos; tomada de preços, 15. Forte: a ata prova a sessão e correu até metade do prazo. Médio: a ata prova, com mais da metade. Fraco: só há a data anunciada, ou a errata só troca o modo de dar o lance.
+explicacoes_inocentes:
+  - "Mudança que não afeta a proposta, com motivação escrita"
+  - "Errata divulgada antes no SIGA, com assinatura posterior no SEI"
+  - "Remarcação da sessão fora dos autos lidos"
+controle_positivo: "SEI-150005/000005/2024 (errata 71801125, de 08/04/2024; ata 74253921, de 10/04/2024)"
+controle_negativo: "SEI-270042/000192/2021 (37724948, erro de digitação declarado) e SEI-080002/000344/2024 (105599926, sessão suspensa e remarcada para 15/08/2025)"
+nao_coberto:
+  - "Mudança feita por edital novo, sem documento chamado errata, retificação ou adendo"
+  - "Processo sem ata nem data de sessão nos autos (INDISPONÍVEL, não zero)"
+  - "Serviço ou obra pela Lei 14.133 com 8 ou 9 dias úteis: o prazo legal é maior, mas a regra usa o menor"
