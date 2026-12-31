@@ -22,6 +22,7 @@ import re
 from datetime import timedelta
 from difflib import SequenceMatcher
 
+from compliance_agent.dominio.data_assinatura import possivel
 from compliance_agent.padroes import _pagamento_comum as C
 from compliance_agent.padroes.autorizo_depois_da_ob import uteis
 
@@ -86,7 +87,7 @@ def ler_errata(texto: str, proc: str = "", publicacao: bool = False) -> dict | N
     muda = _mudancas(corpo)
     if not muda or _FORMAL.search(corpo):
         return None
-    ass = [d for x in _ASS.findall(t) if (d := C.data_br(x))]
+    ass = [d for x in _ASS.findall(t) if (d := C.data_br(x)) and possivel(d)]
     ds = ass or [d for g in _LOCAL.findall(inteiro) if (d := C.data_ymd(g[2], C.mes_num(g[1]), g[0]))]
     return {"em": min(ds), "muda": muda, "t": t, "assinada": bool(ass), "manteve": bool(_MANTEVE.search(corpo))} if ds else None
 

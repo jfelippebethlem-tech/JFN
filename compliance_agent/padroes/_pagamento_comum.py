@@ -248,7 +248,7 @@ def grep_candidatos(padrao: str, so: list[str] | None = None, limite: int | None
         # `nomes`: globs do NOME do .txt (derivado do título SEI: "024_nota_fiscal_….txt") — corta o I/O a quem o
         # detector leria de qualquer jeito.
         inc = [f"--include=*{n}*" for n in (nomes or [])]
-        r = subprocess.run(["nice", "-n", "19", "ionice", "-c2", "-n7", "grep", "-rliE", *inc, padrao, *alvo[i:i + 400]],
+        r = subprocess.run(["nice", "-n", "19", "ionice", "-c2", "-n7", "grep", "-RliE", *inc, padrao, *alvo[i:i + 400]],
                            capture_output=True, text=True, check=False)
         for linha in r.stdout.splitlines():
             m = re.search(r"sei_arquivo/([^/]+)/texto/(.+)$", linha)

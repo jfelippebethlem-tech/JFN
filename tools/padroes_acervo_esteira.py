@@ -14,6 +14,7 @@ decodifica): nenhum texto é copiado. Processo que a VM-1 arquivou fica como est
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -80,7 +81,12 @@ def montar(tag: str, texto: Path, caches: list[Path], destino: Path) -> int | No
         if not (lig.exists() and lig.samefile(p)):
             tmp = lig.with_name(lig.name + ".tmp")
             tmp.unlink(missing_ok=True)
-            os.link(p, tmp)
+            try:
+                os.link(p, tmp)
+            except OSError as e:                          # 31/12/2026: na VM-2 os textos moram noutro volume (btrfs)
+                if e.errno != errno.EXDEV:
+                    raise
+                os.symlink(p.resolve(), tmp)
             os.replace(tmp, lig)
     gravar_json(destino / tag / "manifest.json", {"processo": processo, "origem": "esteira", "docs": [d for d, _ in novos],
                                                   "total_arvore": len(docs)})

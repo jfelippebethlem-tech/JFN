@@ -68,3 +68,7 @@ def test_negativo_aviso_vizinho_na_pagina_do_diario():
 def test_concorrencia_da_8666_conta_30_dias_corridos():
     assert M.minimo("errata da concorrencia nacional 006/2023, lei federal 8.666/93") == (30, "dias corridos")
     assert M.minimo("errata da concorrencia eletronica 001/2025, lei 14.133") == (8, "dias úteis")
+
+
+def test_negativo_data_de_assinatura_impossivel_nao_conta():
+    assert M.ler_errata(IRM.replace("08/04/2024", "08/04/2222")) is None

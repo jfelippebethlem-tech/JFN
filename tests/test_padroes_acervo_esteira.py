@@ -2,6 +2,7 @@
 """24/12/2026: os padrões não viam processo capturado pela esteira nova (o texto do E4/E5 não vai a data/sei_arquivo)."""
 from __future__ import annotations
 
+import errno
 import json
 import re
 from pathlib import Path
@@ -95,3 +96,18 @@ def test_replica_nao_apaga_o_que_e_da_esteira_e_o_remoto_monta_antes_de_varrer()
     chamada = (RAIZ / "tools/padroes_no_itcampo.sh").read_text(encoding="utf-8")
     prazo = int(re.search(r"\n  padroes:.*?timeout_s: (\d+)", (RAIZ / "config/fluxo.yaml").read_text(encoding="utf-8"), re.S)[1])
     assert sum(int(x) for x in re.findall(r"timeout -k 60 (\d+)", chamada)) < prazo
+
+
+def test_textos_em_outro_disco_viram_atalho_e_a_busca_os_acha(tmp_path, monkeypatch, capsys):
+    """31/12/2026: na VM-2 os textos foram para um volume próprio; vínculo físico não atravessa disco, e `grep -r` não segue atalho."""
+    args, texto, arq = _mundo(tmp_path)
+    monkeypatch.setattr(PG, "ACERVO", arq)
+
+    def outro_disco(*_a, **_k):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    monkeypatch.setattr(E.os, "link", outro_disco)
+    assert E.main(args) == 0 and E.main(args) == 0
+    man = PG.manifesto(arq / TAG)
+    lig = arq / TAG / man["docs"][1]["texto"]
+    assert lig.is_symlink() and PG.ler(arq / TAG, man, PG.docs(man)[1]) == "NOTA FISCAL valor R$ 1.234,56"
+    assert PG.grep_candidatos("nota fiscal", so=[TAG]) == {TAG: [lig.name]}
