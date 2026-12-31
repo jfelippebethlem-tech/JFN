@@ -14,7 +14,8 @@ case "${1:-evidencias}" in
 esac
 mkdir -p data/backups
 arq="data/backups/${nome}_$(date +%Y%m%d).dump"
-if ! timeout 1800 ssh -o BatchMode=yes -o ConnectTimeout=20 vm2-ts \
+# 31/12/2026: a base foi a 34 GB e o teto de 30 min cortou a cópia (20 min na véspera)
+if ! timeout 5400 ssh -o BatchMode=yes -o ConnectTimeout=20 vm2-ts \
      "sudo -n -u postgres pg_dump -Fc -d $banco" > "$arq.tmp"; then
   echo "$(date '+%F %T') pg_dump falhou — backup NÃO feito (o anterior segue no armazenamento)"; rm -f "$arq.tmp"; exit 1
 fi

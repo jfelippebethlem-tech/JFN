@@ -675,7 +675,7 @@ rotinas:
     descricao: Backup diário do PG jfn_evidencias (pg_dump + nuvem)
     comando: [bash, tools/backup_evidencias_pg.sh]
     nos: [vm1]
-    timeout_s: 3600
+    timeout_s: 10800
     trava: data/locks/backup_evidencias_pg.lock
     volta: {nos: [], nota: 'sem volta: o dump roda da VM-1 contra o PG da VM-2 e guarda pela porta única'}
     efeito: {descricao: dump do dia gravado e copiado (linha 'dump ok' no log desta execução), log_contem: dump ok}
