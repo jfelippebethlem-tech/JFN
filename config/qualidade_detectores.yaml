@@ -5723,6 +5723,45 @@ detectores:
     tier_motivo: n=2<30; amostra_nao_estratificada; ic95_sup=65.8%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.6576]
     manchete_efetiva: false
+  padrao.boletim_rateado_por_igual:
+    modulo: compliance_agent/padroes/boletim_rateado_por_igual.py
+    simbolo: varrer
+    afirma: "Boletim de medição em que todos os itens avançam na mesma fração"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/boletim_rateado_por_igual.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_boletim_rateado_por_igual.py::test_positivo_ciep_todos_os_itens_a_7_89_por_cento
+    controle_negativo: tests/test_padrao_boletim_rateado_por_igual.py::test_negativo_preco_com_e_sem_bdi_e_folha_de_pagamento
+    hipoteses_inocentes:
+    - hipotese: "Parcela fixa prevista em contrato de preço global com cronograma linear"
+      excluida_por: null
+    - hipotese: "Boletim refeito depois só para repartir a nota"
+      excluida_por: null
+    - hipotese: "Serviço contínuo ou manutenção mensal: excluído por código"
+      excluida_por: null
+    dominio: "boletins de medição com contratado, medido, acumulado e saldo em valores, legíveis nos autos"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 5 processos que acenderam na primeira varredura do acervo da VM-1 (16.594 pastas); 3 abertos no original, os 2 restantes são a mesma folha analítica; a regra foi ajustada nesta amostra"
+      taxa: "4 falsos em 5 (preço com e sem BDI, FGTS da folha), excluídos por código; na segunda varredura só o caso de origem acende (54 processos com boletim lido)"
+      fonte_primaria: "boletim de medição nos autos (SEI)"
+      onde: "compliance_agent/padroes/boletim_rateado_por_igual.py"
+      n: 5
+      falsos: 4
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/boletim_rateado_por_igual.yaml
+    tier: 2
+    tier_motivo: n=5<30; amostra_nao_estratificada; ponto=80.0%>15%; ic95_sup=96.4%>25%; cobertura_desconhecida
+    fp_ic95: [0.3755, 0.9638]
+    manchete_efetiva: false
   padrao.parceria_parcela_sem_prova_de_execucao:
     modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
     simbolo: varrer

@@ -1,0 +1,21 @@
+id: boletim_rateado_por_igual
+nome: Boletim de medição em que todos os itens avançam na mesma fração
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-030001/086131/2024
+  caso: SEEDUC, CIEP 513, boletins 1 a 13 da reforma contratada pela associação de apoio à escola
+norma:
+  - Lei 4.320/1964, arts. 62 e 63 (liquidação pela prestação efetiva)
+  - Lei 14.133/2021, art. 140 (recebimento do objeto)
+  - Lei 8.666/1993, art. 73 (contratos antigos)
+sinal: >
+  Oito itens ou mais, de valores contratados distintos, com o medido igual à mesma fração do contratado (1% a 95%), ao centavo. Só entram linhas em
+  que contratado − acumulado = saldo. Forte: nenhum item foge. Médio: foge até um em cada dez.
+explicacoes_inocentes:
+  - "Parcela fixa prevista em contrato de preço global com cronograma linear"
+  - "Boletim refeito depois só para repartir a nota"
+  - "Serviço contínuo ou manutenção mensal: excluído por código"
+controle_positivo: SEI-030001/086131/2024 (boletim 99506056, 13 itens a 7,890%)
+controle_negativo: "SEI-330001/000749/2025 (99528388, preço com e sem BDI, 80,645% em todas as linhas); SEI-330001/000471/2025 (105380076, folha analítica, FGTS de 8%)"
+nao_coberto:
+  - "Boletim só com quantidades, sem as quatro colunas de valor, e boletim em imagem"
