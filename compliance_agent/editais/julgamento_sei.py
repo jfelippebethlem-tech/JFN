@@ -24,7 +24,7 @@ from compliance_agent.detectores import coletor_ata as CA
 from compliance_agent.dominio.processo_id import analisar
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-5"
+VERSAO = "julg-6"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
 _RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)

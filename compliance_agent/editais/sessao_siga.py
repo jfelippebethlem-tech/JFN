@@ -49,12 +49,12 @@ _RX_CONVOCA = re.compile(r"solicit|convoc|apresent|enviar|envio|prazo|encaminh",
 # por que caiu, na ordem em que a frase decide (a 1ª que casa vence)
 CALOU = "não respondeu ou não enviou"
 MOTIVOS = (
-    ("pediu para sair", r"solicit\w+ (?:formalmente )?(?:a |sua )*(?:pr[óo]pria )?desclassifica|formalmente solicitou|desist|declin"),
+    ("pediu para sair", r"solicit\w+ (?:formalmente )?(?:a |sua )*(?:pr[óo]pria )?desclassifica|formalmente solicitou|desist|declin|pe(?:di\w*|ço) (?:a |nossa |minha )?desclassifica"),
     ("garantia de proposta não anexada", r"n[ãa]o\s+(?:\w+\s+){0,3}?(?:anex|apresent|envi|junt)\w*\s+(?:\w+\s+){0,2}?garantias?\s+d[ea]s?\s+propostas?"),
-    (CALOU, r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex|renov|confirmarem)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
+    (CALOU, r"n[ãa]o\s+(?:\w+\s+){0,4}?(?:apresent|envi|respond|manifest|encaminh|anex|inser|renov|confirmarem)|aus[êe]ncia de (?:resposta|manifesta|envio)|"
                                     r"aus[êe]ncia de respostas?|(?:confirm|manifest)\w+ (?:\w+ )?anu[êe]ncia|renova\w+ (?:d?[aeo]s? )?(?:suas? )?propostas?|"
                                     r"transcorr\w+ o prazo|dentro do prazo|deix\w+ de (?:apresent|envi|encaminh)"),
-    ("preço dito inexequível", r"inexequ"),
+    ("preço dito inexequível", r"inexequ|irris[óo]ri"),
     ("preço acima do estimado", r"acima do (?:valor )?(?:estimad|m[áa]xim|refer)|superior ao (?:valor )?(?:estimad|m[áa]xim|refer)"),
     ("amostra ou catálogo reprovado", r"amostra|cat[áa]logo|prova de conceito"),
     ("atestado ou capacidade técnica", r"atestad|capacidade t[ée]cnic|qualifica[çc][ãa]o t[ée]cnic|acervo"),
@@ -324,6 +324,10 @@ def _quedas(msgs: list[dict], lote: int | None) -> list[dict]:
                       and (x in dela or re.search(r"inabilit|desclassific", x["texto"], re.I))), None)
         falas = perto or ([longe] if longe else [])
         porque = (c[4] or "").strip() or " / ".join(x["texto"][:300] for x in falas)
+        if not motivo(porque):      # «por descumprimento do item 7.1.4»: a explicação ficou numa fala anterior, da mesma queda
+            exp = next((x for x in reversed(antes) if (m["em"] - x["em"]).total_seconds() <= 300 and not (anterior and x["em"] <= anterior)
+                        and re.search(r"preg|governo|agente|equipe", x["autor"], re.I) and motivo(x["texto"]) == CALOU), None)
+            porque = f"{exp['texto'][:300]} / {porque}" if exp else porque
         pedido = next((x for x in dela if _RX_CONVOCA.search(x["texto"]) and x not in falas), None)
         out.append({"em": m["em"], "cnpj": cnpj, "nome": nome, "porque": porque[:600], "motivo": motivo(porque),
                     "min_desde_pedido": round((m["em"] - pedido["em"]).total_seconds() / 60) if pedido else None,

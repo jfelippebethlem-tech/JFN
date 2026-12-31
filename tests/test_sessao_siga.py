@@ -185,3 +185,18 @@ def test_nome_do_vencedor_em_duas_linhas_e_menor_lance_sem_explicacao():
     assert S.vencedores(venc.replace(" PE 031/26\n", " PE 031/26  PE 007/25\n"))["pregao"] is None       # duas abas: não diz qual
     linhas = "\n".join(S.bloco([("sei:1", "Mapa", MAPA), ("sei:2", "Vencedor", venc)]))
     assert "abaixo do vencedor e sem queda registrada" in linhas and "ALFA DO BRASIL" in linhas
+
+
+def test_motivo_dado_na_fala_anterior_nao_se_perde():
+    """330001/000414/2024 (teleférico): a fala da queda só cita o item do edital; o fato está na fala de antes."""
+    from datetime import datetime as D
+    d = lambda h, mi, s, a, t: {"em": D(2025, 7, 16, h, mi, s), "autor": a, "texto": t, "doc": "1"}  # noqa: E731
+    cai = d(12, 2, 31, "Sistema", "Proponente DELTA CONCRETOS LTDA (44.444.444/0001-44) Desclassificado para o Lote 1.")
+    diz = d(12, 2, 18, "Pregoeiro", "Sendo assim, tendo em vista o descumprimento do item 7.1.4 do Edital, a DELTA CONCRETOS LTDA está desclassificada.")
+    fato = d(12, 1, 49, "Pregoeiro", "Informamos que a proponente quinta classificada não encaminhou sua proposta de preços.")
+    q, = S._quedas([fato, diz, cai], 1)
+    assert q["motivo"] == S.CALOU and "não encaminhou" in q["porque"]
+    # sem fato dito, ou dito antes da queda de outra empresa, o motivo segue vazio: não se inventa
+    outra = d(12, 2, 0, "Sistema", "Proponente ALFA COMERCIO LTDA (11.111.111/0001-11) Desclassificado para o Lote 1.")
+    assert S._quedas([diz, cai], 1)[0]["motivo"] is None
+    assert S._quedas([fato, outra, diz, cai], 1)[1]["motivo"] is None
