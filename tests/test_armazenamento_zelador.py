@@ -2447,6 +2447,18 @@ def test_inventario_vazio_com_copias_no_indice_e_erro_e_nao_rebaixa(amb, monkeyp
     assert _copia(con, u.chave)["status"] == "sumida"
 
 
+def test_inventario_nao_julga_copia_conferida_depois_de_a_listagem_comecar(amb, monkeypatch):
+    """31/12/2026: a listagem do Drive durou 8 min; a cópia do compliance.db, conferida por md5 no meio, saiu «sumida» e o backup falhou."""
+    nuvem, con, u = _guardada(amb)
+
+    def listar(base, hash=True):
+        con.execute("UPDATE copias SET conferido_em='2999-01-01T00:00:00' WHERE chave=?", (u.chave,))
+        return [{"Path": "outra", "Size": 1}]
+    monkeypatch.setattr(nuvem, "listar", listar)
+    out = A.inventariar_nuvens(con, nuvem, {"gdrive": "gdrive:"})
+    assert _copia(con, u.chave)["status"] == "ok" and out["copias_sumidas_ou_divergentes"] == []
+
+
 def test_consolidar_legado_recusa_principal_vazio_com_copias_no_indice(amb, monkeypatch):
     nuvem, con, u = _guardada(amb)
     monkeypatch.setattr(nuvem, "listar", lambda base, hash=True:

@@ -2060,8 +2060,9 @@ def _guarda_copia(con: sqlite3.Connection, destino: str, prefixo: str = "") -> b
 def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str] | None = None) -> dict:
     """Foto do que existe em cada remoto (rclone lsjson -R) e marca cópias do índice que sumiram/divergem."""
     bases = bases or {n: c["raiz"] for n, c in NUVENS["remotos"].items()}
-    out = {}
+    out, inicio = {}, {}
     for nome, base in bases.items():
+        inicio[nome] = agora()
         if rc.orcamento is not None and nome in NUVENS["remotos"]:
             motivo = rc.orcamento.recusa(nome, custo_operacao(NUVENS["remotos"][nome].get("tipo", ""), "listar"))
             if motivo:                      # limite grátis do dia: não lista, não é "erro" — é recusa escalada
@@ -2088,8 +2089,10 @@ def inventariar_nuvens(con: sqlite3.Connection, rc: Rclone, bases: dict[str, str
         out[nome] = len(itens)
     # divergências: cópia 'ok' no índice que não aparece no inventário do remoto
     sumidas = []
-    for c in con.execute("SELECT c.chave, c.destino, c.bytes, c.url FROM copias c WHERE c.status='ok'").fetchall():
+    for c in con.execute("SELECT c.chave, c.destino, c.bytes, c.url, c.conferido_em FROM copias c WHERE c.status='ok'").fetchall():
         if not isinstance(out.get(c["destino"]), int) or c["destino"] not in NUVENS["remotos"]:
+            continue
+        if (c["conferido_em"] or "") > inicio[c["destino"]]:      # conferida depois de a listagem começar: a foto é mais velha que ela
             continue
         # pela url (16/12/2026: a cópia repetida pode ter sido reapontada para a igual que fica); a chave é o recuo
         cam = _relativo(c["destino"], c["url"] or "") or _prefixo_frio(c["destino"]) + c["chave"]
