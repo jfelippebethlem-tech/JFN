@@ -1,0 +1,22 @@
+id: autorizo_depois_da_ob
+nome: Autorização do pagamento assinada depois de a Ordem Bancária já ter sido emitida
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-330002/049477/2025
+  caso: der-omega-ob-antes-da-analise-e-da-autorizacao
+norma:
+  - "Lei 4.320/1964, arts. 62 e 64 (a ordem de pagamento é o despacho da autoridade, depois da liquidação)"
+  - "Lei estadual 287/1979, arts. 90 a 92"
+  - "Decreto-Lei 200/1967, art. 80 (responsabilidade do ordenador)"
+sinal: >
+  Despacho com assinatura eletrônica em que a autoridade autoriza a programação de desembolso, a liquidação ou o pagamento. Forte: cita a nota de liquidação e a última OB paga dela saiu 5 dias úteis antes ou mais. Médio: 3 ou 4 dias úteis; ou não cita NL e todas as OBs do processo, emitidas em até 10 dias, são de 3 dias úteis antes ou mais.
+explicacoes_inocentes:
+  - "Autorização anterior no próprio SIAFE ou por delegação, com o despacho só formalizando"
+  - "OB emitida e enviada ao banco depois do despacho"
+  - "Despacho redigido antes e assinado em lote depois"
+controle_positivo: "SEI-080001/014322/2024 (91764443, de 27/01/2025, para a 2024NL09917) e SEI-330002/049477/2025 (13/01/2026 × 2025OB05796, de 26/12/2025)"
+controle_negativo: "SEI-330002/016847/2026 (140056913, autoriza cancelar a OB) e SEI-050001/001591/2025 (122250845, narra o autorizo de outro documento)"
+nao_coberto:
+  - "Despacho sem assinatura eletrônica no texto"
+  - "Processo cujas OBs não estão na base (INDISPONÍVEL, não zero)"
+  - "Data do envio da OB ao banco"

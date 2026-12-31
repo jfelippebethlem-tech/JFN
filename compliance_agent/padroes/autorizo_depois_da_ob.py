@@ -1,0 +1,106 @@
+# -*- coding: utf-8 -*-
+"""Autorização do pagamento assinada depois de a Ordem Bancária já ter sido emitida.
+
+ORIGEM (caso do vault): DER × Omega, SEI-330002/049477/2025: OB em 26/12/2025 e o despacho «AUTORIZO a liquidação da despesa, com o competente pagamento» (122670510)
+em 13/01/2026. A mesma ordem trocada apareceu no Fundo Estadual de Saúde, onde o despacho cita a própria nota de liquidação: SEI-080001/014322/2024, despacho
+91764443, de 27/01/2025, autoriza a execução da programação de desembolso da 2024NL09917; a OB 2024OB19013, de R$ 6.000.000,00, é de 19/12/2024.
+
+SINAL: despacho com assinatura eletrônica em que a autoridade escreve «autorizo» a execução da programação de desembolso, a liquidação ou o pagamento.
+  · forte = o despacho cita a nota de liquidação e a última OB paga dessa mesma NL é de 5 dias úteis antes ou mais;
+  · medio = 3 ou 4 dias úteis; ou o despacho não cita NL, mas todas as OBs do processo saíram em até 10 dias, a última 3 dias úteis ou mais antes do primeiro «autorizo».
+Um ou dois dias úteis não acendem: é o tempo normal entre emitir a OB, assinar e enviar ao banco.
+Vale o PRIMEIRO «autorizo» de cada NL: o despacho repetido não conta (SEI-080001/019314/2024, 90112792 e 90929082).
+FORA (por código): autorização de compra, de adiantamento ou de cancelar a OB (SEI-330002/016847/2026, 140056913); despacho que só narra o autorizo de outro
+(SEI-050001/001591/2025, 122250845); valor escrito mais de 20% distante de todas as OBs.
+INOCENTES NÃO EXCLUÍDAS: autorização dada antes no próprio SIAFE ou por delegação, com o despacho só formalizando; OB emitida e enviada ao banco depois do despacho; assinatura
+em lote; despacho redigido antes e assinado depois. O achado prova a ordem das datas, não pagamento indevido. Pedir a trilha da OB no SIAFE (emissão, assinatura digital do ordenador e envio ao banco).
+Norma: Lei 4.320/1964 arts. 62 e 64; Lei estadual 287/1979 arts. 90 a 92; Decreto-Lei 200/1967 art. 80 (responsabilidade do ordenador).
+"""
+from __future__ import annotations
+
+import re
+
+from compliance_agent.detectores.e2_prazos import dias_uteis
+from compliance_agent.padroes import _pagamento_comum as C
+from compliance_agent.prazo_edital_pncp import feriados
+
+ID = "autorizo_depois_da_ob"
+FORTE_DIAS, MEDIO_DIAS, JANELA_OB = 5, 3, 10      # os dois primeiros em dias úteis
+_TIT = re.compile(r"autoriz|despacho de encaminhamento|solicita[çc][ãa]o de liquida|^\s*\d{7,9}\s*$", re.I)
+_FORA = re.compile(r"minuta|publica|aquisi|anexo", re.I)
+_AUTORIZO = re.compile(r"\bautorizo\b[^.]{0,140}(?:programac\w+ de desembolso|liquidac|pagamento)")
+_NAO = re.compile(r"adiantamento|\b(?:ao|do|no|o|pelo|apos) autorizo\b|autorizo (?:do|da|de) |autorizo[^.]{0,60}(?:aquisic|cancelamento|anulac|estorno)")
+_NL = re.compile(r"\b(20\d{2}nl\d{5})\b")
+_VALOR = re.compile(r"r\$\s*((?:\d{1,3}\.)*\d{1,3},\d{2})")
+_ASS = re.compile(r"assinado eletronicamente por .{3,160}?,?\s*em\s+(\d{2}/\d{2}/\d{4})")
+
+
+def uteis(ini, fim) -> int:
+    return dias_uteis(ini, fim, feriados(ini.year) | feriados(fim.year))
+
+
+def ler(texto: str) -> dict | None:
+    """{em, nls, valor} do despacho que autoriza o pagamento; `em` = primeira assinatura."""
+    t = C.norm(texto)
+    m = next((m for m in _AUTORIZO.finditer(t) if not _NAO.search(t[max(0, m.start() - 60):m.end()])), None)
+    dias = [d for x in _ASS.findall(t) if (d := C.data_br(x))]
+    if not m or not dias:
+        return None
+    perto = t[m.start():m.start() + 500]
+    v = _VALOR.search(perto)
+    return {"em": min(dias), "nls": {x.upper() for x in _NL.findall(perto)}, "valor": C.num(v[1]) if v else None}
+
+
+def julgar(despachos: list[dict], obs: list[dict]) -> list[dict]:
+    """[{grau, dias, despacho, obs}] de um processo. `obs` = OBs pagas com `nl`, `dia` e `valor`."""
+    out, por_nl = [], {}
+    for d in sorted(despachos, key=lambda d: d["em"]):
+        for nl in d["nls"]:
+            por_nl.setdefault(nl, d)
+    for nl, d in por_nl.items():
+        dela = [o for o in obs if o["nl"] == nl]
+        if dela and (dias := uteis(max(o["dia"] for o in dela), d["em"])) >= MEDIO_DIAS:
+            out.append({"grau": "forte" if dias >= FORTE_DIAS else "medio", "dias": dias, "despacho": d, "obs": dela, "nl": nl})
+    if por_nl or not despachos or not obs:
+        return out
+    d, fim = min(despachos, key=lambda d: d["em"]), max(o["dia"] for o in obs)
+    if (fim - min(o["dia"] for o in obs)).days > JANELA_OB or uteis(fim, d["em"]) < MEDIO_DIAS:
+        return []
+    if d["valor"] and not any(abs(o["valor"] - d["valor"]) <= 0.2 * d["valor"] for o in [*obs, {"valor": sum(o["valor"] for o in obs)}]):
+        return []
+    return [{"grau": "medio", "dias": uteis(fim, d["em"]), "despacho": d, "obs": obs, "nl": None}]
+
+
+def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
+    ds = [{**r, "doc": C.numero_doc(d)} for d in sel if not _FORA.search(str(d.get("titulo") or "")) and (r := ler(C.ler(pasta, man, d, teto=20000)))]
+    return ([{"processo": C.processo(pasta.name), "despachos": ds}] if ds else []), {"processos_com_autorizo_assinado": int(bool(ds))}
+
+
+def _obs(processos: list[str]) -> dict[str, list[dict]]:
+    con = C.con_ro()
+    try:
+        brutas = C.obs_pagas(con, processos)
+    finally:
+        con.close()
+    return {p: [{"numero": o["numero_ob"], "nl": o["nl"], "valor": float(o["valor"] or 0), "dia": d} for o in os if (d := C.data_br(o["data_emissao"]))] for p, os in brutas.items()}
+
+
+def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
+    brutos, cob, _ = C.varrer_acervo(_TIT, _do_processo, so, limite)
+    obs = _obs([b["processo"] for b in brutos]) if brutos else {}
+    cob["processos_sem_ob"] = sum(1 for b in brutos if not obs.get(b["processo"]))
+    achados = []
+    for b in brutos:
+        for r in julgar(b["despachos"], obs.get(b["processo"]) or []):
+            d, fim = r["despacho"], max(o["dia"] for o in r["obs"])
+            soma = round(sum(o["valor"] for o in r["obs"]), 2)
+            achados.append({
+                "processo": b["processo"], "grau": r["grau"], "dias_uteis_depois_da_ob": r["dias"], "valor_das_ob": soma,
+                "fato": f"{b['processo']}|{r['nl'] or 'processo'}",
+                "prova": (f"{d['doc']}: «autorizo» assinado em {d['em']:%d/%m/%Y}{', para a ' + r['nl'] if r['nl'] else ''}; OB {', '.join(o['numero'] for o in r['obs'][:4])}, "
+                          f"a última em {fim:%d/%m/%Y}, R$ {C.fmt(soma)}: {r['dias']} dias úteis antes da autorização"),
+                "porque": ("a ordem de pagamento é o despacho da autoridade; aqui ele veio depois da OB. Inocentes não excluídas: autorização anterior no SIAFE, OB enviada ao banco "
+                           "só depois, assinatura em lote. Prova a ordem das datas, não pagamento indevido. Pedir a trilha da OB no SIAFE"),
+                "fonte": "despacho de autorização nos autos (SEI) × OB do SIAFE"})
+    C.completar_com_ob(achados)
+    return C.resultado(ID, cob.get("processos_com_autorizo_assinado", 0), cob, achados, "data/sei_arquivo × SIAFE")

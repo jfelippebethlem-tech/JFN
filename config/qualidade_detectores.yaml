@@ -5924,6 +5924,45 @@ detectores:
     tier_motivo: n=8<30; amostra_nao_estratificada; ic95_sup=32.4%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.3244]
     manchete_efetiva: false
+  padrao.autorizo_depois_da_ob:
+    modulo: compliance_agent/padroes/autorizo_depois_da_ob.py
+    simbolo: varrer
+    afirma: "Autorização do pagamento assinada depois de a Ordem Bancária já ter sido emitida"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/autorizo_depois_da_ob.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_autorizo_depois_da_ob.py::test_positivo_fes_autoriza_39_dias_depois
+    controle_negativo: tests/test_padrao_autorizo_depois_da_ob.py::test_negativo_cancelar_a_ob_e_autorizo_de_outro_documento
+    hipoteses_inocentes:
+    - hipotese: "Autorização anterior no próprio SIAFE ou por delegação, com o despacho só formalizando"
+      excluida_por: null
+    - hipotese: "OB emitida e enviada ao banco depois do despacho"
+      excluida_por: null
+    - hipotese: "Despacho redigido antes e assinado em lote depois"
+      excluida_por: null
+    dominio: "processos com despacho de autorização de pagamento assinado e OB na base"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "25 dos 110 achados da VM-1 (16.594 pastas), abertos no despacho, inclusive os 17 médios sem NL"
+      taxa: "0 leitura errada em 25, depois de cortadas duas famílias (cancelamento de OB; autorizo de outro documento). Prova a ordem das datas; não mede irregularidade"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/autorizo_depois_da_ob.py"
+      n: 25
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/autorizo_depois_da_ob.yaml
+    tier: 2
+    tier_motivo: n=25<30; amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.1332]
+    manchete_efetiva: false
   padrao.item_medido_acima_do_contratado:
     modulo: compliance_agent/padroes/item_medido_acima_do_contratado.py
     simbolo: varrer

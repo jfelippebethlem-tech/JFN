@@ -230,6 +230,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.contrato_acima_do_ato": {"ob_siafe": "execucao"},
     "padrao.aditivo_antes_do_parecer": {"ob_siafe": "execucao"},
     "padrao.mesma_equipe_em_dois_contratos": {"ob_siafe": "execucao"},
+    "padrao.autorizo_depois_da_ob": {"ob_siafe": "execucao"},
     "padrao.item_medido_acima_do_contratado": {"ob_siafe": "execucao"},
     "padrao.memoria_de_outra_medicao": {"ob_siafe": "execucao"},
     "padrao.boletim_rateado_por_igual": {"ob_siafe": "execucao"},
