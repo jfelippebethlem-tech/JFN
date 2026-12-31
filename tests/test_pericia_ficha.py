@@ -76,6 +76,8 @@ def test_tac_do_processo_vai_na_ficha_e_o_de_outro_processo_nao():
 
     from compliance_agent.aplicacao.estagios import pericia_ficha as PF
     f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob, ug_emitente, ug_liquidante, data_emissao, valor, credor, nl, pd, processo, "
+              "status, status_envio, gd, tipo_regularizacao)")
     f.execute("CREATE TABLE doerj_tac (data_doe, numero_tac, fornecedor, valor, processo, objeto, data_assinatura)")
     f.executemany("INSERT INTO doerj_tac VALUES ('2026-09-28', ?, 'G', ?, ?, 'UPA', '24/09/2026')",
                   [("3021/2026", 1076636.82, "SEI-080002/025990/2026"), ("3004/2026", 503225.28, "SEI-080002/025989/2026")])

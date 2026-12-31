@@ -2,7 +2,19 @@
 CNPJ (credor genérico CG…, UG). Sem isso o «maior fornecedor» do Fundo Estadual de Saúde era um FUNDO MUNICIPAL."""
 import sqlite3
 
+import pytest
+
 from tools import site_dados as S
+
+
+@pytest.fixture(autouse=True)
+def _sem_o_motor_real(monkeypatch):
+    """Aqui se provam os números da compliance.db. Com o motor à mão, o teste lia a produção (93 s na VM-1) ou um PG vazio (VM-2)."""
+    from compliance_agent.fluxo import fila
+
+    def fora(*_a, **_k):
+        raise OSError("sem motor no teste")
+    monkeypatch.setattr(fila, "conectar", fora)
 
 
 def _con():
