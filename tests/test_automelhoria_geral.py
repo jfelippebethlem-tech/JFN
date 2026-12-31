@@ -115,7 +115,7 @@ def test_sensor_dados_aponta_platô_com_remedio(monkeypatch):
     monkeypatch.setattr(R, "lacunas_tfe", lambda exercicio=None: [])
     monkeypatch.setattr(R, "lacunas_ug", lambda exercicio: [("316100", 19, 533087075.5)])
     ps = A.sensor_dados_siafe()
-    assert ps[1]["assinatura"] == "dados:siafe_lacunas_ug" and "316100: 19 OBs" in ps[1]["detalhe"]
+    assert ps[1]["assinatura"] == "dados:siafe_lacunas_ug" and "316100: 19 OBs, R$ 533.087.075,50" in ps[1]["detalhe"]
     assert ps[0]["assinatura"] == "dados:siafe_dias_no_plato" and "21/10/2026=992" in ps[0]["detalhe"]
     assert "siafe_recoletar_dias.py --auto" in ps[0]["remediar"]
 

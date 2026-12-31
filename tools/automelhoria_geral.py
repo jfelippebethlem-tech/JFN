@@ -291,6 +291,7 @@ def sensor_rem() -> list[dict]:
 def sensor_dados_siafe() -> list[dict]:
     """Qualidade do DADO: dia do SIAFE parado no platô do teto (975–999 OBs) ainda não verificado. O remédio
     recoleta com o verificador corrigido e marca o dia como verificado (tools/siafe_recoletar_dias.py)."""
+    from compliance_agent.reporting.intel_base import moeda
     from tools.siafe_recoletar_dias import lacunas_tfe, lacunas_ug, nunca_conferidos, suspeitos
     out = []
     sus = suspeitos()
@@ -311,7 +312,7 @@ def sensor_dados_siafe() -> list[dict]:
                                ">> data/siafe_recoletar_dias.log 2>&1"))
     if ugs := lacunas_ug(datetime.now().year):
         out.append(_p("dados", "siafe_lacunas_ug", f"{len(ugs)} unidade(s) com pagamento alto no espelho TFE e fora do SIAFE",
-                      ", ".join(f"{ug}: {n} OBs, R$ {v:,.2f}" for ug, n, v in ugs[:6]),
+                      ", ".join(f"{ug}: {n} OBs, R$ {moeda(v)}" for ug, n, v in ugs[:6]),
                       remediar="a pós-coleta do diário do SIAFE recolhe sozinha (siafe_recoletar_dias.proximos_tfe)"))
     return out
 

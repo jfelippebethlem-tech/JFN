@@ -51,3 +51,11 @@ def test_negativo_medicao_no_ritmo_e_serie_mal_lida():
     assert M.julgar({k: 250000.0}, 1e6, 120) is None, "25% em 31 dos 120 dias é o ritmo do contrato"
     assert M.julgar({k: 900000.0, (date(2025, 2, 1), date(2025, 2, 28)): 900000.0}, 1e6, 360) is None, "soma maior que o contrato"
     assert M.julgar({k: 500000.0}, 1e6, None) is None, "sem prazo e sem histórico não se julga"
+
+
+def test_negativo_quadro_resumo_poe_o_acumulado_ao_lado_do_periodo():
+    """31/12/2026, SEI-510001/001210/2026, doc 23 (146498734): a 8ª medição foi de R$ 5.386,23; os R$ 4,8 milhões são o acumulado."""
+    t = "CONTRATO: 014/2026 01/10/2026 a 31/10/2026 R$ 4.872.984,20 Total do Saldo R$ 3.010.025,96 Sendo o valor devido à empresa"
+    assert M.ler(t)["medicoes"] == {}
+    t = "2ª Medição: Período 01/12/2025 à 15/12/2025, no valor de R$ 14.638.302,21 (Quatorze milhões"
+    assert list(M.ler(t)["medicoes"].values()) == [14638302.21]

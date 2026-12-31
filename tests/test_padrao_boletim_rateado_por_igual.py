@@ -40,3 +40,13 @@ def test_negativo_preco_com_e_sem_bdi_e_folha_de_pagamento():
     bdi = "".join(f"UN 24% 1,00 R$ {v} R$ {w} R$ 0,00 R$ 0,00 0,00 " for v, w in (("8.549,59 R$ 6.894,83", "8.549,59"), ("2.034,03 R$ 1.640,35", "2.034,03")))
     assert M.itens(bdi) == []
     assert M._TIT_FORA.search("Anexo 8 - Folha Analítica 24ª Medição (105380076)")
+
+
+def test_negativos_lidos_nos_autos_cronograma_fopag_e_fgts_dentro_da_medicao():
+    """31/12/2026: 4 dos 5 primeiros achados eram falsos (330001/000513/2025, 080001/000251/2025, 070002/022404/2025 e 007040/2024)."""
+    for titulo in ("Anexo 5 - Cronograma 9ª Medição (101476185)", "Planilha FOPAG 03/2025 (97264186)"):
+        assert M._TIT_FORA.search(titulo)
+    assert not M._TIT_FORA.search("Boletim Consolidado nº 01 (99506056)")
+    r = M.julgar(M.itens("".join(_linha(1000.0 * i, 80.0 * i) for i in range(1, 11))))
+    assert r["grau"] == "forte" and M.e_o_fgts(r, "Base de cálculo do FGTS") and not M.e_o_fgts(r, "Medição da obra")
+    assert not M.e_o_fgts(M.julgar(M.itens(CIEP)), "certidão do FGTS")

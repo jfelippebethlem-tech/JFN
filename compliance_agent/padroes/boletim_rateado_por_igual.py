@@ -7,6 +7,8 @@ itens medem 7,890% do contratado; no 13º, 5,317%. Demolição, telhado e pintur
 SINAL: linhas com quatro valores seguidos (contratado, medido, acumulado, saldo) que fecham a conta contratado − acumulado = saldo. Oito itens ou
 mais, de valores contratados distintos, com medido = fração × contratado, ao centavo, para a mesma fração (entre 1% e 95%). Linha de saldo zero não conta: o preço
 com e sem BDI (80,645%) imita o rateio (SEI-330001/000749/2025); o FGTS de 8% da folha analítica também (SEI-330001/000471/2025).
+31/12/2026, lidos nos autos os 5 primeiros achados: 4 eram falsos. O cronograma repete a parcela prevista pela metade (SEI-330001/000513/2025); a planilha
+FOPAG é folha de pagamento (SEI-080001/000251/2025); a folha de pessoal vem DENTRO do PDF da medição (SEI-070002/022404/2025 e 007040/2024, 8,000%).
   · forte = nenhum item foge da fração;   · medio = foge até um em cada dez.
 INOCENTES NÃO EXCLUÍDAS: pagamento por parcelas iguais previsto no contrato (preço global com cronograma linear); boletim refeito depois só para
 repartir a nota. Serviço contínuo medido por mês fica fora quando o título ou o texto diz manutenção. Indício, não acusação.
@@ -21,8 +23,9 @@ from compliance_agent.padroes import _pagamento_comum as C
 ID = "boletim_rateado_por_igual"
 MIN_ITENS, FRACAO_MIN, FRACAO_MAX, FOGEM_MEDIO = 8, 0.01, 0.95, 0.10
 _TIT = re.compile(r"boletim|medi[cç][aã]o|planilha", re.I)
-_TIT_FORA = re.compile(r"fotogr|folha|or[cç]ament|nota t[eé]cnica|cancelad|meteorol|ocorr", re.I)
+_TIT_FORA = re.compile(r"fotogr|folha|fopag|cronograma|or[cç]ament|nota t[eé]cnica|cancelad|meteorol|ocorr", re.I)
 _CONTINUO = re.compile(r"manuten[cç][aã]o (?:predial|preventiva)|servi[cç]os? cont[ií]nu", re.I)
+_FGTS = 0.08
 _V = r"((?:\d{1,3}\.)*\d{1,3},\d{2})(?![\d%])"
 _SEP = r"\s*(?:R\$)?\s*(?:\|\s*)?(?:R\$)?\s*"
 _LINHA = re.compile(r"(?<![\d.,])" + _V + "(?=" + _SEP + _V + _SEP + _V + _SEP + _V + ")")
@@ -56,6 +59,11 @@ def julgar(linhas: list[tuple[float, float]]) -> dict | None:
     return {"grau": "medio" if fogem else "forte", "fracao": f, "itens": len(its), "fogem": fogem}
 
 
+def e_o_fgts(r: dict, texto: str) -> bool:
+    """8,000% num documento que fala em FGTS: a folha de pessoal anexada à medição."""
+    return abs(r["fracao"] - _FGTS) < 5e-5 and re.search(r"\bFGTS\b", texto) is not None
+
+
 def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
     achs, lidos = [], 0
     for d in sel:
@@ -64,7 +72,8 @@ def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
         t = C.ler(pasta, man, d, teto=200000)
         its = itens(t)
         lidos += len(its) >= MIN_ITENS
-        if (r := julgar(its)) and not _CONTINUO.search(f"{d.get('titulo')} {t[:5000]}"):
+        r = julgar(its)
+        if r and not e_o_fgts(r, t) and not _CONTINUO.search(f"{d.get('titulo')} {t[:5000]}"):
             achs.append({**r, "doc": C.numero_doc(d)})
     cob = {"processos_com_boletim_lido": int(lidos > 0), "boletins_lidos": lidos}
     if not achs:

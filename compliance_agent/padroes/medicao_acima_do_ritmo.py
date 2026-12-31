@@ -37,7 +37,8 @@ _MIL = r"((?:\d{1,3}\.)+\d{3},\d{2})"
 _VALOR = re.compile(r"valor\s+(?:(?:total|global|atual|atualizado)\s+)*(?:do\s+contrato|contratual)\s*(?:atual(?:izado)?\s*)?[:=–-]?\s*(?:R\$)?\s*" + _MIL, re.I)
 _PRAZO = re.compile(r"\bprazo\s*(?:(?:total|contratual|do contrato|da obra|de execu[cç][aã]o(?: do contrato| da obra)?)\s*)*(?:[ée] de\s*)?[:–-]?\s*"
                     r"(\d{1,4})\s*(?:\([^)]{3,60}\)\s*)?(dias|meses)", re.I)
-_LISTA = re.compile(r"(\d{2}/\d{2}/\d{4})\s*(?:a|à|até|-|–)\s*(\d{2}/\d{2}/\d{4})\s*(?:,?\s*no valor de\s*)?R\$\s*((?:\d{1,3}\.)*\d{1,3},\d{2})(?!\s*%)", re.I)
+_LISTA = re.compile(r"(\d{2}/\d{2}/\d{4})\s*(?:a|à|até|-|–)\s*(\d{2}/\d{2}/\d{4})\s*(?:,?\s*no valor de\s*)?R\$\s*((?:\d{1,3}\.)*\d{1,3},\d{2})"
+                    r"(?!\s*%|\s*Total\s+(?:do\s+Saldo|Acumulado))", re.I)          # no quadro-resumo, o valor ao lado do período é o acumulado
 _BOLETIM = re.compile(r"(\d{2}/\d{2}/\d{4})\s*[aáà]\s*(\d{2}/\d{2}/\d{4}).{0,900}?saldo\s+acumulado\s+medido\s+" + _MIL + r"\s+" + _MIL
                       + r"\s+(-?[\d.]*\d,\d{2})\s+" + _MIL + r"\s+\d{1,3},\d{2}\s*%", re.I)
 _DECLARADO = re.compile(r"correspondente a\s*(\d{1,3},\d{1,2})\s*%\s*do contrato[^%]{0,80}?cronograma[^%]{0,260}?correspondente a\s*(\d{1,3},\d{1,2})\s*%", re.I)
