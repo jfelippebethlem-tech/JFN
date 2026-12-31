@@ -238,6 +238,22 @@ class P2CotacoesCombinadas(Detector):
             score = max(score, ancora("medio"))
             razoes.append("filiais do mesmo CNPJ contadas como cotações distintas (mesma empresa, sem disputa)")
 
+        # ── REGRA OBJETIVA 1c: cotante baixada ou inapta na data da cotação ──
+        paradas = [c for c in cotacoes if c.get("fora_de_atividade")]
+        valores["cotantes_fora_de_atividade"] = len(paradas)
+        for c in paradas:
+            f = c["fora_de_atividade"]
+            br = {k: f"{f[k][6:]}/{f[k][4:6]}/{f[k][:4]}" for k in ("desde", "cotou_em")}
+            res.add_evidencia(fonte=str(c.get("evidencia") or "cotação") + " × Receita Federal",
+                              trecho=f"{c.get('razao') or ''} ({c['cnpj']}) cotou em {br['cotou_em']}, {f['situacao']} desde {br['desde']}"
+                                     + (f"; há empresa ativa do mesmo ramo no mesmo endereço ({f['sucessora']}), aberta na época"
+                                        if f["sucessora"] else ""))
+        if paradas:
+            so_papel_velho = all(c["fora_de_atividade"]["sucessora"] for c in paradas)
+            score = max(score, ancora("fraco" if so_papel_velho else "medio"))
+            razoes.append("cotante com CNPJ baixado, mas com sucessora ativa no mesmo endereço (papel antigo?) — fraco"
+                          if so_papel_velho else "cotante baixada ou inapta na Receita na data em que cotou")
+
         # ── REGRA OBJETIVA 2: metadados PDF idênticos ──
         meta = self._cruzar_metadados(cotacoes)
         valores["metadados"] = meta["resumo"]

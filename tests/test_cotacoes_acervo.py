@@ -12,7 +12,8 @@ GRANA, GUARA, ORZ1, ORZ2, QUAT, JESB = ("02768278000139", "10910334000156", "111
 def _receita(p):
     con = sqlite3.connect(p)
     con.execute("create table estabelecimentos (cnpj text, cnpj_basico text, telefone1 text, correio_eletronico text,"
-                " endereco_norm text, complemento text)")
+                " endereco_norm text, complemento text, situacao_cadastral text, data_situacao text,"
+                " data_inicio_atividade text, cnae_principal text)")
     con.execute("create table empresas (cnpj_basico text, natureza_cod text, razao_social text)")
     linhas = [(GRANA, "2124667416", "", "RUA GRANA 298", "", "GRANA 298"),
               (GUARA, "2124667416", "", "RUA X 1", "", "GUARAILHA"),
@@ -22,7 +23,7 @@ def _receita(p):
               ("31736796000250", "2734216190", "registro@cmmcontabilidade.com.br", "RUA A 1", "", "FORTALEZA"),
               ("57768498000154", "2734216190", "registro@cmmcontabilidade.com.br", "RUA B 2", "", "PADUA")]
     for c, tel, em, end, comp, razao in linhas:
-        con.execute("insert into estabelecimentos values (?,?,?,?,?,?)", (c, c[:8], tel, em, end, comp))
+        con.execute("insert into estabelecimentos values (?,?,?,?,?,?,'ATIVA','20100101','20100101','1')", (c, c[:8], tel, em, end, comp))
         con.execute("insert into empresas values (?,?,?)", (c[:8], "1236" if "ESTADO" in razao else "2062", razao))
     con.commit(); con.close()
 
@@ -152,7 +153,7 @@ def test_telefone_de_escritorio_ou_coworking_nao_liga(tmp_path):
     _receita(tmp_path / "r.db")
     con = sqlite3.connect(tmp_path / "r.db")
     for i in range(6):
-        con.execute("insert into estabelecimentos values (?,?,?,?,?,?)",
+        con.execute("insert into estabelecimentos values (?,?,?,?,?,?,'ATIVA','20100101','20100101','1')",
                     (f"9000000{i}000100", f"9000000{i}", "2124667416", "", "", ""))
     con.commit(); con.close()
     cot = C.montar_cotacoes([_doc("Proposta GRANÁ", GRANA), _doc("Proposta GUARAILHA", GUARA)], tmp_path / "r.db")
@@ -230,7 +231,7 @@ def test_timbre_com_outro_endereco_nao_apaga_o_vinculo_do_cadastro(tmp_path):
     _receita(tmp_path / "r.db")
     con = sqlite3.connect(tmp_path / "r.db")
     for c in ("17578560000120", "17534095000126"):
-        con.execute("insert into estabelecimentos values (?,?,?,?,?,?)",
+        con.execute("insert into estabelecimentos values (?,?,?,?,?,?,'ATIVA','20100101','20100101','1')",
                     (c, c[:8], "", "", "MARECHAL BITENCOURT 154", "APT 303 BLC 1"))
         con.execute("insert into empresas values (?,?,?)", (c[:8], "3999", "ASSOC " + c[:4]))
     con.commit(); con.close()
@@ -246,7 +247,7 @@ def test_telefone_do_cadastro_usado_por_muitas_empresas_continua_fora(tmp_path):
     con = sqlite3.connect(tmp_path / "r.db")
     for n in range(C.TETO_USO_CONTATO + 3):
         c = ("17578560000120", "17534095000126")[n] if n < 2 else f"9{n:07d}000100"
-        con.execute("insert into estabelecimentos values (?,?,?,?,?,?)", (c, c[:8], "2135761621", "", "", ""))
+        con.execute("insert into estabelecimentos values (?,?,?,?,?,?,'ATIVA','20100101','20100101','1')", (c, c[:8], "2135761621", "", "", ""))
         con.execute("insert into empresas values (?,?,?)", (c[:8], "3999", f"ASSOC {n}"))
     con.commit(); con.close()
     b = ("VISUAL\nCNPJ: 17.578.560/0001-20\nTel: (21) 96835-6573\nTotal: R$ 60.000,00\n\n"
@@ -369,3 +370,46 @@ def test_filial_de_companhia_aberta_fora_da_base_local_tambem_nao_cruza_socios(t
     docs[0]["texto"] = "".join(f"EMPRESA {n}\nCNPJ: {c}\nR$ 1.000,00\n" for n, c in enumerate((QUAT, JESB)))
     cot = C.montar_cotacoes(docs, tmp_path / "r.db", tmp_path / "s.db")
     assert {c["cnpj"] for c in cot} == {QUAT, JESB} and [c["cnpj"] for c in cot if c.get("socios")] == [JESB]
+
+
+ILHA, EBIKON, EBIKON_LTDA, BLAUBERG = "07968932000171", "55418566000120", "60915706000105", "32834222000104"
+
+
+def _fora(tmp_path, cnpj, texto):
+    _receita(tmp_path / "r.db")
+    con = sqlite3.connect(tmp_path / "r.db")
+    for c, end, sit, desde, inicio, cnae in (
+            (ILHA, "ESTRADA DA CACUIA 1235 CACUIA 21921001", "INAPTA", "20260512", "20060424", "4530703"),
+            (EBIKON, "RUA CAETANO DA SILVA 144 CASCADURA 21381370", "BAIXADA", "20250502", "20240606", "4329103"),
+            (EBIKON_LTDA, "RUA CAETANO DA SILVA 00144 CASCADURA 21381370", "ATIVA", "20250520", "20250520", "4329103"),
+            (BLAUBERG, "RUA Z 9 CENTRO 28000000", "INAPTA", "20190220", "20190220", "7830200")):
+        con.execute("insert into estabelecimentos values (?,?,'','',?,'',?,?,?,?)", (c, c[:8], end, sit, desde, inicio, cnae))
+        con.execute("insert into empresas values (?,'2062','X')", (c[:8],))
+    con.commit(); con.close()
+    docs = [{"ref": "Proposta", "tipo": "pesquisa_precos", "texto": f"CNPJ {cnpj} {texto}"}, _doc("Proposta QUATTUOR", QUAT)]
+    cot = C.montar_cotacoes(docs, tmp_path / "r.db")
+    return cot[0]["fora_de_atividade"], REGISTRO["P2"].avaliar({"processo": "x/2026", "cotacoes": cot})
+
+
+def test_cotante_inapta_na_data_da_cotacao(tmp_path):
+    """Datas da Ilha 2000 (SAMU, SEI-080002/007349/2026); texto montado: nos autos a carta não traz o CNPJ."""
+    f, r = _fora(tmp_path, ILHA, "nos termos da Lei de 21/06/1993. Rio de Janeiro, 07 de julho de 2026")
+    assert f == {"situacao": "INAPTA", "desde": "20260512", "cotou_em": "20260707", "sucessora": ""}
+    assert r.status == "confirmado" and "07/07/2026, INAPTA desde 12/05/2026" in str(r.evidencia)
+
+
+def test_cotou_antes_da_inaptidao_ou_sem_data_nao_acende(tmp_path):
+    for i, t in enumerate(("Rio de Janeiro, 20 de dezembro de 2024", "sem data", "proposta de 01/12/2024, reapresentada em 07/07/2026")):
+        (tmp_path / str(i)).mkdir()
+        f, r = _fora(tmp_path / str(i), ILHA, t)
+        assert f is None and r.status == "descartado", t
+
+
+def test_inaptidao_lancada_na_data_da_abertura_nao_acende(tmp_path):
+    f, _ = _fora(tmp_path, BLAUBERG, "Rio de Janeiro, 06 de março de 2023")
+    assert f is None
+
+
+def test_cnpj_baixado_com_sucessora_no_mesmo_endereco_e_fraco(tmp_path):
+    f, r = _fora(tmp_path, EBIKON, "Rio de Janeiro, 31 de Agosto 2026")
+    assert f["sucessora"] == EBIKON_LTDA and "papel antigo" in r.motivo_refutacao and r.score <= 0.3

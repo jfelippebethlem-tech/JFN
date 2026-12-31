@@ -37,6 +37,10 @@ o caderno da ginástica (SEI-300001/001837/2025), com três pares de empresas pa
     de prateleira: Magazine Luiza × KaBuM) fica fora do cruzamento de sócios;
   • sócio ou dirigente vem de `socios_receita` e `socios_reverso` (compliance.db): documento mascarado E nome iguais;
   • filial só entra quando está na linha VIZINHA à outra no mapa: vira `filial_ao_lado_de`, nunca segunda empresa.
+
+COTANTE FORA DE ATIVIDADE (31/12/2026). Ambulâncias do SAMU (SEI-080002/007349/2026): uma das três cotantes estava inapta na
+Receita havia dois meses. Medido em 8.601 peças: 56 com data posterior à baixa ou à inaptidão, antes dos filtros. Ver `_fora_de_atividade`.
+LIMITE: exige CNPJ e data na MESMA peça. No próprio SAMU não acende: a carta não traz o CNPJ, e o mapa não traz a data.
 """
 from __future__ import annotations
 
@@ -45,6 +49,7 @@ import os
 import re
 import sqlite3
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from compliance_agent.cpf_cnpj import cnpj_valido
@@ -57,6 +62,10 @@ _RECEITA = Path(os.environ.get("JFN_RECEITA_DB") or Path(__file__).resolve().par
 _COMPLIANCE = Path(os.environ.get("JFN_COMPLIANCE_DB") or Path(__file__).resolve().parents[2] / "data" / "compliance.db")
 _CNPJ = re.compile(r"\b(\d{2})\.?(\d{3})\.?(\d{3})/?(\d{4})-?(\d{2})\b")
 _TITULO = re.compile(r"pesquisa de pre|cota[cç](?:[aã]o|[oõ]es)|or[cç]amento|mapa comparativo|planilha comparativa|proposta", re.I)
+_MESES = {m: i for i, m in enumerate("janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split(), 1)}
+_DATA = re.compile(rf"\b(\d{{1,2}})(?:[ºo°]?\s+de\s+({'|'.join(_MESES)}),?\s+(?:de\s+)?|/(\d{{1,2}})/)(20\d\d)\b", re.I)
+# data que não é a da cotação: norma citada, abertura da empresa, emissão de certidão
+_DATA_ALHEIA = re.compile(r"\blei\b|decreto|portaria|resolu|instru[çc]|constitu|abertura|nascim|emiss|emitid|registro|cadastr", re.I)
 _PRECO_PUBLICO = re.compile(r"sistemas? oficia|(?:contrata[çc][õo]es|contratos) similares|dom[íi]nio amplo|s[íi]tios eletr|inertes|"
                             r"notas fiscais|(?:banco|painel) de pre[çc]o|apostilamento", re.I)
 _TIPOS = ("pesquisa_precos", "planilha_preco", "proposta")
@@ -149,6 +158,48 @@ def _cadastro(con: sqlite3.Connection, cnpj: str) -> dict | None:
                         "contador": contador}}
 
 
+def _primeira_data(texto: str) -> str:
+    """A MENOR data da peça (AAAAMMDD), fora as de norma, abertura e certidão. "" = peça sem data."""
+    datas = []
+    for m in _DATA.finditer(texto):
+        mes = _MESES[m[2].lower()] if m[2] else int(m[3])
+        frase = re.split(r"[.;\n]\s", texto[max(0, m.start() - 40):m.start()])[-1]      # «Lei …/1993. Rio, 07 de julho»
+        if 1 <= mes <= 12 and 1 <= int(m[1]) <= 31 and not _DATA_ALHEIA.search(frase):
+            datas.append(f"{m[4]}{mes:02d}{int(m[1]):02d}")
+    return min(datas, default="")
+
+
+def _sucessora(con: sqlite3.Connection, cnpj: str, endereco: str, cnae: str, dia: str) -> str:
+    """CNPJ de outra raiz, mesmo ramo, rua, número e CEP, aberto a até 120 dias da baixa: a Ebikon virou Ltda. e o papel ficou velho."""
+    m = re.fullmatch(r"(\D+?)0*(\d+) (.*?)(\d{8})", endereco or "")
+    if not m:
+        return ""
+    baixa = datetime.strptime(dia, "%Y%m%d")
+    for outro, end, inicio in con.execute(
+            "SELECT cnpj, endereco_norm, data_inicio_atividade FROM estabelecimentos WHERE endereco_norm >= ? AND endereco_norm < ? "
+            "AND cnae_principal = ? AND cnpj_basico <> ? AND situacao_cadastral = 'ATIVA'", (m[1], m[1] + "~", cnae, cnpj[:8])):
+        n = re.fullmatch(r"(\D+?)0*(\d+) (.*?)(\d{8})", end or "")
+        if (n and (n[1], n[2], n[4]) == (m[1], m[2], m[4]) and re.fullmatch(r"\d{8}", inicio or "")
+                and abs((datetime.strptime(inicio, "%Y%m%d") - baixa).days) <= 120):
+            return outro
+    return ""
+
+
+def _fora_de_atividade(con: sqlite3.Connection, cnpj: str, texto: str) -> dict | None:
+    """A cotação é POSTERIOR à baixa ou à inaptidão? → {situacao, desde, cotou_em, sucessora}. None = não, ou não dá para afirmar.
+
+    Vale a menor data da peça. Situação com a MESMA data da abertura não conta: a Receita a lança para trás («inexistência de
+    fato» da Blauberg, 20/02/2019), e não se sabe o que constava no dia da cotação."""
+    r = con.execute("SELECT situacao_cadastral, data_situacao, data_inicio_atividade, endereco_norm, cnae_principal "
+                    "FROM estabelecimentos WHERE cnpj = ?", (cnpj,)).fetchone()
+    if not r or r[0] not in ("BAIXADA", "INAPTA") or not re.fullmatch(r"\d{8}", r[1] or "") or r[1] == r[2]:
+        return None
+    dia = _primeira_data(texto)
+    if not dia or dia <= r[1]:
+        return None
+    return {"situacao": r[0], "desde": r[1], "cotou_em": dia, "sucessora": _sucessora(con, cnpj, r[3], r[4], r[1])}
+
+
 def _socios(cotantes: list[dict], base: Path) -> None:
     """Põe em cada cotante `socios` = {documento mascarado|nome: entrada na sociedade, '' quando a base não traz}."""
     if not base.exists():
@@ -195,10 +246,11 @@ def montar_cotacoes(docs: list[dict], receita: Path | None = None, socios: Path 
                 cache[c] = _cadastro(con, c)
             return cache[c]
 
-        def incluir(c: str, ref: str) -> None:
+        def incluir(c: str, ref: str, texto: str) -> None:
             info = cadastro(c) or {"razao": "", "contato": {"telefone": "", "email": "", "endereco": "", "contador": ""}}
             cotantes[c] = {"cnpj": c, "razao": info["razao"], "contato": dict(info["contato"]),
-                           "cadastro": dict(info["contato"]), "contador": info["contato"]["contador"], "evidencia": ref}
+                           "cadastro": dict(info["contato"]), "contador": info["contato"]["contador"], "evidencia": ref,
+                           "fora_de_atividade": _fora_de_atividade(con, c, texto)}
 
         for d in alvo:
             texto, ref = d.get("texto") or "", str(d.get("ref") or "")
@@ -216,7 +268,7 @@ def montar_cotacoes(docs: list[dict], receita: Path | None = None, socios: Path 
                     if c[:8] in {k[:8] for k in cotantes} and c not in cotantes:
                         continue
                     if c not in cotantes:
-                        incluir(c, ref)
+                        incluir(c, ref, texto)
                     timbres[c] = {k: "" if v in comum else v for k, v in t.items()}
                     for k in ("telefone", "email"):
                         cotantes[c]["contato"][k] = timbres[c][k] or cotantes[c]["contato"][k]
@@ -224,7 +276,7 @@ def montar_cotacoes(docs: list[dict], receita: Path | None = None, socios: Path 
                 for n, (c, v) in enumerate(_linhas_do_mapa(texto)):
                     linhas.setdefault(c, []).append((ref, n, v))
             elif len(privados) == 1 and privados[0][:8] not in {k[:8] for k in cotantes}:
-                incluir(privados[0], ref)        # citação de passagem ou matriz com vários: não é cotação de um
+                incluir(privados[0], ref, texto)        # citação de passagem ou matriz com vários: não é cotação de um
         _enderecos_do_timbre(cotantes, timbres)
         for c in cotantes.values():
             for k, coluna in (("telefone", "telefone1"), ("email", "correio_eletronico")):

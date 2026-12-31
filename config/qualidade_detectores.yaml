@@ -1806,8 +1806,8 @@ detectores:
   det.P2CotacoesCombinadas:
     modulo: compliance_agent/detectores/p2_cotacoes_combinadas.py
     simbolo: P2CotacoesCombinadas
-    afirma: Indício de pesquisa de preços montada com cotações de empresas vinculadas entre si ou ao vencedor, ou de filiais do
-      mesmo CNPJ
+    afirma: Indício de pesquisa de preços montada com cotações de empresas vinculadas entre si ou ao vencedor, de filiais do
+      mesmo CNPJ, ou de empresa baixada ou inapta na data da cotação
     fonte:
     - sei_arquivo
     grava: processo_avaliacao (via compliance_agent/processo_360.py → coletor_edital.rodar_planejamento)
@@ -1840,6 +1840,10 @@ detectores:
       excluida_por: compliance_agent/sei/cotacoes_acervo.py:montar_cotacoes
     - hipotese: sócio comum que só entrou depois do processo (fraco), ou sem data de entrada (no máximo médio)
       excluida_por: compliance_agent/detectores/p2_cotacoes_combinadas.py:_socio_do_cadastro
+    - hipotese: cotante baixada cuja sucessora, no mesmo endereço e ramo, usou papel antigo (fraco)
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:_sucessora
+    - hipotese: cotação anterior à inaptidão, peça sem data, ou situação lançada pela Receita na data da abertura
+      excluida_por: compliance_agent/sei/cotacoes_acervo.py:_fora_de_atividade
     dominio: pesquisa de preços da fase de planejamento (IN SEGES 65/2021)
     fp_medida: null
     estado: ativo
