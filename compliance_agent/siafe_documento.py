@@ -406,9 +406,19 @@ async def _filtrar_ug(pg, ug: str, tbl: str = TBL, rotulo: str = "UG Emi") -> di
     return {"ok": True, "ug": ug}
 
 
-def perdidas(vistos: set[str], esperados=()) -> int:
-    """Quantos números a rolagem deixou passar: os que já se sabe que existem e não vieram, e os buracos de 3 ou mais na sequência da NE, NL, GD e OB.
+async def _total_declarado(pg, tbl: str = TBL) -> int | None:
+    """Quantas linhas o SIAFE diz que a consulta tem (`_rowCount`, o mesmo que a coleta da OB confere); None = a tela não disse."""
+    from tools.siafe_mapear import _ev
+    n = await _ev(pg, "()=>{const db=document.getElementById('" + tbl + ":tabViewerDec::db');"
+                      "const t=db&&db.querySelector('table[_rowCount]');return t?+t.getAttribute('_rowCount'):null;}")
+    return int(n) if isinstance(n, (int, float)) and n > 0 else None
+
+
+def perdidas(vistos: set[str], esperados=(), total: int | None = None) -> int:
+    """Quantos números a rolagem deixou passar. Com o total que o SIAFE declara, é a diferença; sem ele, os que já se sabe que existem e não vieram, e os buracos de 3 ou mais na sequência da NE, NL, GD e OB.
     31/12/2026: metade das fatias da 294200/2025 voltou com 90 de 100; o bloco que demora a carregar era pulado, e a fatia saía «pronta»."""
+    if total:
+        return max(0, total - len(vistos))
     falta = len(set(esperados) - vistos)
     por: dict[str, list[int]] = {}
     for n in vistos:
@@ -428,9 +438,9 @@ async def _colher(pg, regex, maxn: int = 20000, tbl: str = TBL, esperados=()) ->
     linhas: list[list[str]] = []
     for espera in (1100, 2500, 4000):
         antes = len(linhas)
-        await _passada(pg, regex, maxn, tbl, espera, vistos, linhas)
+        await _passada(pg, regex, maxn, tbl, espera, vistos, linhas, await _total_declarado(pg, tbl))
         # tela cheia no teto do servidor será fatiada: não adianta insistir nela
-        if not linhas or len(linhas) >= _PLATO or not perdidas(vistos, esperados) or (espera > 1100 and len(linhas) == antes):
+        if not linhas or len(linhas) >= _PLATO or not perdidas(vistos, esperados, await _total_declarado(pg, tbl)) or (espera > 1100 and len(linhas) == antes):
             break
         await _ev(pg, "()=>{const s=document.getElementById('" + tbl + ":tabViewerDec::scroller');"
                       "if(s){s.scrollTop=0;s.dispatchEvent(new Event('scroll',{bubbles:true}));}}")
@@ -438,20 +448,22 @@ async def _colher(pg, regex, maxn: int = 20000, tbl: str = TBL, esperados=()) ->
     return header, linhas
 
 
-async def _passada(pg, regex, maxn: int, tbl: str, espera: int, vistos: set[str], linhas: list[list[str]]) -> None:
-    """Uma descida do topo ao fim da tabela, somando em `vistos` e `linhas` o que ainda não tinha vindo."""
+async def _passada(pg, regex, maxn: int, tbl: str, espera: int, vistos: set[str], linhas: list[list[str]], total: int | None = None) -> None:
+    """Uma descida do topo ao fim da tabela, somando em `vistos` e `linhas` o que ainda não tinha vindo. Para quando fecha o `total` declarado."""
     from tools.siafe_mapear import _ev
     js_rows = (r"""()=>{const db=document.getElementById('""" + tbl + r""":tabViewerDec::db');const o=[];
         if(db)db.querySelectorAll('tr').forEach(tr=>{const t=[...tr.querySelectorAll('td')].map(td=>(td.innerText||'')
         .replace(/\s+/g,' ').trim());if(t.some(x=>x))o.push(t);});return o;}""")
     sc = tbl + ":tabViewerDec::scroller"
-    y, seco, limite = 0, 0, 10 if espera == 1100 else 60       # na repetição quase tudo já foi visto: «nada novo» não é o fim
+    y, seco, no_fim, limite = 0, 0, 0, 10 if espera == 1100 else 60       # na repetição quase tudo já foi visto: «nada novo» não é o fim
     while len(linhas) < maxn and seco < limite:
         novos = 0
         for r in await _ev(pg, js_rows):
             m = regex.search(" ".join(r[:2]))
             if m and m.group(0) not in vistos:
                 vistos.add(m.group(0)); linhas.append(r); novos += 1
+        if total and len(vistos) >= total:
+            break
         seco = 0 if novos else seco + 1
         geo = await _ev(pg, "()=>{const s=document.getElementById('" + sc + "');"
                             "return s?{sh:s.scrollHeight,ch:s.clientHeight}:null;}") or {"sh": 0, "ch": 700}
@@ -460,7 +472,9 @@ async def _passada(pg, regex, maxn: int, tbl: str, espera: int, vistos: set[str]
                   + ";s.dispatchEvent(new Event('scroll',{bubbles:true}));}}")
         await pg.wait_for_timeout(espera)
         if y >= geo["sh"] - geo["ch"] and not novos:
-            break
+            if not total or no_fim == 2:
+                break
+            no_fim, y = no_fim + 1, max(0, int(geo["sh"] - 3 * geo["ch"]))        # falta o último bloco: subir e descer refaz o pedido dele
 
 
 def _numeros(linhas: list[list[str]], regex) -> set[str]:
@@ -662,7 +676,7 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
     inicio = (prefixos_incrementais(base, a_partir) if a_partir else
               t["inicio"](exercicio) if t.get("inicio") else [f"{base}{d}" for d in range(10)])
     achados: set[str] = set()
-    work, fatias, total, capadas, com_buraco = inicio, {}, 0, [], {}
+    work, fatias, total, capadas, com_buraco, com_total = inicio, {}, 0, [], {}, 0
     ja_existem = conhecidos(tipo, ug_ckpt, exercicio) if ug_ckpt else []
     while work:
         if _passou(ate):               # para ENTRE fatias e sai pelo `finally` com logout: nunca no meio
@@ -676,6 +690,10 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
             continue
         await S._set_valor(pg, '[id*="table_rtfFilter:1"] input[type="text"]:visible', pref)
         await adf.wait(); await pg.wait_for_timeout(4000)
+        total_tela = await _total_declarado(pg, tbl)
+        if total_tela and (direto := _subdividir(pref, total_tela, len(base), _plato(tipo))):
+            work[:0] = direto                      # a tela já diz que passa do teto: as filhas a leem inteira
+            continue
         header, linhas = await _colher(pg, t["re"], tbl=tbl, esperados={n for n in ja_existem if n.startswith(pref)})
         if not _fatia_casa(linhas, pref, t["re"]):
             return {"ok": False, "etapa": "filtro_numero_nao_aplicou", "fatia": pref, "fatias": fatias,
@@ -687,7 +705,8 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
         if len(linhas) >= _plato(tipo):
             capadas.append(pref)               # profundidade máxima e ainda no teto: declarar, não esconder
         fatias[pref] = len(linhas)
-        if falta := perdidas(_numeros(linhas, t["re"]), {n for n in ja_existem if n.startswith(pref)}):
+        com_total += bool(total_tela)
+        if falta := perdidas(_numeros(linhas, t["re"]), {n for n in ja_existem if n.startswith(pref)}, await _total_declarado(pg, tbl)):
             com_buraco[pref] = falta               # três passadas e ainda falta número: dizer, não esconder
         achados |= _numeros(linhas, t["re"])
         total += ingerir(exercicio, header, linhas, tipo=tipo).get("ingeridas", 0)
@@ -701,7 +720,7 @@ async def _colher_fatiado(pg, t: dict, exercicio: int, tipo: str, ate: str | Non
         return {"ok": False, "etapa": "fatias_incompletas", "faltam": len(sumiram), "exemplos": sumiram[:5], "fatias": fatias,
                 "ingeridas": total}
     ckp.unlink(missing_ok=True)        # UG fechou: a próxima passada começa limpa
-    return {"ok": True, "fatias": fatias, "ingeridas": total, "capadas": capadas, "com_buraco": com_buraco, "retomadas": len(feitas)}
+    return {"ok": True, "fatias": fatias, "ingeridas": total, "capadas": capadas, "com_buraco": com_buraco, "com_total": com_total, "retomadas": len(feitas)}
 
 
 async def coletar_ug(ug: str, exercicio: int, tipo: str = "NE", ate: str | None = None,

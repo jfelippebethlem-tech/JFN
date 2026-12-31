@@ -265,6 +265,11 @@ def test_fatia_que_se_sabe_cheia_e_dividida_sem_ler(tmp_path, monkeypatch):
     for m, nome, f in ((S, "_esperar_linha_filtro", nada), (S, "_typeahead", nada), (S, "_set_valor", valor), (N, "_colher", colher)):
         monkeypatch.setattr(m, nome, f)
     monkeypatch.setattr(N, "ingerir", lambda *a, **kw: {"ingeridas": 3})
+
+    async def total(pg, tbl=None):
+        return 1000 if lidas[-1] == "2025NL9" else None
+
+    monkeypatch.setattr(N, "_total_declarado", total)
     monkeypatch.setattr(N, "registrar_fatia", lambda *a, **kw: None)
     monkeypatch.setattr(N, "_DB", db)
     monkeypatch.setattr(N, "_REPO", tmp_path)
@@ -273,7 +278,7 @@ def test_fatia_que_se_sabe_cheia_e_dividida_sem_ler(tmp_path, monkeypatch):
     t = {"re": re.compile(r"\b20\d\dNL\d{5}P?\b")}
     r = asyncio.run(N._colher_fatiado(pg, t, 2025, "NL", ug_ckpt="294200"))
     assert r["ok"] and not {"2025NL0", "2025NL00", "2025NL1", "2025NL10", "2025NL100"} & set(lidas)
-    assert {"2025NL000", "2025NL009", "2025NL01", "2025NL101", "2025NL11", "2025NL9"} <= set(lidas)
+    assert {"2025NL000", "2025NL009", "2025NL01", "2025NL101", "2025NL11", "2025NL9", "2025NL90"} <= set(lidas) and "2025NL9" not in r["fatias"]
 
 
 def test_bloco_que_demora_a_carregar_nao_se_perde(monkeypatch):
@@ -285,9 +290,11 @@ def test_bloco_que_demora_a_carregar_nao_se_perde(monkeypatch):
 
     nums = [f"2025NL197{n:02d}" for n in range(100)]
     pagina = type("P", (), {})()
-    pagina.y, pagina.passadas, pagina.esperas = 0, 1, []
+    pagina.y, pagina.passadas, pagina.esperas, pagina.total = 0, 1, [], None
 
     async def ev(pg, js):
+        if "_rowCount" in js:
+            return pg.total
         if "scrollHeight" in js:
             return {"sh": 2000, "ch": 400}
         if "scrollTop=" in js:
@@ -313,3 +320,10 @@ def test_bloco_que_demora_a_carregar_nao_se_perde(monkeypatch):
     assert len(linhas) == 100 and pagina.passadas == 2, "fatia inteira não paga a segunda passada"
     assert N.perdidas({"2025NL19700", "2025NL19703"}) == 0 and N.perdidas({"2025NL19700", "2025NL19711"}) == 10
     assert N.perdidas({"2025NL19700"}, {"2025NL19700", "2025NL19799"}) == 1 and N.perdidas({"25040001", "25040990"}) == 0
+    # o fim da fatia não deixa buraco na sequência; só o total declarado pela tela o denuncia
+    pagina.y, pagina.passadas, pagina.total, nums[:] = 0, 1, 100, [f"2025NL197{n:02d}" for n in range(50, 100)] + [f"2025NL198{n:02d}" for n in range(50)]
+    _, linhas = asyncio.run(N._colher(pagina, rx))
+    assert len(linhas) == 100 and N.perdidas({"2025NL19700"}, total=4) == 3 and N.perdidas({"2025NL19700", "2025NL19750"}, total=2) == 0
+    pagina.y, pagina.passadas, pagina.esperas = 0, 2, []
+    asyncio.run(N._colher(pagina, rx))
+    assert pagina.passadas == 2 and len(pagina.esperas) < 12, "fechou o total: para sem rolar até o fim"
