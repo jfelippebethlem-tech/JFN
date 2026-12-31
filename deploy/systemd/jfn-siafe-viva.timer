@@ -1,0 +1,9 @@
+[Unit]
+Description=SIAFE: a sessão vence com 30 min parada; recarrega a cada 10 min
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

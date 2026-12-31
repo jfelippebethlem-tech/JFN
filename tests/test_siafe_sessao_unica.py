@@ -156,7 +156,7 @@ def test_manter_nunca_faz_login_e_solta_a_ociosa(sis):
     antes = S._VIVA.read_text()
     assert asyncio.run(S.manter())["estado"] == "viva" and S._VIVA.read_text() == antes      # manter não conta como uso
     v = json.loads(antes)
-    S._VIVA.write_text(json.dumps(v | {"usada_em": v["usada_em"] - 4 * 3600}))
+    S._VIVA.write_text(json.dumps(v | {"usada_em": v["usada_em"] - (S.OCIOSA_H + 1) * 3600}))
     n = sis.ligacoes
     assert "deixo vencer" in asyncio.run(S.manter())["estado"] and sis.ligacoes == n
     S._VIVA.write_text(antes)
@@ -303,3 +303,13 @@ def test_grade_vazia_pelo_filtro_guardado_e_limpa_antes_de_desistir(monkeypatch)
     assert asyncio.run(M._navegar(Pg()))["ok"] is True and tela["limpezas"] == 1
     tela.update(filtrada=True, limpezas=0, carregando=True)              # ainda carregando: não se mexe no filtro
     assert asyncio.run(M._navegar(Pg()))["ok"] is False and tela["limpezas"] == 0
+
+
+def test_a_janela_e_mantida_por_relogio_proprio_e_nao_pela_fila():
+    """31/12/2026: na fila, o «manter» passou às 16h57, 20h37, 23h53 e 4h03; a sessão vence com 30 min parada."""
+    import re
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent
+    assert "siafe_ob_orcamentaria, --manter" not in (raiz / "config/fluxo.yaml").read_text()
+    minutos = int(re.search(r"OnUnitInactiveSec=(\d+)min", (raiz / "deploy/systemd/jfn-siafe-viva.timer").read_text())[1])
+    assert minutos <= 15 and "--manter" in (raiz / "deploy/systemd/jfn-siafe-viva.service").read_text()

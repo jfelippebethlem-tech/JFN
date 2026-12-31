@@ -22,7 +22,7 @@ LOOPBACK = {  # porta em 127.0.0.1 → rotinas ativas (config/fluxo.yaml) que a 
     5244: "nuvens_manter_vivas (OpenList: terabox/proton/mediafire)",
     9222: "doerj (chrome-jfn CDP)",
     9333: "vm_guard_navegador, verificacao_humana_manter (navegador-cdp)",
-    PORTA_JANELA: "siafe_manter_janela, siafe_runner_*, siafe_drenar_capados, siafe_status_releitura, siafe_gd",
+    PORTA_JANELA: "jfn-siafe-viva (temporizador), siafe_runner_*, siafe_drenar_capados, siafe_status_releitura, siafe_gd",
 }
 TAILNET_V4 = {
     ("100.74.228.51", 5432): "PG da VM-2",

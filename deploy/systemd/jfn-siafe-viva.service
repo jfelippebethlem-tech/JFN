@@ -1,0 +1,8 @@
+[Unit]
+Description=SIAFE: mantém viva a janela permanente (nunca faz login)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/ubuntu/JFN
+ExecStart=/home/ubuntu/JFN/.venv/bin/python -m compliance_agent.siafe_ob_orcamentaria --manter
+TimeoutStartSec=300

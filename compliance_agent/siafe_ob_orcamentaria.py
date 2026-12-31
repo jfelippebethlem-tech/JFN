@@ -1109,7 +1109,9 @@ PORTA_JANELA = 9444
 _UNIDADE_JANELA = "jfn-siafe-janela"
 _VIVA = _REPO / "data" / "siafe_sessao_viva.json"
 _VIVA_PADRAO = _VIVA
-OCIOSA_H = 3.0            # sem rotina usando há mais que isso, `manter` deixa a sessão vencer
+# 31/12/2026: `manter` era um job da fila e, com ela cheia, passava de 3 em 3 h (a sessão vence com 30 min parada): vencia de madrugada, cada
+# rotina gastava um login e o teto do dia acabava às 21h. Agora quem chama é o temporizador jfn-siafe-viva, a cada 10 min.
+OCIOSA_H = 14.0           # sem rotina usando há mais que isso, `manter` deixa a sessão vencer (cobre a noite inteira)
 
 
 def _ler_viva() -> dict:
