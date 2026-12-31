@@ -1,0 +1,22 @@
+id: cotantes_ligados
+nome: Empresas do mesmo dono ou do mesmo endereço cotaram na mesma pesquisa de preços
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-300001/001837/2025
+  caso: cbg-seel-mundial-ginastica-cotacoes-do-mesmo-dono
+norma:
+  - "Lei 14.133/2021, art. 23, §1º, IV (pesquisa direta com no mínimo três fornecedores)"
+  - "IN SEGES/ME 65/2021, art. 5º, IV"
+  - "Código Penal, art. 337-F (frustração do caráter competitivo), a apurar"
+sinal: >
+  Duas ou mais empresas que apresentaram cotação ou proposta no mesmo processo têm sócio em comum, a mesma sala, o mesmo telefone ou o mesmo e-mail, no papel ou no cadastro da Receita; ou duas filiais do mesmo CNPJ contam como cotações distintas. Forte: documentos próprios, com o sócio já nas duas na data. Médio: caderno de orçamentos sem item em comum demonstrado, ou sócio sem data de entrada.
+explicacoes_inocentes:
+  - "Empresas do mesmo grupo cotaram itens diferentes"
+  - "O vínculo do cadastro da Receita é posterior à cotação"
+  - "Hotéis da mesma rede consultados às claras"
+controle_positivo: "SEI-300001/001837/2025 (orçamentos 105285846 e 105434935), SEI-300002/000431/2024 (86021370) e SEI-270003/002432/2024 (89026808 e 91156283)"
+controle_negativo: "SEI-300001/002012/2026 (LOTHAR limpeza e LOTHAR segurança) e SEI-260007/002118/2026 (caderno de um só proponente)"
+nao_coberto:
+  - "Preço tirado de contrato, da internet ou de painel público: ninguém foi consultado"
+  - "Empresa baixada ou inapta na data em que cotou (o P2 vê; fica fora daqui)"
+  - "Cotação em imagem sem texto legível (INDISPONÍVEL, não zero)"

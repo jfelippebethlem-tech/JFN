@@ -69,7 +69,7 @@ _DATA_ALHEIA = re.compile(r"\blei\b|decreto|portaria|resolu|instru[çc]|constitu
 _PRECO_PUBLICO = re.compile(r"sistemas? oficia|(?:contrata[çc][õo]es|contratos) similares|dom[íi]nio amplo|s[íi]tios eletr|inertes|"
                             r"notas fiscais|(?:banco|painel) de pre[çc]o|apostilamento", re.I)
 _TIPOS = ("pesquisa_precos", "planilha_preco", "proposta")
-_EMAIL_CONTADOR = re.compile(r"contab|contador|escritorio|assessoria", re.I)
+_EMAIL_CONTADOR = re.compile(r"contab|contador|contax|escritorio|assessoria", re.I)
 
 _VALOR = re.compile(r"R\$\s*\d[\d.]*,\d\d")
 _LINHA_MAPA = re.compile(_CNPJ.pattern + r"[\s|;]{1,12}R\$\s*(\d[\d.]*,\d\d)")

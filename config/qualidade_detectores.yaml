@@ -5933,6 +5933,15 @@ detectores:
     - empresas_min (razão social e natureza na Receita)
     - ob_orcamentaria_siafe (_ob_paga)
     grava: data/padroes/concorrentes_mesmo_contato.json (via tools/padroes_varrer.py)
+  padrao.cotantes_ligados:
+    modulo: compliance_agent/padroes/cotantes_ligados.py
+    simbolo: varrer
+    afirma: "Empresas que cotaram no mesmo processo têm sócio, sala, telefone ou e-mail em comum"
+    fonte:
+    - data/sei_arquivo (cotações e propostas nos autos)
+    - receita_estab.db e socios_receita (cadastro e sócios da Receita)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/cotantes_ligados.json (via tools/padroes_varrer.py)
     consome:
     - compliance_agent/lex_fatos.py (padroes_do_alvo)
     - compliance_agent/lex_parecer.py
@@ -5958,6 +5967,25 @@ detectores:
       fonte_primaria: "documentos originais nos autos (SEI)"
       onde: "compliance_agent/padroes/concorrentes_mesmo_contato.py"
       n: 21
+    controle_positivo: tests/test_padrao_cotantes_ligados.py::test_positivo_mundial_de_ginastica
+    controle_negativo: tests/test_padrao_cotantes_ligados.py::test_caderno_de_um_proponente_e_preco_publico_nao_sao_cotacao
+    hipoteses_inocentes:
+    - hipotese: "Preço tirado de contrato de outro órgão, sem ninguém consultado"
+      excluida_por: compliance_agent/padroes/cotantes_ligados.py
+    - hipotese: "Empresas do mesmo grupo cotaram itens diferentes"
+      excluida_por: null
+    - hipotese: "O vínculo do cadastro da Receita é posterior à cotação"
+      excluida_por: null
+    - hipotese: "Hotéis da mesma rede consultados às claras"
+      excluida_por: null
+    dominio: "processos com cotação ou proposta de duas ou mais empresas, com texto legível"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 22 achados do acervo inteiro (41.300 pastas; 3.215 processos com duas ou mais cotantes)"
+      taxa: "0 falso em 22 depois dos cortes; os cortes foram feitos sobre a mesma amostra (100 na primeira passada)"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/cotantes_ligados.py"
+      n: 22
       falsos: 0
       estratificada: false
       cobertura: null
@@ -5967,6 +5995,11 @@ detectores:
     tier: 2
     tier_motivo: n=21<30; amostra_nao_estratificada; cobertura_desconhecida
     fp_ic95: [0.0, 0.1546]
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/cotantes_ligados.yaml
+    tier: 2
+    tier_motivo: n=22<30; amostra_nao_estratificada; cobertura_desconhecida
+    fp_ic95: [0.0, 0.1487]
     manchete_efetiva: false
   padrao.signatario_do_orgao_e_socio:
     modulo: compliance_agent/padroes/signatario_do_orgao_e_socio.py
