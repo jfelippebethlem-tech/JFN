@@ -1,0 +1,25 @@
+id: medicao_acima_do_ritmo
+nome: Medição que leva fatia do contrato muito maior que a do prazo que ela cobre
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-490001/000249/2026
+  caso: sehis-augusto-velloso-medicao-100-em-46-dias; emop-fb-chaves-placido-83-por-cento-em-25-dias; consorcio-copacabana-mis-um-quarto-da-obra-em-27-dias
+norma:
+  - Lei 4.320/1964, arts. 62 e 63 (liquidação pela prestação efetiva)
+  - Lei 14.133/2021, arts. 140 (recebimento) e 145 (vedação de pagamento antecipado)
+  - Lei 8.666/1993, arts. 40, XIV, e 73 (contratos antigos)
+sinal: >
+  Fatia (valor da medição ÷ valor do contrato) de 20% ou mais e ao menos 4 vezes o ritmo (dias do período ÷ prazo): médio; de 40% ou mais:
+  forte. Usa também o previsto e o executado acumulados que o cronograma da EMOP e a nota técnica da SEIOP trazem escritos. Sem prazo
+  nos autos, só médio, e só com valor por dia 4 vezes a mediana das outras medições (5 ou mais).
+explicacoes_inocentes:
+  - "Material caro entregue de uma vez (aço, luminárias, equipamentos)"
+  - "Obra de emergência em turnos seguidos"
+  - "Demolição e mobilização, que se concentram no início"
+  - "Medição que acerta serviço de meses anteriores (período acima de 45 dias fica fora por código)"
+  - "Cronograma desatualizado: o previsto não acompanhou a reprogramação autorizada"
+controle_positivo: SEI-490001/000249/2026 (135487241, 80,76% em 15 de 360 dias); SEI-330003/002184/2025 (111226753, 80,25% contra 11,77%); SEI-330001/000464/2025 (121267082, 24,49% em 27 de 467 dias)
+controle_negativo: SEI-330001/001005/2024 (78630277, Ponte do Pilar, 33,09% medidos contra 34,95% previstos)
+nao_coberto:
+  - "Contrato cujo valor e lista de medições só estão em imagem ou em planilha sem os rótulos lidos"
+  - "Medição no ritmo, mas sem execução (ver diario_de_obra_copiado e medicao_sem_verificacao_em_campo)"

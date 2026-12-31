@@ -5600,6 +5600,49 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.medicao_acima_do_ritmo:
+    modulo: compliance_agent/padroes/medicao_acima_do_ritmo.py
+    simbolo: varrer
+    afirma: "Medição que leva fatia do contrato muito maior que a do prazo que ela cobre"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/medicao_acima_do_ritmo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_medicao_acima_do_ritmo.py::test_positivo_boletim_da_sehis_com_prazo_da_ordem_de_inicio
+    controle_negativo: tests/test_padrao_medicao_acima_do_ritmo.py::test_negativo_ponte_do_pilar_abaixo_do_cronograma
+    hipoteses_inocentes:
+    - hipotese: "Material caro entregue de uma vez (aço, luminárias, equipamentos)"
+      excluida_por: null
+    - hipotese: "Obra de emergência em turnos seguidos"
+      excluida_por: null
+    - hipotese: "Demolição e mobilização, que se concentram no início"
+      excluida_por: null
+    - hipotese: "Medição que acerta serviço de meses anteriores (período acima de 45 dias fica fora por código)"
+      excluida_por: null
+    - hipotese: "Cronograma desatualizado: o previsto não acompanhou a reprogramação autorizada"
+      excluida_por: null
+    dominio: "processos de obra com valor do contrato e medições com período legíveis nos autos"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "6 dos 10 achados da varredura de 479 processos de obra (UG 330001, 330003, 330018, 4900, 1700, 5100), abertos no texto"
+      taxa: "0 falsos de leitura em 6; mérito a apurar em cada um"
+      fonte_primaria: "nota técnica, boletim e cronograma nos autos (SEI)"
+      onde: "compliance_agent/padroes/medicao_acima_do_ritmo.py"
+      n: 6
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/medicao_acima_do_ritmo.yaml
+    tier: 2
+    tier_motivo: n=6<30; amostra_nao_estratificada; ic95_sup=39.0%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.3903]
+    manchete_efetiva: false
   padrao.parceria_parcela_sem_prova_de_execucao:
     modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
     simbolo: varrer
