@@ -5,7 +5,7 @@
 Medido no dia: 44 regras de `data/padroes` com achado em 3.250 processos, e a perícia só via os 16 detectores do E10. O que uma
 regra provava era procurado de novo pelo modelo, ou não era visto.
 
-`publicar` (VM-1, onde os resultados chegam) lê `data/padroes/*.json` e `data/achados.db` e troca o conteúdo da tabela numa
+`publicar` (VM-1, onde os resultados chegam) lê `data/padroes/*.json`, `data/achados.db` e os cruzamentos com a folha (`_PESSOAS`) e troca o conteúdo da tabela numa
 transação; `do_processo` (qualquer nó) devolve no formato dos sinais do E10. É contexto calculado: não é documento dos autos
 e não pode ser citado. Regra que não se conseguiu ler mantém o que tinha publicado.
 
@@ -85,6 +85,80 @@ def dos_detectores(banco: Path) -> tuple[list[tuple], set[str]]:
              str(em or "")[:19]) for p, det, s, mot, ino, em in rows for n in _RX_PROC.findall(p or "")], lidas
 
 
+def _mes_br(d) -> str:
+    """'2026-04-15' → '15/04/2026'; '2026-04' → '04/2026'."""
+    return "/".join(reversed(str(d or "").split("-")))
+
+
+def _diretor_socio(j: dict):
+    for x in j["diretor_socio"]:
+        resumo = (f"{x['cargo'].lower()} de {x['unidade']}, no cargo desde {_mes_br(x['cargo_de']) or 'data não localizada'}, é «{x['qualificacao']}» de "
+                  f"{x['empresa']} desde {_mes_br(x['socio_de'])} (seis dígitos do CPF iguais na Receita e na folha do Estado). "
+                  + ("A empresa atende a unidade que a pessoa dirige" if x["mesma_unidade"] else "A empresa atende outras unidades do mesmo órgão"))
+        inocente = f"a empresa tem {x['socios']} sócios, {x['mesmo_dia']} com a mesma data de entrada: a cota pode ser só a forma de receber o plantão"
+        for p in x["processos"]:
+            yield p["processo"], "diretor_socio", 3 if x["mesma_unidade"] else 2, resumo, inocente
+
+
+def _atesta_e_recebe(j: dict):
+    for x in j["atesta_e_recebe"]:
+        perto = x["distancia"] is not None and abs(x["distancia"]) <= PERTO_MESES
+        forca = 1 if not x["cpf_confere"] else 3 if perto and "lista" in x["pecas"] else 2
+        por: dict[str, list[str]] = {}
+        for p, doc in x["docs_assina"]:
+            por.setdefault(p, []).append(doc)
+        meses = [_mes_br(m) for m in x["meses"]]
+        for p, docs in por.items():
+            yield p, "atesta_e_recebe", forca, (
+                f"quem {' e '.join(x['papeis'])} ({x['cargo'].lower()}; {', '.join(sorted(docs)[:3])}) consta na relação de pessoal de {x['empresa']} "
+                f"({', '.join(meses[:4]) or 'mês não lido'}; {x['docs'][0][1]} em {x['docs'][0][0]}); "
+                + ("seis dígitos do CPF iguais aos da folha do Estado" if x["cpf_confere"] else "só o nome confere")), (
+                f"assina para {x['empresas_que_assina']} empresa(s) de termo de ajuste; emprego antes ou depois do cargo não é emprego ao mesmo tempo")
+
+
+def _assina_pela_empresa(j: dict):
+    from compliance_agent.padroes._pagamento_comum import fmt
+    for x in j["itens"]:
+        if x["sem_fim_comercial"]:
+            continue
+        # cooperativa e fundação: quem assina é dirigente eleito, não dono
+        dono = not re.search(r"\bCOOPERATIVA\b|\bFUNDA[CÇ][AÃ]O\b|\bASSOCIA[CÇ][AÃ]O\b|\bINSTITUTO\b", x["empresa"] or "", re.I)
+        forca = 1 if not x["mesmo_orgao"] else 3 if dono and x["assinou_no_sei"] else 2
+        por: dict[str, list[dict]] = {}
+        for d in x["docs"]:
+            por.setdefault(d["processo"], []).append(d)
+        for p, ds in por.items():
+            yield p, "assina_pela_empresa", forca, (
+                f"quem representa {x['empresa']} no contrato ({ds[0]['doc_id']}, {_mes_br(ds[0]['em'])}) está na folha do Estado: {x['cargo']}, {x['orgao']} "
+                f"({x['folha_de']} a {x['folha_ate']}; seis dígitos do CPF iguais). Pago à empresa pelo mesmo órgão: R$ {fmt(x['pago_pelo_orgao'])}"), (
+                "licença, aposentadoria não publicada ou autorização"
+                + ("" if x["provado_na_data"] else "; a folha coletada não cobre a data da assinatura: conferir na ficha funcional"))
+
+
+PERTO_MESES = 3
+# Cruzamentos com a folha do Estado que gravam JSON próprio. 31/12/2026: rodavam e iam só ao painel; seis casos do vault (diretor
+# sócio, atesto de ex-empregado, médico da SES que assina pela clínica) contavam como «sem regra» com o achado já gravado.
+_PESSOAS = {"pessoas_tac.json": {"diretor_socio": _diretor_socio, "atesta_e_recebe": _atesta_e_recebe},
+            "assina_pela_empresa.json": {"assina_pela_empresa": _assina_pela_empresa}}
+
+
+def de_pessoas(pasta: Path) -> tuple[list[tuple], set[str]]:
+    """O resumo leva cargo, empresa e documento, nunca o nome da pessoa."""
+    linhas, lidas = [], set()
+    for nome, regras in _PESSOAS.items():
+        try:
+            j = json.loads((pasta / nome).read_text(encoding="utf-8"))
+            em = str(j.get("em") or "")[:19]
+            novas = {regra: [(_digitos(p), regra, f, _texto(r)[:600], _texto(i)[:300], em) for p, regra, f, r, i in ler(j)] for regra, ler in regras.items()}
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"sinais_regras: {nome} ilegível, fica o publicado antes: {type(e).__name__} {e}", file=sys.stderr)
+            continue
+        for regra, ls in novas.items():
+            lidas.add(regra)
+            linhas += ls
+    return linhas, lidas
+
+
 def numerar(linhas: list[tuple]) -> list[tuple]:
     """Sem repetir texto, os mais fortes primeiro, até `MAX_POR_REGRA` por regra e processo."""
     vistos, conta, out = set(), {}, []
@@ -107,7 +181,8 @@ def publicar(con=None, raiz: Path = RAIZ) -> dict:
     from compliance_agent.aplicacao.estagios import detectar as D
     a, ra = dos_padroes(raiz / "data" / "padroes")
     b, rb = dos_detectores(raiz / "data" / "achados.db")
-    linhas, regras = numerar(a + b), sorted(ra | rb)
+    c, rc = de_pessoas(raiz / "data")
+    linhas, regras = numerar(a + b + c), sorted(ra | rb | rc)
     if not regras:
         raise RuntimeError("nenhuma regra lida: a tabela fica como está")
     proprio, con, t = con is None, con or D.conectar({}), _tabela()

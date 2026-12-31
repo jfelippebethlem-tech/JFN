@@ -91,3 +91,29 @@ def test_corrida_refaz_e_push_demorado_nao_vira_nao_aplicado(tmp_path, monkeypat
     assert E.reaplicar(ledger, repo) == 1 and len(chamadas) == 4
     assert ledger["x"]["aplicacao"]["aplicado"] and "PUSH falhou" in ledger["x"]["aplicacao"]["motivo"]
     assert (repo / "b.txt").exists() and E.pendentes(ledger, repo) == []
+
+
+def test_cruzamentos_com_a_folha_viram_sinal_sem_o_nome_da_pessoa(tmp_path):
+    """31/12/2026: diretor sócio, atesto de ex-empregado e servidor que assina pela clínica rodavam e só iam ao painel."""
+    socio = {"nome": "FULANA INVENTADA DE TAL", "cnpj_raiz": "1", "empresa": "CLINICA X LTDA", "cargo": "DIRETOR ASSISTENCIAL", "unidade": "UPA 24H Y",
+             "cargo_de": "2023-09-21", "socio_de": "2023-06-05", "qualificacao": "Sócio", "socios": 53, "mesmo_dia": 10, "mesma_unidade": True,
+             "processos": [{"processo": "080002/008655/2024"}]}
+    recebe = {"nome": "BELTRANO INVENTADO DE TAL", "empresa": "LIMPEZA Z LTDA", "cpf_confere": True, "cargo": "DIRETOR", "papeis": ["atestou"], "distancia": 0,
+              "pecas": ["lista"], "empresas_que_assina": 1, "meses": ["2026-06"], "docs": [["080002/019104/2026", "sei:2"]],
+              "docs_assina": [["080002/008575/2026", "sei:1"]]}
+    assina = {"nome": "SICRANO INVENTADO DE TAL", "empresa": "CLINICA W LTDA", "orgao": "SECRETARIA DE SAUDE", "cargo": "MÉDICO", "folha_de": "2026-06",
+              "folha_ate": "2026-12", "provado_na_data": False, "assinou_no_sei": True, "mesmo_orgao": True, "sem_fim_comercial": False,
+              "pago_pelo_orgao": 75135763.78, "docs": [{"em": "2026-03-26", "processo": "080001/014855/2026", "doc_id": "sei:3", "externo": True}]}
+    (tmp_path / "pessoas_tac.json").write_text(json.dumps({"em": "2026-12-31T06:00:00", "diretor_socio": [socio, {**socio, "mesma_unidade": False}],
+                                                           "atesta_e_recebe": [recebe, {**recebe, "cpf_confere": False}, {**recebe, "distancia": 12}]}))
+    itens = [assina, {**assina, "empresa": "COOPERATIVA DE TRABALHO V"}, {**assina, "sem_fim_comercial": True}, {**assina, "mesmo_orgao": False}]
+    (tmp_path / "assina_pela_empresa.json").write_text(json.dumps({"itens": itens}))
+    linhas, lidas = SR.de_pessoas(tmp_path)
+    assert lidas == {"diretor_socio", "atesta_e_recebe", "assina_pela_empresa"}
+    assert [(x[0], x[1], x[2]) for x in linhas] == [
+        ("0800020086552024", "diretor_socio", 3), ("0800020086552024", "diretor_socio", 2), ("0800020085752026", "atesta_e_recebe", 3),
+        ("0800020085752026", "atesta_e_recebe", 1), ("0800020085752026", "atesta_e_recebe", 2), ("0800010148552026", "assina_pela_empresa", 3),
+        ("0800010148552026", "assina_pela_empresa", 2), ("0800010148552026", "assina_pela_empresa", 1)]
+    assert "INVENTAD" not in json.dumps(linhas) and "R$ 75.135.763,78" in linhas[5][3] and "ficha funcional" in linhas[5][4]
+    (tmp_path / "pessoas_tac.json").write_text("{")
+    assert SR.de_pessoas(tmp_path)[1] == {"assina_pela_empresa"}          # o ilegível não apaga o que estava publicado
