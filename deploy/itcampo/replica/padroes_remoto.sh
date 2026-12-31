@@ -22,12 +22,16 @@ main() {
     timeout 600 nice -n 15 rsync -az --prune-empty-dirs --rsync-path="nice -n 19 ionice -c3 rsync" --include='integra_*/' \
         --include='integra_*/manifest.json' --exclude='*' "$no-ts:JFN-worker/data/sei_cache/" ~/jfn-replica/manifestos/$no/ \
         || echo "{\"ev\":\"manifestos_falhou\",\"no\":\"$no\"}"
-    # e o texto que só a outra máquina leu (31/12/2026: 194.292 documentos de 16.752 processos). Só o que falta aqui: --compare-dest
-    # pula o que o sei_texto daqui já tem, e o que veio antes fica na pasta. A 1ª vez são ~5 GB; se o tempo acabar, a próxima continua.
-    mkdir -p ~/jfn-replica/texto_de_fora
-    timeout 900 nice -n 15 ionice -c3 rsync -a --size-only --prune-empty-dirs --compare-dest="$B/data/sei_texto/" \
-        --rsync-path="nice -n 19 ionice -c3 rsync" --include='*/' --include='sei_*.e4.json' --include='sei_*.e5.json' --exclude='*' \
-        "$no-ts:JFN-worker/data/sei_texto/" ~/jfn-replica/texto_de_fora/ || echo "{\"ev\":\"textos_falhou\",\"no\":\"$no\"}"
+    # e o texto que só a outra máquina leu (31/12/2026: 263.819 documentos na VM-2). A lista é por documento (tools.textos_de_fora), não por
+    # arquivo. A 1ª vez são ~5 GB; se o tempo acabar, a próxima continua, porque o que já veio conta como «aqui».
+    local T=~/jfn-replica/texto_de_fora L=~/jfn-replica/.textos
+    mkdir -p "$T"
+    local lista='find . -name "sei_*.e[45].json" -printf "%s %P\n"'
+    { ( cd "$B/data/sei_texto" && nice -n 15 ionice -c3 bash -c "$lista" ); ( cd "$T" && bash -c "$lista" ); } > "$L.aqui"
+    ssh -n -o BatchMode=yes "$no-ts" "cd JFN-worker/data/sei_texto && nice -n 19 $lista" > "$L.la"
+    ( cd "$C" && PYTHONPATH="$C" .venv/bin/python -m tools.textos_de_fora "$L.aqui" "$L.la" ) > "$L.lista"
+    timeout 900 nice -n 15 ionice -c3 rsync -a --files-from="$L.lista" --rsync-path="nice -n 19 ionice -c3 rsync" \
+        "$no-ts:JFN-worker/data/sei_texto/" "$T/" || echo "{\"ev\":\"textos_falhou\",\"no\":\"$no\"}"
   done
   # processo que só a esteira leu (texto do E4/E5 em ~/JFN-worker) entra na réplica por ligação física
   ( cd "$C" && PYTHONPATH="$C" nice -n 15 ionice -c3 .venv/bin/python -m tools.padroes_acervo_esteira --texto "$B/data/sei_texto" ~/jfn-replica/texto_de_fora \

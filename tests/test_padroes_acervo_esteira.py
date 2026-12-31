@@ -124,4 +124,13 @@ def test_texto_lido_em_outra_maquina_entra(tmp_path, capsys):
     assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["sem_manifesto"] == 1
     assert [d["i"] for d in json.loads((arq / TAG / "manifest.json").read_text())["docs"]] == [0, 1, 4]
     rem = (RAIZ / "deploy/itcampo/replica/padroes_remoto.sh").read_text(encoding="utf-8")
-    assert rem.index("--compare-dest") < rem.index("-m tools.padroes_acervo_esteira") and rem.count("jfn-replica/texto_de_fora") == 3
+    assert rem.index("-m tools.textos_de_fora") < rem.index("-m tools.padroes_acervo_esteira") and rem.count("jfn-replica/texto_de_fora") == 2
+
+
+def test_so_vem_de_fora_o_documento_que_falta_e_nao_a_outra_captura():
+    from tools.textos_de_fora import faltam
+    aqui = ["9000 080002_002234_2024/sei_1.aaaa.e4.json\n", "525 080002_002234_2024/sei_2.aaaa.e4.json\n", "525 080002_002234_2024/sei_4.aaaa.e4.json\n"]
+    la = ["9100 080002_002234_2024/sei_1.bbbb.e4.json\n",        # o mesmo documento, de outra captura: fica o daqui
+          "80000 080002_002234_2024/sei_2.bbbb.e4.json\n",       # aqui é só a casca
+          "70000 080002_002234_2024/sei_74770162.cccc.e5.json\n", "530 080002_002234_2024/sei_4.bbbb.e4.json\n", "10 lixo\n"]
+    assert faltam(aqui, la) == ["080002_002234_2024/sei_2.bbbb.e4.json", "080002_002234_2024/sei_74770162.cccc.e5.json"]
