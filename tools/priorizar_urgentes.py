@@ -277,11 +277,14 @@ def adiar_tac_provado(con, esquema_tac: str = "public", esquema_sinal: str = "so
 
 
 PRIORIDADE_COM_SINAL, PRIORIDADE_SEM_OB = 29, 42
+# Sem OB no SIAFE = não pago (dono, 31/12/2026). Só vale onde a nossa cópia traz o processo da OB: até 2023 o campo veio vazio
+# (limites_de_fonte), e 144 de 403 processos antigos «sem OB» citam nos autos OB paga que está no SIAFE.
+ANO_COM_PROCESSO_NA_OB = 2024
 
 
 def pericia_por_rendimento(con, pagos: set[str], esquema_sinal: str = "sombra") -> int:
-    """Perícia com sinal de regra na frente, sem OB paga localizada atrás das outras. 31/12/2026, 1.922 periciados: com sinal, 25% deram
-    grave; sem sinal nem TAC, 6 a 11%; sem OB localizada, 2% (4 de 183, com 13% das fatias). Só mexe na faixa comum (30 a 41)."""
+    """Perícia com sinal de regra na frente, não paga (sem OB no SIAFE) atrás das outras. 31/12/2026, 1.922 periciados: com sinal, 25% deram
+    grave; sem sinal nem TAC, 6 a 11%; sem OB, 2,5% de 2024 em diante (4 de 160). Só mexe na faixa comum (30 a 41)."""
     if con.execute("SELECT to_regclass(%s)", (f"{esquema_sinal}.sinal_regra",)).fetchone()[0] is None:
         return 0
     sinal = (f"EXISTS (SELECT 1 FROM {esquema_sinal}.sinal_regra s WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') "
@@ -290,7 +293,8 @@ def pericia_por_rendimento(con, pagos: set[str], esquema_sinal: str = "sombra") 
     n = con.execute(base + sinal, {"pr": PRIORIDADE_COM_SINAL}).rowcount
     if pagos:                                        # base de OB ilegível ou vazia não pode mandar a fila inteira para trás
         sem = [i for i, p in con.execute("SELECT id, payload->>'processo' FROM jobs WHERE tipo = 'periciar' AND estado = 'fila' AND "
-                                         "prioridade BETWEEN 30 AND 41").fetchall() if p not in pagos]
+                                         "prioridade BETWEEN 30 AND 41").fetchall()
+               if p and p not in pagos and p[-4:].isdigit() and int(p[-4:]) >= ANO_COM_PROCESSO_NA_OB]
         n += con.execute(base + "j.id = ANY(%(ids)s)", {"pr": PRIORIDADE_SEM_OB, "ids": sem}).rowcount
     return n
 
