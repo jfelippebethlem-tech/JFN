@@ -66,3 +66,12 @@ def test_negativo_cancelar_a_ob_e_autorizo_de_outro_documento():
     """SEI-330002/016847/2026, 140056913; SEI-050001/001591/2025, 122250845."""
     assert M.ler("A COOFIN autorizo o cancelamento das ordens bancárias 2026OB02613 e das programações de desembolso 2026PD02825. " + ASS.format("27/08/2026")) is None
     assert M.ler("Em atendimento ao autorizo contido no documento SEI nº 121907100, encaminho a programação de desembolso 2025PD02045. " + ASS.format("07/01/2026")) is None
+
+
+def test_despacho_datado_antes_da_ob_baixa_um_degrau():
+    """SEI-080001/012707/2026, 130659696: fecho 28/04, OB 04/05, assinatura 14/05/2026."""
+    texto = FES.format("2026NL02710", "246.679,27") + "Rio de Janeiro, {} de 2026 " + ASS.format("14/05/2026")
+    ob = [_ob("2026NL02710", date(2026, 5, 4), 196681.75)]
+    d = _d(texto.format("28 abril"))
+    assert d["fecho"] == date(2026, 4, 28) and M.julgar([d], ob)[0]["grau"] == "medio"
+    assert M.julgar([_d(texto.format("12 de maio"))], ob)[0]["grau"] == "forte", "escrito depois da OB: não atenua"

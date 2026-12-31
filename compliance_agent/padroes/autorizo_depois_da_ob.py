@@ -8,6 +8,8 @@ em 13/01/2026. A mesma ordem trocada apareceu no Fundo Estadual de Saúde, onde 
 SINAL: despacho com assinatura eletrônica em que a autoridade escreve «autorizo» a execução da programação de desembolso, a liquidação ou o pagamento.
   · forte = o despacho cita a nota de liquidação e a última OB paga dessa mesma NL é de 5 dias úteis antes ou mais;
   · medio = 3 ou 4 dias úteis; ou o despacho não cita NL, mas todas as OBs do processo saíram em até 10 dias, a última 3 dias úteis ou mais antes do primeiro «autorizo».
+O fecho do despacho («Rio de Janeiro, 28 abril de 2026») datado de até o dia da última OB baixa um degrau e vai escrito na prova: o texto pode ter existido antes e
+só a assinatura ter atrasado (SEI-080001/012707/2026, 130659696: fecho 28/04, OB 04/05, assinatura 14/05/2026).
 Um ou dois dias úteis não acendem: é o tempo normal entre emitir a OB, assinar e enviar ao banco.
 Vale o PRIMEIRO «autorizo» de cada NL: o despacho repetido não conta (SEI-080001/019314/2024, 90112792 e 90929082).
 FORA (por código): autorização de compra, de adiantamento ou de cancelar a OB (SEI-330002/016847/2026, 140056913); despacho que só narra o autorizo de outro
@@ -32,6 +34,7 @@ _AUTORIZO = re.compile(r"\bautorizo\b[^.]{0,140}(?:programac\w+ de desembolso|li
 _NAO = re.compile(r"adiantamento|\b(?:ao|do|no|o|pelo|apos) autorizo\b|autorizo (?:do|da|de) |autorizo[^.]{0,60}(?:aquisic|cancelamento|anulac|estorno)")
 _NL = re.compile(r"\b(20\d{2}nl\d{5})\b")
 _VALOR = re.compile(r"r\$\s*((?:\d{1,3}\.)*\d{1,3},\d{2})")
+_FECHO = re.compile(r"rio de janeiro\s*,\s*(\d{1,2})\s+(?:de\s+)?" + C.MES + r"\s+(?:de\s+)?(20\d{2})")      # o Fundo de Saúde escreve «28 abril de 2026»
 _ASS = re.compile(r"assinado eletronicamente por .{3,160}?,?\s*em\s+(\d{2}/\d{2}/\d{4})")
 
 
@@ -48,7 +51,14 @@ def ler(texto: str) -> dict | None:
         return None
     perto = t[m.start():m.start() + 500]
     v = _VALOR.search(perto)
-    return {"em": min(dias), "nls": {x.upper() for x in _NL.findall(perto)}, "valor": C.num(v[1]) if v else None}
+    fechos = [d for f in _FECHO.findall(t[m.start():]) if (d := C.data_ymd(f[2], C.mes_num(f[1]), f[0])) and d <= min(dias)]
+    return {"em": min(dias), "fecho": fechos[0] if fechos else None, "nls": {x.upper() for x in _NL.findall(perto)}, "valor": C.num(v[1]) if v else None}
+
+
+def _grau(base: str, d: dict, obs: list[dict]) -> str:
+    """Fecho datado de até a última OB baixa um degrau."""
+    escrito_antes = d.get("fecho") and d["fecho"] <= max(o["dia"] for o in obs)
+    return {"forte": "medio", "medio": "fraco"}[base] if escrito_antes else base
 
 
 def julgar(despachos: list[dict], obs: list[dict]) -> list[dict]:
@@ -60,7 +70,7 @@ def julgar(despachos: list[dict], obs: list[dict]) -> list[dict]:
     for nl, d in por_nl.items():
         dela = [o for o in obs if o["nl"] == nl]
         if dela and (dias := uteis(max(o["dia"] for o in dela), d["em"])) >= MEDIO_DIAS:
-            out.append({"grau": "forte" if dias >= FORTE_DIAS else "medio", "dias": dias, "despacho": d, "obs": dela, "nl": nl})
+            out.append({"grau": _grau("forte" if dias >= FORTE_DIAS else "medio", d, dela), "dias": dias, "despacho": d, "obs": dela, "nl": nl})
     if por_nl or not despachos or not obs:
         return out
     d, fim = min(despachos, key=lambda d: d["em"]), max(o["dia"] for o in obs)
@@ -68,7 +78,7 @@ def julgar(despachos: list[dict], obs: list[dict]) -> list[dict]:
         return []
     if d["valor"] and not any(abs(o["valor"] - d["valor"]) <= 0.2 * d["valor"] for o in [*obs, {"valor": sum(o["valor"] for o in obs)}]):
         return []
-    return [{"grau": "medio", "dias": uteis(fim, d["em"]), "despacho": d, "obs": obs, "nl": None}]
+    return [{"grau": _grau("medio", d, obs), "dias": uteis(fim, d["em"]), "despacho": d, "obs": obs, "nl": None}]
 
 
 def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
@@ -98,7 +108,8 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
                 "processo": b["processo"], "grau": r["grau"], "dias_uteis_depois_da_ob": r["dias"], "valor_das_ob": soma,
                 "fato": f"{b['processo']}|{r['nl'] or 'processo'}",
                 "prova": (f"{d['doc']}: «autorizo» assinado em {d['em']:%d/%m/%Y}{', para a ' + r['nl'] if r['nl'] else ''}; OB {', '.join(o['numero'] for o in r['obs'][:4])}, "
-                          f"a última em {fim:%d/%m/%Y}, R$ {C.fmt(soma)}: {r['dias']} dias úteis antes da autorização"),
+                          f"a última em {fim:%d/%m/%Y}, R$ {C.fmt(soma)}: {r['dias']} dias úteis antes da autorização"
+                          + (f"; o texto do despacho traz a data de {d['fecho']:%d/%m/%Y}" if d["fecho"] and d["fecho"] < d["em"] else "")),
                 "porque": ("a ordem de pagamento é o despacho da autoridade; aqui ele veio depois da OB. Inocentes não excluídas: autorização anterior no SIAFE, OB enviada ao banco "
                            "só depois, assinatura em lote. Prova a ordem das datas, não pagamento indevido. Pedir a trilha da OB no SIAFE"),
                 "fonte": "despacho de autorização nos autos (SEI) × OB do SIAFE"})
