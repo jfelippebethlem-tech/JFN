@@ -113,7 +113,9 @@ def test_sensor_dados_aponta_platô_com_remedio(monkeypatch):
     import tools.siafe_recoletar_dias as R
     monkeypatch.setattr(R, "suspeitos", lambda exercicio=None: [("21/10/2026", 992)])
     monkeypatch.setattr(R, "lacunas_tfe", lambda exercicio=None: [])
+    monkeypatch.setattr(R, "lacunas_ug", lambda exercicio: [("316100", 19, 533087075.5)])
     ps = A.sensor_dados_siafe()
+    assert ps[1]["assinatura"] == "dados:siafe_lacunas_ug" and "316100: 19 OBs" in ps[1]["detalhe"]
     assert ps[0]["assinatura"] == "dados:siafe_dias_no_plato" and "21/10/2026=992" in ps[0]["detalhe"]
     assert "siafe_recoletar_dias.py --auto" in ps[0]["remediar"]
 
@@ -122,6 +124,7 @@ def test_sensor_dados_aponta_lacuna_do_tfe(monkeypatch):
     import tools.siafe_recoletar_dias as R
     monkeypatch.setattr(R, "suspeitos", lambda exercicio=None: [])
     monkeypatch.setattr(R, "lacunas_tfe", lambda exercicio=None: [("01/09/2026", 1235), ("18/09/2026", 1177)])
+    monkeypatch.setattr(R, "lacunas_ug", lambda exercicio: [])
     (p,) = A.sensor_dados_siafe()
     assert p["assinatura"] == "dados:siafe_lacunas_tfe" and "01/09/2026=1235" in p["detalhe"]
     assert "2.412 OBs" in p["titulo"] and "--tfe --auto" in p["remediar"]
@@ -134,16 +137,16 @@ def test_lacuna_tfe_casa_numero_e_ug_e_nao_insiste_no_residuo(tmp_path, monkeypa
     db = tmp_path / "c.db"
     con = sqlite3.connect(db)
     con.execute("create table ordens_bancarias (numero_ob text, ug_codigo text, data_emissao text, "
-                "categoria text, exercicio text)")
+                "categoria text, exercicio text, valor real)")
     con.execute("create table ob_orcamentaria_siafe (numero_ob text, ug_emitente text)")
     for i in range(40):
-        con.execute("insert into ordens_bancarias values (?, '180100', '2026-09-01', 'tfe_ob', '2026')",
+        con.execute("insert into ordens_bancarias values (?, '180100', '2026-09-01', 'tfe_ob', '2026', 10)",
                     (f"2026OB{i:05d}",))
     for i in range(10):    # 10 no SIAFE pela mesma UG; 5 com o número certo mas OUTRA UG não contam
         con.execute("insert into ob_orcamentaria_siafe values (?, '180100')", (f"2026OB{i:05d}",))
     for i in range(10, 15):
         con.execute("insert into ob_orcamentaria_siafe values (?, '999900')", (f"2026OB{i:05d}",))
-    con.execute("insert into ordens_bancarias values ('2026OB99999', '180100', '2026-09-02', 'tfe_ob', '2026')")
+    con.execute("insert into ordens_bancarias values ('2026OB99999', '180100', '2026-09-02', 'tfe_ob', '2026', 10)")
     con.commit(); con.close()
     monkeypatch.setattr(R, "TFE_VERIFICADOS", tmp_path / "t.json")
     assert R.lacunas_tfe(2026, db, minimo=1) == [("01/09/2026", 30), ("02/09/2026", 1)]
@@ -152,6 +155,36 @@ def test_lacuna_tfe_casa_numero_e_ug_e_nao_insiste_no_residuo(tmp_path, monkeypa
     assert R.lacunas_tfe(2026, db, minimo=1) == [("02/09/2026", 1)], "resíduo igual ao da última visita não volta"
     (tmp_path / "t.json").write_text('{"01/09/2026": {"falta_depois": 20}}')
     assert R.lacunas_tfe(2026, db, minimo=1)[0] == ("01/09/2026", 30), "lacuna que cresceu volta"
+
+
+def test_falta_pequena_em_numero_e_grande_em_valor_e_recolhida_pela_ug(tmp_path, monkeypatch):
+    """31/12/2026: 19 OBs da UG 316100, R$ 533 milhões, 1 ou 2 por dia: o corte de 30 por dia dizia «zero lacunas»."""
+    import asyncio
+    import sqlite3
+
+    import compliance_agent.siafe_ob_orcamentaria as M
+    import tools.siafe_recoletar_dias as R
+    db = tmp_path / "c.db"
+    con = sqlite3.connect(db)
+    con.execute("create table ordens_bancarias (numero_ob text, ug_codigo text, data_emissao text, categoria text, exercicio text, valor real)")
+    con.execute("create table ob_orcamentaria_siafe (numero_ob text, ug_emitente text)")
+    linhas = [("2026OB00003", "316100", "2026-01-09", 146.5e6), ("2026OB00004", "316100", "2026-01-21", 5e6), ("2026OB00001", "133100", "2026-01-21", 900.0)]
+    linhas += [(f"2026OB{i:05d}", "180100", "2026-03-0%d" % (i % 9 + 1), 200000.0) for i in range(100, 100 + R.TETO_UG + 1)]     # não cabe numa consulta
+    con.executemany("insert into ordens_bancarias values (?, ?, ?, 'tfe_ob', '2026', ?)", linhas)
+    con.commit()
+    monkeypatch.setattr(R, "DB", db)
+    monkeypatch.setattr(R, "TFE_VERIFICADOS", tmp_path / "t.json")
+    assert R.lacunas_ug(2026, db) == [("316100", 2, 151.5e6)]
+    assert {"09/01/2026", "21/01/2026"} <= {d for d, _ in R.lacunas_tfe(2026, db)}
+    assert R.proximos_tfe(2027, 1, db)[:2] == (2026, ["316100"]), "em janeiro o ano anterior continua à vista"
+
+    async def colhe(ex, ug):
+        con.execute("insert into ob_orcamentaria_siafe values ('2026OB00003', '316100')")
+        con.commit()
+        return {"ok": True, "ingeridas": 1}
+    monkeypatch.setattr(M, "coletar_por_ug", colhe)
+    assert asyncio.run(R.recoletar_tfe(["316100"], 2026))["316100"]["falta_depois"] == 1
+    assert R.lacunas_ug(2026, db) == [], "o que o SIAFE não devolveu não volta a cada passada"
 
 
 def test_plato_ignora_dia_ja_verificado(tmp_path, monkeypatch):

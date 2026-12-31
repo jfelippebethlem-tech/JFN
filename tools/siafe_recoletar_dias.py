@@ -219,6 +219,10 @@ async def recoletar(dias: list[str], exercicio: int, minutos: float | None = Non
 # DIA recolher; o número continua vindo do SIAFE.
 TFE_VERIFICADOS = _REPO / "data" / "siafe_dias_tfe_verificados.json"
 MIN_LACUNA_DIA = 30
+# 31/12/2026: contando só OBs por dia, o sensor dizia «zero» em 2026 com 677 fora e R$ 613,6 milhões: a UG 316100 perdia
+# 1 ou 2 por dia, de até R$ 146,5 milhões cada. A falta conta também pelo VALOR, e a UG que cabe numa consulta vai inteira.
+VALOR_LACUNA = 1_000_000
+TETO_UG = 900                 # OBs da UG no ano, pelo espelho: abaixo do teto de 1.000 linhas da tela
 
 
 def _tfe_verificados() -> dict:
@@ -244,21 +248,63 @@ def _faltas_tfe(exercicio: int, db: Path = DB, dia: str | None = None) -> dict[s
     return {"/".join(reversed(d.split("-"))): n for d, n in rows if d}
 
 
+_FALTA = ("o.categoria = 'tfe_ob' AND o.exercicio = ? AND NOT EXISTS (SELECT 1 FROM ob_orcamentaria_siafe s "
+          "WHERE s.numero_ob = o.numero_ob AND s.ug_emitente = o.ug_codigo)")
+
+
+def _consulta(db: Path, sql: str, args: tuple) -> list[tuple]:
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return con.execute(sql, args).fetchall()
+    finally:
+        con.close()
+
+
+def lacunas_ug(exercicio: int, db: Path = DB) -> list[tuple[str, int, float]]:
+    """(UG, OBs que faltam, R$ que falta), maior valor primeiro: só a UG pequena o bastante para uma consulta por UG."""
+    vistos = _tfe_verificados()
+    linhas = _consulta(db, f"SELECT o.ug_codigo, COUNT(*), SUM(o.valor) FROM ordens_bancarias o WHERE {_FALTA} GROUP BY 1 "
+                           "HAVING SUM(o.valor) >= ? ORDER BY 3 DESC", (str(exercicio), VALOR_LACUNA))
+    return [(ug, n, v) for ug, n, v in linhas if n > vistos.get(f"{ug}@{exercicio}", {}).get("falta_depois", -1) and _consulta(
+        db, "SELECT COUNT(*) FROM ordens_bancarias WHERE categoria = 'tfe_ob' AND exercicio = ? AND ug_codigo = ?",
+        (str(exercicio), ug))[0][0] <= TETO_UG]
+
+
+def proximos_tfe(ano: int, maximo: int, db: Path = DB) -> tuple[int, list[str], int]:
+    """(exercício, alvos desta passada, tamanho da fila): UGs e depois dias. Sem falta no ano, olha os dois anteriores: em
+    janeiro o que sobrou de dezembro sairia da vista. Um exercício por passada, porque trocar de exercício é outro login."""
+    for a in (ano, ano - 1, ano - 2):
+        ugs, dias = [ug for ug, _, _ in lacunas_ug(a, db)], [d for d, _ in lacunas_tfe(a, db)]
+        if ugs or dias:                  # a consulta de uma UG pequena leva 1 a 2 min; a de um dia, 5 a 12
+            return a, ugs[:3 * maximo] or dias[:maximo], len(ugs) + len(dias)
+    return ano, [], 0
+
+
+def _falta(exercicio: int, alvo: str) -> int:
+    """Quantas OBs do espelho ainda faltam no alvo: um dia (DD/MM/AAAA) ou uma UG."""
+    if "/" in alvo:
+        return _faltas_tfe(exercicio, dia=alvo).get(alvo, 0)
+    return _consulta(DB, f"SELECT COUNT(*) FROM ordens_bancarias o WHERE {_FALTA} AND o.ug_codigo = ?", (str(exercicio), alvo))[0][0]
+
+
 def lacunas_tfe(exercicio: int | None = None, db: Path = DB, minimo: int = MIN_LACUNA_DIA) -> list[tuple[str, int]]:
-    """Dias com `minimo`+ OBs do espelho fora do SIAFE, maior lacuna primeiro. Dia já recolhido só volta se a
+    """Dias com `minimo`+ OBs do espelho fora do SIAFE, ou com `VALOR_LACUNA`+ em reais, maior lacuna primeiro. Dia já recolhido só volta se a
     lacuna CRESCEU desde então (espelho novo): o resíduo que sobra é OB cuja emissão caiu noutro dia, e insistir
     nele seria trabalho que parece progresso."""
     ano = exercicio or datetime.now().year
     vistos = _tfe_verificados()
+    caros = {"/".join(reversed(d.split("-"))) for (d,) in _consulta(
+        db, f"SELECT o.data_emissao FROM ordens_bancarias o WHERE {_FALTA} AND o.data_emissao IS NOT NULL GROUP BY 1 "
+            "HAVING SUM(o.valor) >= ?", (str(ano), VALOR_LACUNA))}
     out = [(d, n) for d, n in _faltas_tfe(ano, db).items()
-           if n >= minimo and n > vistos.get(d, {}).get("falta_depois", -1)]
+           if (n >= minimo or d in caros) and n > vistos.get(d, {}).get("falta_depois", -1)]
     return sorted(out, key=lambda x: -x[1])
 
 
 @numa_sessao
 async def recoletar_tfe(dias: list[str], exercicio: int, prazo: float | None = None, batimento=None,
                         _relogio=time.time) -> dict:
-    """`prazo` (epoch) é conferido ENTRE dias; `batimento` renova o lock do runner. Login que falha para a passada:
+    """`dias`: datas DD/MM/AAAA ou UGs (`lacunas_ug`). `prazo` (epoch) é conferido ENTRE dias; `batimento` renova o lock do runner. Login que falha para a passada:
     cada dia é um login novo, e insistir pediria MFA de novo ao dono."""
     from compliance_agent import siafe_ob_orcamentaria as M
     from compliance_agent.siafe_status_ob import _falha_de_login
@@ -268,13 +314,13 @@ async def recoletar_tfe(dias: list[str], exercicio: int, prazo: float | None = N
             break
         if batimento:
             batimento()
-        antes = _faltas_tfe(exercicio, dia=d).get(d, 0)
+        antes = _falta(exercicio, d)
         try:
-            r = await M.coletar_por_data(exercicio, d)
+            r = await (M.coletar_por_data if "/" in d else M.coletar_por_ug)(exercicio, d)
         except TimeoutError as exc:
             print(f"[{datetime.now():%F %T}] SIAFE em uso por outra coleta ({exc}): passada encerrada", flush=True)
             break
-        depois = _faltas_tfe(exercicio, dia=d).get(d, 0)
+        depois = _falta(exercicio, d)
         out[d] = {k: r.get(k) for k in ("ok", "estouro", "ingeridas", "erro")} | {"falta_antes": antes,
                                                                                  "falta_depois": depois}
         n = r.get("ingeridas") or 0
@@ -282,10 +328,10 @@ async def recoletar_tfe(dias: list[str], exercicio: int, prazo: float | None = N
         # no espelho). Fica fora do registro para o sensor insistir — com o limiar do coletor já corrigido.
         no_plato = not r.get("estouro") and PLATO[0] <= n < PLATO[1]
         if r.get("ok") and not no_plato:   # só colheita completa conta como visita; erro de login não fecha o dia
-            vistos[d] = {"quando": datetime.now().isoformat(timespec="seconds"), "falta_antes": antes,
+            vistos[d if "/" in d else f"{d}@{exercicio}"] = {"quando": datetime.now().isoformat(timespec="seconds"), "falta_antes": antes,
                          "falta_depois": depois, "ingeridas": r.get("ingeridas")}
             TFE_VERIFICADOS.write_text(json.dumps(vistos, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"[{datetime.now():%F %T}] dia {d} (lacuna TFE): {out[d]}", flush=True)
+        print(f"[{datetime.now():%F %T}] {d} (lacuna TFE): {out[d]}", flush=True)
         if not r.get("ok") and _falha_de_login(r):
             break
     return out
@@ -302,11 +348,11 @@ def main() -> int:
     a = ap.parse_args()
     ano = a.exercicio or datetime.now().year
     if a.tfe:
-        lac = lacunas_tfe(ano)
+        ano, alvos, _ = proximos_tfe(ano, a.max)
         if a.listar or not a.auto:
-            print(json.dumps(lac, ensure_ascii=False))
-        elif lac:
-            asyncio.run(recoletar_tfe([d for d, _ in lac[:a.max]], ano))
+            print(json.dumps({"exercicio": ano, "ugs": lacunas_ug(ano), "dias": lacunas_tfe(ano)}, ensure_ascii=False))
+        elif alvos:
+            asyncio.run(recoletar_tfe(alvos, ano))
         else:
             print(f"[{datetime.now():%F %T}] nenhuma lacuna do TFE por recolher em {ano}")
         return 0

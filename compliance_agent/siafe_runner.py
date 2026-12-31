@@ -325,10 +325,9 @@ async def pos_coleta(ano: int, minutos: int = POS_MINUTOS, _status=None, _gd=Non
         from tools import siafe_recoletar_dias
 
         async def _lacunas(a, max_dias, prazo):
-            lac = siafe_recoletar_dias.lacunas_tfe(a)
-            dias = await siafe_recoletar_dias.recoletar_tfe([d for d, _ in lac[:max_dias]], a, prazo=prazo,
-                                                            batimento=refresh_lock)
-            return {"ok": all(r.get("ok") for r in dias.values()), "fila": len(lac), "dias": dias}
+            a, alvos, fila = siafe_recoletar_dias.proximos_tfe(a, max_dias)
+            dias = await siafe_recoletar_dias.recoletar_tfe(alvos, a, prazo=prazo, batimento=refresh_lock)
+            return {"ok": all(r.get("ok") for r in dias.values()), "exercicio": a, "fila": fila, "dias": dias}
     prazo = _relogio() + minutos * 60
     ate = datetime.fromtimestamp(prazo).strftime("%Y-%m-%dT%H:%M")
     saida: dict = {"ok": True}
