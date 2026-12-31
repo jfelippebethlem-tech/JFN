@@ -397,6 +397,45 @@ def pagos_por_citacao(con: sqlite3.Connection, processo: str, citado_por: list[s
     return {"n": n, "total": round(total, 2), "processos": dict(sorted(outros.items(), key=lambda x: -x[1]["total"]))}
 
 
+_PROC_PAGADOR = re.compile(
+    r"(?:processos?\s+(?:sei\s+)?de\s+pagamento\b[^.;]{0,80}?|gerou-se\s+o\s+(?=SEI[^.;]{0,30}de\s+pagamento)|"
+    r"LIQUIDA[ÇC][ÃA]O\s+D[OA]S?\s*\(?S?\)?\s+DOCUMENTO[^.;]{0,60}?CONFORME\s+PROCESSO\s+)"
+    r"(?:SEI)?[\s:nNº°.-]{0,8}(\d{6})\s*/\s*(\d{6})\s*/\s*(20\d{2})(?!\d)", re.I)
+_CNPJ = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")
+
+
+def processos_pagadores(texto: str) -> set[str]:
+    """Processos que o texto CHAMA de processo de pagamento («Processo de Pagamento: SEI-140001/028055/2026», «gerou-se o SEI-… de
+    pagamento», «liquidação do documento … conforme processo …»). Número solto não vale: o Diário Oficial juntado traz dezenas."""
+    return {"/".join(m) for m in _PROC_PAGADOR.findall(re.sub(r"\s+", " ", texto or ""))}
+
+
+def pagos_pelos_autos(con: sqlite3.Connection, processo: str) -> dict | None:
+    """Pagamento em outro processo que os PRÓPRIOS autos indicam (dono, 31/12/2026: «em algum lugar o processo de pagamento é citado dentro do
+    processo ou está no SIAFE»). Só conta OB paga a CNPJ que aparece nestes autos. None = nada achado, não prova que não pagou."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    man, k = _carregar_autos(processo), chave_processo(processo)
+    if not man or not k:
+        return None
+    pagadores, cnpjs = set(), set()
+    for d in man.get("docs") or []:
+        try:
+            texto = (Path(man["_pasta"]) / d["texto"]).read_text(encoding="utf-8", errors="ignore") if d.get("texto") else ""
+        except OSError:
+            continue
+        pagadores |= processos_pagadores(texto)
+        cnpjs |= {re.sub(r"\D", "", c) for c in _CNPJ.findall(texto)}
+    gr = list(grafias_gravadas(con, sorted(p for p in pagadores if chave_processo("SEI-" + p) != k))) if cnpjs else []
+    achadas = {}
+    for i in range(0, len(gr), 400):
+        q = gr[i:i + 400]
+        for r in con.execute(f"SELECT {_select(con)} FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND processo IN ({','.join('?' * len(q))})", q):
+            o = _linha(r)
+            if o["credor"] in cnpjs:
+                achadas[(o["numero_ob"], o["ug_emitente"])] = {**o, "via": "citado_nos_autos"}
+    return _por_processo_pagador(con, achadas) if achadas else None
+
+
 def _camada_autos(con, k: str, achadas: dict, refs: dict, extra: dict, gd_autos: dict, sel: str, paga: str):
     esp = refs["espelhos"]
     ugs = {e["ug"] for e in esp if e.get("ug")} | {o["ug_emitente"] for o in achadas.values()}

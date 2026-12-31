@@ -74,12 +74,14 @@ def obs(fonte: sqlite3.Connection, processo: str) -> dict:
 
 def pago_em_outros(fonte: sqlite3.Connection, processo: str) -> dict | None:
     """Processo sem OB própria: o que saiu com o número de outro. Primeiro o vínculo contábil (empenho deste processo); depois o que o
-    órgão escreveu na observação da OB; sem os dois, o provável (empresa contratada paga em processo que cita este)."""
-    from compliance_agent.ob_processo import pagos_por_citacao, pagos_por_empenho, pagos_por_observacao
+    órgão escreveu na observação da OB; depois o processo de pagamento que os autos nomeiam; sem os três, o provável (empresa contratada paga em processo que cita este)."""
+    from compliance_agent.ob_processo import pagos_pelos_autos, pagos_por_citacao, pagos_por_empenho, pagos_por_observacao
     p, via = pagos_por_empenho(fonte, processo), "empenho"
     dito = pagos_por_observacao(fonte, processo)
     if p is None and dito:
         p, via = dito, "observacao"
+    if p is None and (nos_autos := pagos_pelos_autos(fonte, processo)):
+        p, via = nos_autos, "autos"
     if p is None:
         fam = familia(fonte, processo)
         p, via = pagos_por_citacao(fonte, processo, [x["processo"] for x in fam.get("citado_por") or []]), "citacao"
@@ -246,6 +248,8 @@ def bloco(f: dict | None) -> list[str]:
                        f"{', '.join(fora['empenhos'])})" if fora["via"] == "empenho" else
                        "PAGO COM O NÚMERO DE OUTROS PROCESSOS (a observação da própria OB diz que a despesa é deste processo)"
                        if fora["via"] == "observacao" else
+                       "PAGO À EMPRESA DESTES AUTOS NO PROCESSO QUE ELES CHAMAM DE PROCESSO DE PAGAMENTO (confira se a despesa é deste contrato)"
+                       if fora["via"] == "autos" else
                        "PAGO À EMPRESA CONTRATADA EM PROCESSOS QUE CITAM ESTE (vínculo PROVÁVEL, a confirmar nos autos)")
                       + f": {fora['n']} OB, total {_moeda(fora['total'])}, em {fora['n_processos']} processo(s); os maiores:")
             ln += [f"- {p} | {x['n']} OB | {_moeda(x['total'])}" for p, x in fora["processos"].items()]

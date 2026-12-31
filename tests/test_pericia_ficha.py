@@ -184,3 +184,20 @@ def test_ficha_acha_o_pago_que_a_observacao_da_ob_liga_ao_contrato(monkeypatch, 
         assert "pago_em_outros" not in PF.obs(ruim, contrato)
     ja = PF.obs(base("SEI-080002/000996/2024", ug_nl="296100"), contrato)["pago_em_outros"]      # o empenho já alcança: não soma de novo
     assert ja["via"] == "empenho" and "mais_pela_observacao" not in ja
+
+
+def test_ficha_processo_de_pagamento_nomeado_nos_autos(monkeypatch, tmp_path):
+    """Dono, 31/12/2026: «em algum lugar o processo de pagamento é citado dentro do processo ou está no SIAFE»."""
+    from compliance_agent import ob_processo as OP
+    con, proc = _base_com_empenho(ug_nl="180100"), "SEI-080002/000996/2024"
+    pago, cnpj = con.execute("SELECT processo, credor FROM ob_orcamentaria_siafe LIMIT 1").fetchone()
+    n = pago.removeprefix("SEI-")
+    def autos(texto):
+        (tmp_path / "a.txt").write_text(texto, encoding="utf-8")
+        monkeypatch.setattr(OP, "_carregar_autos", lambda _: {"_pasta": str(tmp_path), "docs": [{"texto": "a.txt"}]})
+        return PF.obs(con, proc).get("pago_em_outros")
+    r = autos(f"Contratada CNPJ {cnpj}. Fiscalização: SEI-080002/072033/2026 e Processo de Pagamento: SEI-{n} Comissão")
+    assert r["via"] == "autos" and list(r["processos"]) == [pago]
+    assert "CHAMAM DE PROCESSO DE PAGAMENTO" in "\n".join(PF.bloco({"obs": PF.obs(con, proc)}))
+    assert autos(f"Contratada CNPJ {cnpj}. PROCESSO Nº SEI-{n} - RECONHEÇO a dívida em favor de outra") is None      # página do Diário Oficial
+    assert autos(f"Contratada CNPJ 99.888.777/0001-00. Processo de Pagamento: SEI-{n}") is None                      # OB a outra empresa
