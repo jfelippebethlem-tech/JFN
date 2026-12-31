@@ -111,3 +111,20 @@ def test_passada_da_gd_nao_repete_o_que_o_diario_ja_colheu(tmp_path):
     async def gd(*a):
         raise AssertionError("não era para entrar no SIAFE")
     assert asyncio.run(R.passada_gd(2026, _gd=gd, _hoje=lambda: True))["pulado"]
+
+
+def test_etapa_que_passa_do_prazo_e_cortada_e_a_seguinte_nao_comeca():
+    """31/12/2026: a releitura de status só via o prazo entre um dia e outro; o job morria nas 2 h e a diária recomeçava inteira."""
+    chamadas = []
+
+    async def status(a, max_dias, prazo):
+        chamadas.append("status")
+        await asyncio.sleep(30)
+
+    async def gd(a, max_ugs, ate):
+        chamadas.append("gd")
+        return {"ok": True}
+
+    r = asyncio.run(R.pos_coleta(2026, minutos=0.002, _status=status, _gd=gd, _lacunas=_sem_lacuna))
+    assert r["status"]["ok"] is False and r["status"]["erro"].startswith("TimeoutError")
+    assert r["gd"] == {"ok": True, "pulado": "prazo"} and chamadas == ["status"] and r["ok"] is True

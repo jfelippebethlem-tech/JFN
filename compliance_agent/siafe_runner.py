@@ -205,6 +205,7 @@ def refresh_lock(quem: str | None = None) -> None:
 async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> dict:
     """Coleta incremental: pega as OBs mais novas da aba (sem filtro) do ano corrente e ingere.
     Mantém a base fresca sem sweep. Idempotente (PK numero_ob)."""
+    inicio = time.time()
     from compliance_agent import siafe_ob_orcamentaria as M
     ano = int(exercicio or _ano_corrente())
     if not _acquire(f"diario:{ano}"):
@@ -283,7 +284,8 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
             _log(f"diário {ano}: favorecido_resumo falhou: {type(e).__name__}: {str(e)[:60]}")
         # PÓS-COLETA (verificação Fable 13/11/2026): status das OBs intermediárias + Guias de Devolução. Aqui, e
         # não num cron próprio, porque só roda depois de um login que deu certo — sem MFA pendente de madrugada.
-        pos = await pos_coleta(ano)
+        minutos = min(POS_MINUTOS, int((DIARIO_TETO_S - (time.time() - inicio)) / 60))
+        pos = await pos_coleta(ano, minutos) if minutos >= 5 else {"ok": True, "pulado": "sem tempo: o status e a GD têm rotina própria"}
         return {"ok": True, "exercicio": ano, "colhidas": res.get("n"),
                 "ingeridas": ing.get("ingeridas"), "total_tabela": ing.get("total_tabela"),
                 "verificador_dias": verif, "correlacao_sei": corr, "favorecido_resumo": resumo_fav,
@@ -293,6 +295,7 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
 
 
 POS_MINUTOS = 45        # teto da pós-coleta: o diário das 05:00 termina antes das ~06:15 (dreno às 06:50)
+DIARIO_TETO_S = 6600     # o job morre em 7.200 s (config/fluxo.yaml): a diária e a pós-coleta juntas acabam antes
 POS_MAX_DIAS = 6        # dias de OB recolhidos por passada (~37 mil OBs intermediárias em ~200 dias)
 POS_MAX_UGS_GD = 2
 POS_MAX_DIAS_TFE = 2    # dias de lacuna TFE por passada (5–12 min cada, medido em 31/10/2026)
@@ -341,7 +344,9 @@ async def pos_coleta(ano: int, minutos: int = POS_MINUTOS, _status=None, _gd=Non
             saida[nome] = {"ok": True, "pulado": "sessão do SIAFE caiu no status: fica para a próxima passada"}
             continue
         try:
-            saida[nome] = await etapa()
+            # 31/12/2026: cada etapa só olhava o prazo ENTRE dias; um dia cheio passou de 1 h, o job morreu nas 2 h e recomeçou do zero, duas vezes
+            falta = prazo - _relogio()
+            saida[nome] = await asyncio.wait_for(etapa(), falta) if falta > 0 else {"ok": True, "pulado": "prazo"}
         except (TimeoutError, OSError, ValueError, sqlite3.Error, PwError) as e:
             saida[nome] = {"ok": False, "erro": f"{type(e).__name__}: {str(e)[:120]}"}
         _log(f"pós-coleta {ano} {nome}: {json.dumps(saida[nome], ensure_ascii=False)[:400]}")
