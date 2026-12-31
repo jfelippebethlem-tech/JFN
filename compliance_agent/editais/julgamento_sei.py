@@ -22,9 +22,10 @@ import sys
 
 from compliance_agent.detectores import coletor_ata as CA
 from compliance_agent.dominio.processo_id import analisar
+from compliance_agent.editais import cotacao_vencedora as CV
 from compliance_agent.editais import sessao_siga as SS
 
-VERSAO = "julg-8"
+VERSAO = "julg-9"
 DDL = """CREATE TABLE IF NOT EXISTS julgamento_sei (processo text PRIMARY KEY, certame text NOT NULL, versao text, marca bigint,
     fonte text, resultado jsonb, lido_em timestamptz)"""
 _RX_DILIGENCIA = re.compile(r"dilig[êe]ncia|sanea", re.I)
@@ -61,6 +62,7 @@ def do_siga(pecas: list[tuple[str, str, str]]) -> dict | None:
     quando = min((m["em"] for q in quadros.values() for m in q["mensagens"]), default=None)
     return {"licitantes": len(set(lotes) | fora) if completo and lotes else None, "inabilitados": len(fora),
             "motivos": [d["motivo"] for d in det], "motivos_det": det, "vencedor_cnpj": (vencedor or {}).get("cnpj"),
+            "cotacao_vencedora": CV.comparar(quadros, pecas),
             "silencio_em_massa": massa, "sessao_em": f"{quando:%Y-%m-%d}" if quando else None,
             # quem disputou, só com CNPJ lido na tela (piso, não a lista completa): alimenta `conluio_participacao.certames_estado`
             "participantes": [{"cnpj": c, "nome": nome.get(c), "caiu": c in fora} for c in sorted(set(lotes) | set(quedas))
