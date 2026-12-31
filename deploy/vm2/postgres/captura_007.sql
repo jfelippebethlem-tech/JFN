@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS inventario_arquivo (
     PRIMARY KEY (no, caminho)
 );
 CREATE INDEX IF NOT EXISTS inventario_arquivo_sha ON inventario_arquivo (sha256) WHERE sha256 IS NOT NULL;
-CREATE INDEX IF NOT EXISTS inventario_arquivo_nome ON inventario_arquivo (lower(reverse(split_part(reverse(caminho), '/', 1))));
+-- 31/12/2026: o índice pelo nome do arquivo saiu: 706 MB e nenhuma consulta em um mês (a busca é por trecho do caminho).
+DROP INDEX IF EXISTS inventario_arquivo_nome;
 
 INSERT INTO migracoes(versao) VALUES ('captura_007') ON CONFLICT DO NOTHING;
 COMMIT;
