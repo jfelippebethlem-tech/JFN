@@ -28,6 +28,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from compliance_agent import adotar_soltos
 from compliance_agent import armazenamento as A
 
 ORIGEM = "mudou:hd2"
@@ -339,6 +340,7 @@ def main(argv=None) -> int:
     ciclo, ate = time.strftime("nuvens-hd2-%Y%m%d-%H%M%S"), time.time() + a.horas * 3600
     rel = {"adotar": adotar(con, ciclo), "apagar": apagar(con, rc, ate, ciclo), "copiar": copiar(con, rc, ate, ciclo)}
     rel["adotar_depois"] = adotar(con, ciclo)
+    rel["soltos"] = adotar_soltos.adotar(con, ate, ciclo)
     if rel["copiar"]["copiados"] or rel["apagar"]["apagados"]:
         rel["mudancas"] = publicar_mudancas(con, rc)
     print(json.dumps(rel, ensure_ascii=False))
