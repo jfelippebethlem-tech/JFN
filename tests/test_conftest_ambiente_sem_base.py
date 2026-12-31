@@ -68,3 +68,20 @@ def test_na_vm_com_base_real_nada_e_convertido_em_skip():
     if not conftest._BASE_UTILIZAVEL:
         pytest.skip("esta máquina não tem a base real — nada a garantir aqui")
     assert conftest._BASE_UTILIZAVEL is True
+
+
+def _falha(arq):
+    con = sqlite3.connect(arq)
+    try:
+        con.execute("select * from tabela_que_nao_existe")
+    except sqlite3.Error:
+        return type("Call", (), {"excinfo": pytest.ExceptionInfo.from_current()})
+    finally:
+        con.commit()
+
+
+def test_banco_do_proprio_teste_sem_tabela_e_falha_e_nao_ambiente(tmp_path):
+    """31/12/2026: 11 testes do armazenamento quebrados passaram dois dias como «AMBIENTE sem compliance.db»."""
+    assert conftest._de_outro_banco(_falha(tmp_path / "indice.db")) is True
+    assert conftest._de_outro_banco(_falha(":memory:")) is True
+    assert conftest._de_outro_banco(_falha(tmp_path / "compliance.db")) is False

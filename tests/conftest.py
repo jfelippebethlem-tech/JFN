@@ -158,6 +158,22 @@ _SINTOMAS_SEM_BASE = ("no such table", "no such column", "unable to open databas
                       "disk i/o error", "file is not a database", "malformed database schema")
 
 
+def _de_outro_banco(call) -> bool:
+    """A conexão que estava em uso na falha é de um banco do próprio teste? 31/12/2026: os 11 testes de `nuvens_para_hd2` quebraram
+    com «no such table: copias» no índice do armazenamento e passaram dois dias como «AMBIENTE sem compliance.db»."""
+    import sqlite3
+    from pathlib import Path
+    for quadro in reversed(getattr(call.excinfo, "traceback", None) or []):
+        for v in list(quadro.frame.f_locals.values()):
+            if isinstance(v, sqlite3.Connection):
+                try:
+                    arq = v.execute("PRAGMA database_list").fetchone()[2]
+                except sqlite3.Error:
+                    continue
+                return Path(arq).name != "compliance.db"      # '' = banco em memória, também do teste
+    return False
+
+
 @pytest.hookimpl(hookwrapper=True, trylast=True)
 def pytest_runtest_makereport(item, call):
     rel = yield
@@ -165,7 +181,7 @@ def pytest_runtest_makereport(item, call):
     if _BASE_UTILIZAVEL or rep.when != "call" or rep.outcome != "failed":
         return
     texto = str(getattr(call, "excinfo", "") or "").lower() + str(rep.longrepr or "").lower()
-    if any(s in texto for s in _SINTOMAS_SEM_BASE):
+    if any(s in texto for s in _SINTOMAS_SEM_BASE) and not _de_outro_banco(call):
         rep.outcome = "skipped"
         rep.longrepr = (__file__, 0,
                         "AMBIENTE sem compliance.db utilizável (tabelas ausentes) — "

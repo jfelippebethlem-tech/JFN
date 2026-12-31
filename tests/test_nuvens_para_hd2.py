@@ -37,6 +37,13 @@ class Nuvem(NuvemFalsa):
         return True, ""
 
 
+def _copia_inteira(db):
+    """A cópia do índice de outra máquina chega sem diário ao lado, e é lida assim (`A._abrir_copia`)."""
+    c = A.conectar(db)
+    c.execute("PRAGMA journal_mode=DELETE")
+    return c
+
+
 @pytest.fixture
 def m(tmp_path, monkeypatch):
     """O it-campo e o índice de uma VM (`vm3`), que é quem guardou os arquivos na nuvem enquanto ele estava desligado."""
@@ -52,9 +59,9 @@ def m(tmp_path, monkeypatch):
     A.configurar()                           # outro teste do lote pode ter deixado a configuração de um nó sem o HD2
     rc = Nuvem(tmp_path / "nuvem")
     monkeypatch.setattr(N, "_disco", lambda rel: rc._p("hd2:" + rel))
-    con, vm = A.conectar(), A.conectar(outros / "vm3.db")
+    con, vm = A.conectar(), _copia_inteira(outros / "vm3.db")
     for v in ("vm1", "vm2"):
-        A.conectar(outros / f"{v}.db").close()
+        _copia_inteira(outros / f"{v}.db").close()
 
     def guardar(nome, classe, destinos):
         p = tmp_path / nome
@@ -75,6 +82,7 @@ def m(tmp_path, monkeypatch):
         copia.close()
         eu["db"] = outros / "vm3.db"
         r = N.adotar(vm)
+        vm.execute("PRAGMA journal_mode=DELETE")     # quem abre o próprio índice religa o diário; a cópia que viaja vai sem ele
         eu["db"] = tmp_path / "itcampo.db"
         (outros / "itcampo.db").unlink()
         return r
