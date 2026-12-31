@@ -85,3 +85,10 @@ def test_banco_do_proprio_teste_sem_tabela_e_falha_e_nao_ambiente(tmp_path):
     assert conftest._de_outro_banco(_falha(tmp_path / "indice.db")) is True
     assert conftest._de_outro_banco(_falha(":memory:")) is True
     assert conftest._de_outro_banco(_falha(tmp_path / "compliance.db")) is False
+
+
+def test_teste_nao_herda_a_configuracao_do_motor():
+    env = {"JFN_INDICE_CENTRAL": "1", "JFN_INTERRUPTORES": '{"JFN_API_SO_LOTE": "1"}', "JFN_API_SO_LOTE": "1", "JFN_DESTINO_REOBTIVEL": "hd",
+           "JFN_EVIDENCIAS_DSN": "x", "PATH": "/bin"}
+    conftest._sem_o_motor(env)
+    assert env == {"JFN_EVIDENCIAS_DSN": "x", "PATH": "/bin"}

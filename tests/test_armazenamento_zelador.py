@@ -404,6 +404,7 @@ def test_vigiar_avisa_abortado_e_parado_uma_vez(amb, monkeypatch):
     con.execute("INSERT INTO ciclos VALUES('vm2-x','vm2','vm2','aplicar',?,?, 'abortado', ?)",
                 (velho, velho, '{"disco_pct_depois": 91, "falhas": ["destino inacessível: gdrive"]}'))
     con.commit()
+    con.execute("PRAGMA journal_mode=DELETE")                       # a cópia de outra máquina chega sem diário ao lado
     ditos = []
     Z.ESTADO.mkdir(parents=True, exist_ok=True)
     Z.vigiar_outros(avisar_fn=ditos.append)
@@ -1558,10 +1559,11 @@ def test_conteudo_guardado_por_outra_maquina_e_adotado(amb, monkeypatch):
     nuvem = NuvemFalsa(tmp / "nuvem")
     dados = _pdf()
     (raiz / "integra_070002_021988_2025" / "000.pdf").write_bytes(dados)
-    monkeypatch.setattr(A, "caminho_indice", lambda: tmp / "outros" / "vm9.db")     # a outra máquina guarda
+    monkeypatch.setattr(A, "caminho_indice", lambda: tmp / "la" / "vm9.db")         # a outra máquina guarda
     (tmp / "outros").mkdir()
     monkeypatch.setenv("JFN_MAQUINA", "vm9")
     assert _rodar(_perfil_sei(raiz), nuvem)["enviados"] == 2
+    A.conectar().execute("VACUUM INTO ?", (str(tmp / "outros" / "vm9.db"),))        # e a cópia dele chega inteira, sem diário
     monkeypatch.setattr(A, "caminho_indice", lambda: tmp / "indice.db")             # esta só tem o índice da outra
     monkeypatch.setenv("JFN_MAQUINA", "teste")
     monkeypatch.setattr(A, "bancos", lambda: [tmp / "indice.db", tmp / "outros" / "vm9.db"])
@@ -1950,6 +1952,25 @@ def test_repetida_referenciada_e_reapontada_e_so_entao_sai(tmp_path, monkeypatch
     monkeypatch.setattr(A, "maquina", lambda: "vm1")
     r = A.apagar_repetidos(vm1, rc, "gdrive")
     assert r["apagados"] == 2 and sorted(rc.apagados) == sorted(["gdrive:" + cache, "gdrive:" + vm2])
+
+
+def test_repetida_que_ja_saiu_e_seguida_ate_a_igual_que_ficou(amb, tmp_path):
+    """31/12/2026: 43 cópias apagadas em 25/12 seguiam «ok» no índice do it-campo, e o ciclo dele abortava."""
+    (tmp_path / "outros").mkdir()
+    vm1 = A.conectar(tmp_path / "outros" / "vm1.db")
+    md5, outro = "a" * 32, "b" * 32
+    for alvo, m, fica in (("gdrive:x/1", md5, "gdrive:x/2"), ("gdrive:x/2", md5, "gdrive:x/3 com nome"), ("gdrive:y/1", outro, "gdrive:y/2")):
+        vm1.execute("INSERT INTO journal(acao, alvo, detalhe) VALUES('apagar_repetido', ?, ?)", (alvo, f"md5 {m} · 20 B · fica {fica}"))
+    vm1.commit()
+    vm1.execute("PRAGMA journal_mode=DELETE")                       # a cópia de outra máquina chega sem diário ao lado
+    vm1.close()
+    con = A.conectar()
+    for chave, u in (("a", "gdrive:x/1"), ("b", "gdrive:y/1"), ("c", "gdrive:z/1")):
+        con.execute("INSERT INTO unidades(chave, md5, bytes) VALUES(?,?,20)", (chave, md5))
+        con.execute("INSERT INTO copias(chave, destino, url, status) VALUES(?,'gdrive',?,'ok')", (chave, u))
+    assert A.seguir_apagados(con) == 1
+    assert [u for (u,) in con.execute("SELECT url FROM copias ORDER BY chave")] == ["gdrive:x/3 com nome", "gdrive:y/1", "gdrive:z/1"]
+    assert A.seguir_apagados(con) == 0
 
 
 def test_toda_maquina_limpa_o_temporario_da_porta_e_o_itcampo_solta_o_cache_em_2_dias():

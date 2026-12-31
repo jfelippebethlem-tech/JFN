@@ -309,6 +309,11 @@ def test_doerj_tac_sancao_siga_mais_recente_primeiro():
     con = sqlite3.connect(":memory:")
     _siga_sancoes(con)
     con.execute("CREATE TABLE doerj_tac (fornecedor, objeto, valor, orgao)")
+    con.execute("CREATE TABLE doacoes_eleitorais (nome_candidato, cargo_candidato, partido, data_doacao, valor, cpf_cnpj_doador)")
+    con.execute("CREATE TABLE agente_publico_societario (nome_socio, cargo, vinculo, orgao, origem, doc_socio, cnpj_basico)")
+    con.execute("CREATE TABLE empresas_cadastro (cnpj_basico, capital_social, porte_txt)")
+    con.execute("CREATE TABLE fantasma_score (cnpj, classificacao, score)")
+    con.execute("CREATE TABLE verificacao_sede_real (cnpj, veredito, score_suspeita)")
     sinal = next(s for s in dtf.sinais_de(con, "10497795000149", "EMPRESA X LTDA", 1, 1.0, {})
                  if s["sinal"] == "sancao_siga")
     assert [d for _, d, _ in sinal["evidencia"]["sancoes"]] == ["02/01/2026", "31/12/2025"]

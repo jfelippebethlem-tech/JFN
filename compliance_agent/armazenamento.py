@@ -2286,6 +2286,38 @@ def apagar_repetidos(con: sqlite3.Connection, rc: "Rclone", nome: str, aplicar: 
     return out
 
 
+_RX_FICA = re.compile(r"md5 ([0-9a-f]{32}) .*? fica (\S.*)$")
+
+
+def seguir_apagados(con: sqlite3.Connection, ciclo: str = "") -> int:
+    """A cópia repetida que a VM-1 apagou passa a apontar para a igual que ficou, pelo diário dela (hash conferido aqui).
+    31/12/2026: 43 cópias do it-campo, apagadas em 25/12 antes de o índice dele chegar à VM-1, seguiam «ok»; o teste de recuperação
+    sorteava uma delas, o ciclo abortava e o it-campo passou a noite sem liberar disco."""
+    ficou: dict[str, tuple[str, str]] = {}
+    for db in bancos():
+        c = con if Path(db).resolve() == caminho_indice().resolve() else conectar(db)
+        try:
+            for alvo, det in c.execute("SELECT alvo, detalhe FROM journal WHERE acao='apagar_repetido' ORDER BY id"):
+                if m := _RX_FICA.search(det or ""):
+                    ficou[alvo] = (m[1], m[2])
+        finally:
+            if c is not con:
+                c.close()
+    n = 0
+    for r in con.execute("SELECT c.chave, c.destino, c.url, u.md5 FROM copias c JOIN unidades u USING(chave) "
+                         "WHERE c.status IN ('ok', 'sumida')").fetchall() if ficou else ():
+        alvo, vistos = r["url"], set()
+        while alvo in ficou and alvo not in vistos and ficou[alvo][0] == r["md5"]:      # a que ficou pode ter saído depois
+            vistos.add(alvo)
+            alvo = ficou[alvo][1]
+        if alvo != r["url"] and alvo not in vistos:
+            journal(con, "seguir_apagado", r["url"], f"→ {alvo} (md5 {r['md5']})", ciclo)
+            n += con.execute("UPDATE copias SET url=?, status='ok', detalhe='' WHERE chave=? AND destino=?",
+                             (alvo, r["chave"], r["destino"])).rowcount
+    con.commit()
+    return n
+
+
 def registrar_orfaos(con: sqlite3.Connection, nomes: list[str]) -> dict[str, dict]:
     """16/12/2026, dono: «há vários lixos guardados em vários lugares». Medido: 38 GB no Drive em 694 arquivos que
     nenhum índice (o local + os das outras máquinas em `bancos()`) conhecia — 301 pacotes eram a ÚNICA cópia da

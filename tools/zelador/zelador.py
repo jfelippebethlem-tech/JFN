@@ -1131,6 +1131,9 @@ def rodar(perfil: Perfil, aplicar: bool, teto_gb: float | None = None, rc: A.Rcl
     prevoo(c)
     if not c.falhas:
         cache_do_frio(c, executar=aplicar)      # antes do envio (horas): devolve o disco já no começo
+        if aplicar and (n := A.seguir_apagados(con, c.id)):
+            adotar_do_hd2(con, c.rc, c.id)      # a igual que ficou pode já ter ido ao HD2
+            c.acoes.append(f"{n} cópia(s) repetida(s) que já saíram da nuvem: o índice segue a igual que ficou")
         recuperacao(c)
         if aplicar and (v := A.reabilitar_copias(con, c.rc))["olhadas"]:
             c.acoes.append(f"cópias dadas como sumidas: {v['olhadas']} olhadas de novo, {v['voltaram']} estavam inteiras")

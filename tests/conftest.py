@@ -24,6 +24,29 @@ import pytest
 # localhost com JFN_ENV=teste. Fixado ANTES de qualquer `import server` dos módulos de teste.
 os.environ.setdefault("JFN_ENV", "teste")
 
+
+def _sem_o_motor(env) -> list[str]:
+    """Tira do ambiente o que o supervisor entrega aos jobs (`deploy/fluxo/producao.env` e os interruptores). 31/12/2026: a sessão
+    aberta pelo motor herdava `JFN_INDICE_CENTRAL=1`, e os testes gravaram 637 pacotes de mentira no índice central real; a busca de
+    070002/021988/2025 passou a responder «não vieram agora». O DSN fica: os testes de PostgreSQL usam esquema próprio."""
+    import json
+    from pathlib import Path
+    fora = {"JFN_INTERRUPTORES", "JFN_INDICE_CENTRAL"}
+    producao = Path(__file__).resolve().parent.parent / "deploy" / "fluxo" / "producao.env"
+    if producao.exists():
+        fora |= {ln.split("=", 1)[0].strip() for ln in producao.read_text(encoding="utf-8").splitlines() if "=" in ln and ln[:1] != "#"}
+    try:
+        fora |= set(json.loads(env.get("JFN_INTERRUPTORES") or "{}"))
+    except ValueError:
+        pass
+    tirados = sorted(k for k in fora if k in env)
+    for k in tirados:
+        del env[k]
+    return tirados
+
+
+_sem_o_motor(os.environ)
+
 # `tests/` no sys.path para que os módulos de teste possam importar `helpers_ambiente`
 # (o "este ambiente tem os dados?" de um lugar só). Sem isto o import falha na COLETA, que é
 # pior que a falha original: derruba o arquivo inteiro.
