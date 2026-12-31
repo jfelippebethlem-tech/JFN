@@ -5963,6 +5963,45 @@ detectores:
     tier_motivo: n=25<30; amostra_nao_estratificada; cobertura_desconhecida
     fp_ic95: [0.0, 0.1332]
     manchete_efetiva: false
+  padrao.repactuacao_acima_da_convencao:
+    modulo: compliance_agent/padroes/repactuacao_acima_da_convencao.py
+    simbolo: varrer
+    afirma: "Repactuação por apostila muito acima do que a mesma convenção coletiva deu a outros contratos"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/repactuacao_acima_da_convencao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_repactuacao_acima_da_convencao.py::test_positivo_degase_24_por_cento_contra_5_na_mesma_convencao
+    controle_negativo: tests/test_padrao_repactuacao_acima_da_convencao.py::test_negativo_alta_normal_da_convencao
+    hipoteses_inocentes:
+    - hipotese: "Duas datas-bases somadas na mesma apostila"
+      excluida_por: null
+    - hipotese: "Mudança de piso, adicional, tributo ou tarifa de transporte além do salário"
+      excluida_por: null
+    - hipotese: "Revisão de quantitativo no mesmo termo"
+      excluida_por: null
+    dominio: "apostilas de repactuação por convenção coletiva com os dois valores escritos"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 3 achados da VM-1 (81 processos com repactuação por convenção legível, em 767 com apostila), abertos na apostila"
+      taxa: "0 leitura errada em 3; o médio (SEI-270131/000082/2023, 16,11%) pode ser soma de duas datas-bases"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/repactuacao_acima_da_convencao.py"
+      n: 3
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/repactuacao_acima_da_convencao.yaml
+    tier: 2
+    tier_motivo: n=3<30; amostra_nao_estratificada; ic95_sup=56.1%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.5615]
+    manchete_efetiva: false
   padrao.item_medido_acima_do_contratado:
     modulo: compliance_agent/padroes/item_medido_acima_do_contratado.py
     simbolo: varrer

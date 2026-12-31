@@ -1,0 +1,22 @@
+id: repactuacao_acima_da_convencao
+nome: Repactuação por apostila muito acima do que a mesma convenção coletiva deu a outros contratos
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-030002/008733/2024
+  caso: degase-manutec-repactuacao-24-por-cento-cct-6-por-cento
+norma:
+  - "Lei 14.133/2021, arts. 25 § 8º II, 92 § 4º e 135 (repactuação pela variação dos custos)"
+  - "Lei 8.666/1993, art. 65, § 8º (contratos antigos)"
+  - "Decreto federal 9.507/2018, art. 12, quando o contrato o adota"
+sinal: >
+  Termo de apostilamento que cita convenção coletiva e passa o valor de R$ X para R$ Y com alta de 12% a 100%. Forte: dois ou mais outros contratos repactuados pelo mesmo registro no MTE e alta de ao menos o dobro da mediana deles. Médio: sem comparação ou abaixo do dobro.
+explicacoes_inocentes:
+  - "Duas datas-bases somadas na mesma apostila"
+  - "Mudança de piso, adicional, tributo ou tarifa de transporte além do salário"
+  - "Revisão de quantitativo no mesmo termo"
+controle_positivo: "SEI-030002/008733/2024 (89913020, 24,00%) e SEI-030002/010185/2024 (89933557, 22,98%), convenção RJ001023/2024"
+controle_negativo: "SEI-270003/000276/2025 (78155452, 5,19%, a mesma convenção)"
+nao_coberto:
+  - "Repactuação feita por termo aditivo"
+  - "Apostila que não escreve o valor de partida e o de chegada"
+  - "Convenção citada sem o registro no MTE (sai como médio)"
