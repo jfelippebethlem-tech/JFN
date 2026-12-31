@@ -130,11 +130,11 @@ def test_interruptor_vence_o_env_fixo_da_rotina_do_yaml(monkeypatch):
     from compliance_agent.aplicacao.estagios import legado
     from compliance_agent.fluxo import grafo as G
     r = G.carregar().rotinas["zelador_vm1_se_precisar"]
-    assert r.env.get("JFN_DESTINO_REOBTIVEL") == "hd2,gdrive"         # 15/12: HD2 primeiro (VMs < 60%), Drive se cair
+    assert r.env.get("JFN_DESTINO_REOBTIVEL") == "hd,hd2,gdrive"      # 31/12: HD1 grava o novo, HD2 serve o acervo
     monkeypatch.setenv(I.ENV_VINDOS_DO_PG, json.dumps({"JFN_DESTINO_REOBTIVEL": "gdrive"}))
     assert legado.montar_env(r)["JFN_DESTINO_REOBTIVEL"] == "gdrive"
     monkeypatch.delenv(I.ENV_VINDOS_DO_PG)
-    assert legado.montar_env(r)["JFN_DESTINO_REOBTIVEL"] == "hd2,gdrive"
+    assert legado.montar_env(r)["JFN_DESTINO_REOBTIVEL"] == "hd,hd2,gdrive"
 
 
 def test_destino_do_reobtivel_aceita_lista_em_ordem_de_preferencia():

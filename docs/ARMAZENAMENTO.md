@@ -332,3 +332,15 @@ recusa.
    `rclone.exe`): `rclone authorize "drive" "<ID>" "<SEGREDO>"` → clicar em Permitir → colar o bloco `{...}` que
    aparece. Na VM-1 (o Claude faz): `rclone config update gdrive client_id=<ID> client_secret=<SEGREDO>
    token='<bloco>'` e copia o `rclone.conf` para a VM-2 e o it-campo.
+
+## Dois HDs, cada um com um papel (31/12/2026)
+Dono: «Monta o hd1 no linux junto com o hd2, pra pararem de disputar hds e o c e storage das vms».
+
+| Disco | No Linux do it-campo | Remoto | Papel |
+|---|---|---|---|
+| HD1, 1 TB | `/mnt/d` | `hd` | recebe o re-obtível **novo** (`JFN_DESTINO_REOBTIVEL=hd,hd2,gdrive`) |
+| HD2, 4 TB | `/mnt/f` | `hd2` | serve a **leitura** do acervo, guarda o backup do banco e os índices |
+
+- `deploy/itcampo/fluxo/montar_d.sh` confere e remonta os dois a cada 5 min (`jfn-hd2.timer`). Sem o HD1, tudo segue no HD2.
+- HD1 cheio (menos de 50 GB livres) ou fora: a porta passa sozinha ao HD2 e depois ao Drive.
+- Com o HD desmontado, a pasta `/mnt/d` é do root: a gravação falha em vez de encher o C:.

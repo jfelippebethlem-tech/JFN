@@ -9,6 +9,15 @@ LETRA=F:                                  # 5/12/2026: HD1 (D:) esvaziado, tudo 
 ALVO=/mnt/f
 OPC="metadata,uid=1000,gid=1000"
 CONFERE=$ALVO/JFN-Frio/_indice            # índice do HD (manifestos e LEIAME); sem ele não é o nosso HD
+# HD1 (D:, 1 TB) de volta em 31/12/2026: o dono o ligou para dividir a carga com o HD2. É reserva: uma tentativa por vez, e a
+# falta dele não muda a saída (quem decide o rc é o HD2). Só vale com a marca do nosso disco: a letra USB pode trocar.
+HD1=/mnt/d; MARCA1=$HD1/HDS-DO-JFN.md
+if ! { mountpoint -q "$HD1" && [ -f "$MARCA1" ]; }; then
+  mountpoint -q "$HD1" && umount -l "$HD1" 2>/dev/null
+  mkdir -p "$HD1"
+  if mount -t drvfs D: "$HD1" -o "$OPC" 2>/dev/null && [ -f "$MARCA1" ]; then echo "montar_d: HD1 montado em $HD1"
+  else mountpoint -q "$HD1" && umount -l "$HD1" 2>/dev/null; echo "montar_d: HD1 (D:) ausente ou sem $MARCA1 — segue só com o HD2"; fi
+fi
 if mountpoint -q "$ALVO" && [ -d "$CONFERE" ]; then echo "montar_d: $ALVO já montado e conferido"; exit 0; fi
 mountpoint -q "$ALVO" && umount -l "$ALVO" 2>/dev/null   # montagem velha/vazia (HD replugado); -l: obsoleta («No such device») dá busy
 mkdir -p "$ALVO"

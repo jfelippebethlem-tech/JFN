@@ -2151,7 +2151,7 @@ rotinas:
     descricao: 'Zelador da VM-1: aplicar (1º domingo do mês)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar]
     condicao: {dia_semana_iso: 7}
-    env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [vm1]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -2166,7 +2166,7 @@ rotinas:
     descricao: 'Zelador da VM-2: aplicar (1º domingo do mês)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar]
     condicao: {dia_semana_iso: 7}
-    env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [vm2]
     timeout_s: 21600
     recursos: [disco]
@@ -2182,7 +2182,7 @@ rotinas:
     prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
     descricao: 'Zelador da VM-1 sempre que necessário: de hora em hora, só age com o disco ≥ 60% (dono 2/12 e 15/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1, --aplicar, --se-precisar, '60', --horas, '0.75']
-    env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: vm1, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [vm1]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -2197,7 +2197,7 @@ rotinas:
     prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
     descricao: 'Zelador da VM-2 sempre que necessário: diário, só age com o disco ≥ 85% (dono 2/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm2, --aplicar, --se-precisar, '60', --horas, '0.75']
-    env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: vm2, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [vm2]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -2587,7 +2587,7 @@ rotinas:
     estagio: E17
     descricao: 'Zelador do it-campo sempre que necessário: de hora em hora com o C: ≥ 40%; leva ao HD2 os PDFs parados há 2 dias (dono 22/12/2026: o disco dele é pessoal, o JFN usa o mínimo)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar, --se-precisar, '40', --horas, '0.75']
-    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [itcampo]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -2685,7 +2685,7 @@ rotinas:
     prioridade: 18                # 28/12/2026: esperava 9 e 15 min atrás do `arquivar` a cada rodada
     descricao: 'Com o it-campo ligado, as nuvens se esvaziam no HD2: copia, confere o md5, espera cada máquina apontar para o HD2 e só então apaga (dono 28/12/2026). O insubstituível fica com uma cópia fora; os backups seguem no rodízio'
     comando: ['{py}', -m, compliance_agent.nuvens_para_hd2, --aplicar, --horas, '0.75']
-    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [itcampo]
     timeout_s: 14400
     trava: data/locks/nuvens_para_hd2.lock
@@ -2700,7 +2700,7 @@ rotinas:
     prioridade: 18                # 25/12/2026: em 42 a limpeza da VM-2 esperava atrás de 60 mil jobs com o disco em 87%
     descricao: 'Zelador da VM-3 sempre que necessário: de hora em hora, só age com o disco ≥ 60%; leva os PDFs parados há 2 dias ao HD2 (dono 21/12/2026)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm3, --aplicar, --se-precisar, '60', --horas, '0.75']
-    env: {JFN_MAQUINA: vm3, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: vm3, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [vm3]
     timeout_s: 21600
     trava: data/locks/zelador.lock
@@ -2799,7 +2799,7 @@ rotinas:
     estagio: E17
     descricao: 'Zelador do it-campo: diário — o re-obtível do JFN sai do C: (vhdx do WSL) para o HD externo (dono 2/12/2026; desde 5/12 o HD2, F:/JFN-Frio)'
     comando: ['{py}', tools/zelador/zelador.py, --perfil, itcampo, --aplicar]
-    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd2,gdrive'}
+    env: {JFN_MAQUINA: itcampo, JFN_DESTINO_REOBTIVEL: 'hd,hd2,gdrive'}
     nos: [itcampo]
     timeout_s: 21600
     trava: data/locks/zelador.lock

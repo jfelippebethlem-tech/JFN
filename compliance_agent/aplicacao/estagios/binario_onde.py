@@ -66,7 +66,7 @@ x AS MATERIALIZED (SELECT * FROM na_fila ORDER BY prioridade, disponivel_em, id 
 copias AS MATERIALIZED (
   SELECT sha256, bool_or(no <> ALL(%(fora)s::text[])) AS perto FROM {cap}.binario_onde GROUP BY sha256),
 guardados AS MATERIALIZED (
-  SELECT a.sha256, bool_or(jsonb_path_exists(CASE WHEN %(hd_fora)s THEN a.copias - 'hd2' ELSE a.copias END,
+  SELECT a.sha256, bool_or(jsonb_path_exists(CASE WHEN %(hd_fora)s THEN a.copias - 'hd2' - 'hd' ELSE a.copias END,
                                              '$.* ? (@ == "ok")')) AS perto
   FROM {cap}.arquivamento a WHERE a.apagado GROUP BY a.sha256)
 SELECT x.id FROM x LEFT JOIN copias c ON c.sha256 = x.sha LEFT JOIN guardados g ON g.sha256 = x.sha

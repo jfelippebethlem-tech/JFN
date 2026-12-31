@@ -43,11 +43,11 @@
       "indice": "hd:indice",
       "medir": "about",
       "margem_gb": 50,
-      "preferencia_download": 3,
+      "preferencia_download": 2,
       "limites": {},
-      "so_no": ["vm1", "vm2", "vm3"],
-      "hash_em_lote": {"ssh": "it-campo", "raiz": "D:\\JFN-Frio\\porta"},
-      "_restricoes": "HD1 = JFN-HD1, Seagate Portable 1 TB no it-campo (D:), RELIGADO em 30/12/2026 — dono: «Coloquei o hd1» + «Pode usar o hd1». Esteve aposentado de 05/12 a 30/12/2026 (esvaziado no HD2). Uso: SEGUNDA cópia do insubstituível em outro disco físico: última opção da 2ª cópia, depois das nuvens e do hd2; nunca destino do re-obtível (JFN_DESTINO_REOBTIVEL=hd2,gdrive). Só pelas VMs (sftp direto no Windows): no Linux do it-campo o D: não é montado, e gravar lá encheria o C: em vez do HD. Não acelera o OCR: medido na data, placa a 99% e discos ociosos. As cópias `hd1_esvaziado` do índice seguem mortas.",
+      "so_no": ["itcampo", "vm1", "vm2", "vm3"],
+      "hash_em_lote": {"ssh": "it-campo", "raiz": "D:\\JFN-Frio\\porta", "exceto_no": ["itcampo"]},
+      "_restricoes": "HD1 = JFN-HD1, Seagate Portable 1 TB no it-campo (D:), RELIGADO em 30/12/2026 — dono: «Coloquei o hd1» + «Pode usar o hd1». Esteve aposentado de 05/12 a 30/12/2026 (esvaziado no HD2). 31/12/2026, dono: «Monta o hd1 no linux junto com o hd2, pra pararem de disputar hds e o c e storage das vms». Uso: PRIMEIRO destino do re-obtível novo (JFN_DESTINO_REOBTIVEL=hd,hd2,gdrive), para a gravação nova não disputar com a leitura do acervo no HD2; e segunda cópia do insubstituível, em outro disco físico. No Linux do it-campo é /mnt/d, montado e conferido por deploy/itcampo/fluxo/montar_d.sh; desmontada, a pasta é do root e recusa gravação. As cópias `hd1_esvaziado` do índice seguem mortas.",
       "fontes": ["Get-Volume no it-campo em 30/12/2026: D: 1.000 GB, 999 GB livres"]
     },
     "gdrive": {
