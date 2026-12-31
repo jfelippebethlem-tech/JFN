@@ -1,0 +1,23 @@
+id: signatario_do_orgao_e_socio
+nome: Quem assina pelo órgão, ou é fiscal do contrato, é sócio da empresa contratada
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/017327/2024
+  caso: cmp-campos-diretora-socia-upa-campos
+norma:
+  - "Lei 14.133/2021, art. 7º, III (o fiscal não pode ter vínculo com o contratado) e art. 9º, §1º"
+  - "Lei 8.666/1993, art. 9º, III"
+  - "Decreto-Lei RJ 220/1975, art. 40, V"
+sinal: >
+  O nome está no quadro de sócios da empresa na Receita e na folha do Estado, com os dígitos visíveis do CPF iguais nos dois, e a pessoa assina pelo órgão no processo que paga a empresa, ou foi designada fiscal ou gestora do contrato dela. Forte: fiscal, atesto, autorização ou direção da unidade enquanto era sócia, com um só CPF de folha para o nome. Médio: outra assinatura do órgão; ato até um ano antes de entrar ou depois de sair; data não lida; nome repetido na folha. Só o nome, sem CPF comparável, não acende.
+explicacoes_inocentes:
+  - "Cota mínima em sociedade de médicos com dezenas de sócios, só para receber plantão"
+  - "Nomeação de fiscais em bloco, sem nenhum atesto assinado pela pessoa"
+  - "Saída da sociedade ainda não levada à Receita"
+controle_positivo: "SEI-080002/017327/2024 (80460558, de 07/08/2024; na sociedade desde 17/07/2024) e SEI-350208/001164/2026 (147243990)"
+controle_negativo: "SEI-080002/015155/2026 (133422001: saiu da sociedade dois anos antes) e SEI-080002/006218/2024 (fiscal do contrato de outra empresa)"
+nao_coberto:
+  - "Servidor que não está na folha do Estado que temos (de 2026-05 em diante) ou com CPF sem dígitos comparáveis (INDISPONÍVEL, não zero)"
+  - "Empregado ou parente de sócio da contratada (ver atesta_e_recebe)"
+  - "Assinatura em processo em que a OB não traz o número do processo"
+  - "Papel digitalizado sem assinatura eletrônica legível"
