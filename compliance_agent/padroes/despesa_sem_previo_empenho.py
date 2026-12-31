@@ -6,7 +6,7 @@ DESPESAS SEM PREVIO EMPENHO ... está sendo efetuado sem seu prévio empenho"; I
 (023359/2024: "pois no período não existia o prévio empenho"); SEEDUC × Cesgranrio (030001/047970/2026: NE original
 2026NE08145 de 14/05/2026 × NF de 04/05/2026); SEEDUC × Estudo Play e Casa Civil × MRC (NE de reforço após a NF).
 
-DOIS SINAIS:
+TRÊS SINAIS:
   (a) CONFISSÃO nos autos (forte): a própria administração escreve que a despesa foi/está sendo feita sem prévio
       empenho ("justificativa de despesa(s) sem prévio empenho", "efetuad[ao]/realizad[ao]/executad[ao] sem (seu)
       prévio empenho", "não existia/havia o prévio empenho"). EXCLUÍDO o texto NORMATIVO — "é vedada a realização de
@@ -15,12 +15,18 @@ DOIS SINAIS:
   (b) NE ORIGINAL posterior à NF (medio): nota de empenho ORIGINAL juntada no processo emitida depois da emissão da
       nota fiscal do mesmo exercício. Reforço posterior à NF NÃO acende sozinho (o original pode cobrir a despesa) —
       só se o original citado estiver nos autos e também for posterior.
+  (c) PERÍODO DECLARADO NA PRÓPRIA NE (medio; fraco se outra NE original dos autos é anterior ao fim do período): a observação da NE original diz
+      a competência, e ela terminou antes da emissão. 31/12/2026: a perícia achava isso processo a processo (SEI-310003/000068/2026: água de
+      janeiro, NE de 10/02/2026). Só bem, serviço, diária ou obra (339x/449x): fora repasse, folha, exercício anterior e indenização de TAC, que
+      tem regra própria. «Rio de Janeiro», data de decreto e de resolução não são competência: o mês precisa vir anunciado.
 EXPLICAÇÕES INOCENTES: NE global/estimativa emitida em outro processo (contrato) — por isso (b) exige a NE original
 juntada e nunca usa a ausência de NE como prova; reconhecimento de dívida de exercício anterior (art. 37 da L4.320)
 é rito próprio — registrado se o texto o cita.
 """
 from __future__ import annotations
 
+import calendar
+import datetime as dt
 import re
 from pathlib import Path
 
@@ -40,6 +46,75 @@ _RE_TIT_NE = re.compile(r"nota\s+de\s+empenho|\bNE\b", re.I)
 _RE_NF_DATA = re.compile(r"(?:data\s+(?:e\s+hora\s+)?d[ae]\s+emiss[ãa]o|emiss[ãa]o)\s*:?\s*(\d{2}/\d{2}/\d{4})", re.I)
 _RE_NE = re.compile(r"(\d{4})NE(\d{3,6})\s*\n?\s*(\d{2})[/-](\d{2})[/-](\d{2,4})")
 _RE_REFORCO_DE = re.compile(r"refor[çc]o\s*:?\s*(\d{4}NE\d{3,6})", re.I)
+
+
+_MES = {m: i + 1 for i, m in enumerate("janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split())}
+_MES3 = {m[:3]: i for m, i in _MES.items()}
+_M, _M3 = "|".join(_MES) + "|marco", "|".join(_MES3)
+_UM = rf"(?:(?:{_M})(?!\s*/\s*RJ)|(?:{_M3})(?=[/-]\d)|(?:0?[1-9]|1[0-2])(?=/20\d\d))(?:\s*(?:/|de|-)?\s*(?:20\d\d|\d\d)\b)?"
+_RE_COMPETENCIA = re.compile(
+    r"(?:compet[eê]ncias?|m[eê]s(?:es)?|per[ií]odo|refer[eê]n(?:te|cia)|\bref\.?|relativ[oa]s?)\s*:?\s*(?:(?:ao?s?|à|de|do|da|em)\s+)?"
+    r"(?:(?:compet[eê]ncias?|m[eê]s(?:es)?|per[ií]odo|fatura|parcela)\s*:?\s*)?(?:de\s+|do\s+)?(?:\d\d?\s*(?:a|à|e|até)\s*(\d\d?)\s*(?:de|/)\s*)?"
+    rf"({_UM}(?:\s*(?:,|e|a|à|até|/|-|;)\s*(?:o\s+m[eê]s\s+de\s+)?{_UM}){{0,11}})", re.I)
+_RE_UM = re.compile(rf"\b(?:({_M})|({_M3})(?=[/-])|(0?[1-9]|1[0-2])(?=/20))(?:\s*(?:/|de|-)?\s*(20\d\d|\d\d)\b)?", re.I)
+_RE_PERIODO = re.compile(r"(?<![\d/-])(\d\d?)(?:/(\d\d)(?:/(20\d\d|\d\d))?)?\s*(?:a|à|até)\s*(\d\d?)/(\d\d)/(20\d\d|\d\d)\b", re.I)
+_RE_SOLTO = re.compile(rf"\b({_M})\s*/\s*(20\d\d|\d\d)\b", re.I)                       # «no HUPE EM DEZEMBRO/26»: mês solto só com barra e ano
+_RE_PRAZO = re.compile(r"\bvig(?:[eê]n|\b)|\bat[eé]\b|prazo|vencimento|data[- ]?base|reajust|assinad|a partir|desde", re.I)
+_RE_OBS = re.compile(r"Observa[çc][ãa]o\s+(.*?)(?:\s+Tipifica[çc][ãa]o|\s+Emitido/contab|$)", re.S)
+_RE_TAC = re.compile(r"\bTAC\b|ajuste\s+de\s+contas|indeniza|reconhecimento\s+de\s+d[ií]vida", re.I)
+
+
+def _ano(x: str) -> int:
+    return int(x) if len(x) == 4 else 2000 + int(x)
+
+
+def fim_do_periodo(obs: str, exercicio: int) -> tuple[dt.date, str] | None:
+    """(último dia da competência mais recente que o texto anuncia, trecho). Mês sem ano herda o do mês seguinte da lista, ou o exercício."""
+    achou = []
+    for m in _RE_PERIODO.finditer(obs):                            # intervalo de datas escrito manda sobre o mês: «OUTUBRO/2025 (01 A 09/10/2025)»
+        if _RE_PRAZO.search(obs[max(0, m.start() - 40): m.start()]):
+            continue
+        try:
+            fim = dt.date(_ano(m.group(6)), int(m.group(5)), int(m.group(4)))
+            ini = dt.date(_ano(m.group(3) or m.group(6)), int(m.group(2) or m.group(5)), int(m.group(1)))
+        except ValueError:
+            continue
+        # intervalo longo é vigência de contrato, não período de execução
+        if 0 <= (fim - ini).days <= (186 if re.search(r"per[ií]odo", obs[max(0, m.start() - 25): m.start()], re.I) else 62):
+            achou.append((fim, m.group(0)))
+    if achou:
+        return max(achou)
+    for m in _RE_COMPETENCIA.finditer(obs):
+        ano = exercicio
+        for x in reversed(list(_RE_UM.finditer(m.group(2)))):
+            ano = _ano(x.group(4)) if x.group(4) else ano
+            mes = _MES.get((x.group(1) or "").lower().replace("marco", "março")) or _MES3.get((x.group(2) or "").lower()) or int(x.group(3) or 0)
+            if mes and 2000 < ano < 2100:
+                fim = calendar.monthrange(ano, mes)[1]
+                achou.append((dt.date(ano, mes, min(fim, int(m.group(1) or fim) or fim)), m.group(0)))      # «1 a 15 de dezembro» acaba no dia 15
+    if not achou:
+        for m in _RE_SOLTO.finditer(obs):
+            if not _RE_PRAZO.search(obs[max(0, m.start() - 40): m.start()]):
+                ano, mes = _ano(m.group(2)), _MES[m.group(1).lower().replace("marco", "março")]
+                achou.append((dt.date(ano, mes, calendar.monthrange(ano, mes)[1]), m.group(0)))
+    return max(achou) if achou else None
+
+
+def periodo_ja_encerrado(texto: str) -> dict | None:
+    """A NE cuja própria observação declara competência terminada antes da emissão, no mesmo exercício. Função pura."""
+    t = re.sub(r"\s+", " ", texto)
+    m, nat, obs = _RE_NE.search(t), re.search(r"Natureza (\d{6})", t), _RE_OBS.search(t)
+    if not (m and nat and obs) or not re.match(r"339[01]|4490", nat.group(1)) or nat.group(1)[-2:] in ("47", "91", "92", "93"):
+        return None
+    try:
+        emissao = dt.date(_ano(m.group(5)), int(m.group(4)), int(m.group(3)))
+    except ValueError:
+        return None
+    r = fim_do_periodo(obs.group(1), emissao.year)
+    if not r or r[0] >= emissao or r[0].year < emissao.year or _RE_TAC.search(obs.group(1)):
+        return None
+    v = re.search(r"\bValor ([\d.]+,\d{2})", t)
+    return {"numero": f"{m.group(1)}NE{m.group(2)}", "emissao": emissao, "fim": r[0], "trecho": r[1], "valor": v.group(1) if v else None}
 
 
 def confissoes(texto: str) -> list[str]:
@@ -83,7 +158,7 @@ def nes_dos_autos(docs: list[dict]) -> dict[str, dict]:
         reforco = bool(re.search(r"refor[çc]o", d["titulo"] or "", re.I)) or bool(mr)
         out.setdefault(num, {"data": f"{ano}-{m.group(4)}-{m.group(3)}", "reforco": reforco,
                              "reforco_de": mr.group(1) if mr and mr.group(1) != num else None,
-                             "doc": d["i"], "titulo": d["titulo"]})
+                             "doc": d["i"], "titulo": d["titulo"], "periodo": None if reforco else periodo_ja_encerrado(t)})
     return out
 
 
@@ -119,10 +194,30 @@ def ne_posterior(nes: dict, nfs: list[dict]) -> dict | None:
     return None
 
 
+def achado_do_periodo(chave: str, nes: dict, fonte: str) -> dict | None:
+    """Um achado por processo com todas as NE originais emitidas depois do período que declaram."""
+    ps = [(v["periodo"], v) for v in nes.values() if v.get("periodo")]
+    if not ps:
+        return None
+    ps.sort(key=lambda x: x[0]["emissao"] - x[0]["fim"], reverse=True)
+    # outra NE original, já emitida quando o período corria, pode ter coberto a despesa
+    cobre = all(any(not o["reforco"] and not o.get("periodo") and o["data"] <= p["fim"].isoformat() and o["data"][:4] == str(p["fim"].year)
+                    for o in nes.values()) for p, _ in ps)
+    return C.achado(
+        chave, "fraco" if cobre else "medio", sinal="ne_posterior_ao_periodo_declarado",
+        prova="; ".join(f"doc {v['doc']} ({v['titulo'][:60]}) — NE {p['numero']} emitida em {p['emissao']:%d/%m/%Y} para \"{p['trecho'][:90]}\", "
+                        f"encerrado em {p['fim']:%d/%m/%Y} ({(p['emissao'] - p['fim']).days} dias antes)" + (f", R$ {p['valor']}" if p["valor"] else "")
+                        for p, v in ps[:4]) + (f"; e mais {len(ps) - 4} NE" if len(ps) > 4 else ""),
+        porque=("A própria nota de empenho original declara um período já encerrado quando foi emitida (Lei 4.320/1964, art. 60). Não é dano por si. "
+                "Inocentes não excluídas: NE estimativa em outro processo; abertura tardia do orçamento; conta de consumo medida só no fim do mês."
+                + (" Há nos autos outra NE original anterior, que pode ter coberto a despesa." if cobre else "")),
+        fonte=fonte, n_docs=len(ps), nes=[p["numero"] for p, _ in ps])
+
+
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
     funil = {"processos": len(idx), "com_frase_previo_empenho": 0, "confissao": 0, "normativo_descartado": 0,
-             "com_nf_e_ne_original": 0, "ne_original_posterior_a_nf": 0}
+             "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "ne_original_posterior_a_nf": 0}
     cob = {"nota": "(a) varre todo .txt do processo (arquivo + cache); (b) só processos com NF e NE ORIGINAL juntadas"}
     achados = []
     for tag, p in idx.items():
@@ -149,6 +244,10 @@ def varrer(limite: int | None = None) -> dict:
             docs_a.add(rotulo)
             prova_a.append(f"{rotulo} — \"{cs[0]}\"")
         chave = C.chave_de_tag(tag)
+        nes = nes_dos_autos(p["docs"])
+        if a := achado_do_periodo(chave, nes, f"NE juntada ({p['fonte']})"):
+            funil["ne_original_posterior_ao_periodo"] += 1
+            achados.append(a)
         if prova_a:
             funil["confissao"] += 1
             achados.append(C.achado(
@@ -158,7 +257,6 @@ def varrer(limite: int | None = None) -> dict:
                         "responsabilização (art. 167 II CF) e se houve reconhecimento de dívida."),
                 fonte=f"autos ({p['fonte']})", n_docs=len(prova_a)))
             continue
-        nes = nes_dos_autos(p["docs"])
         if not nes:
             continue
         nfs = nfs_dos_autos(p["docs"])

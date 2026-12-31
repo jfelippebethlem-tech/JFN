@@ -1,0 +1,19 @@
+id: liquidacao_antes_do_fim_do_periodo
+nome: Liquidação (e pagamento) antes de acabar o período que a própria nota declara
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-260006/058112/2026
+  caso: vigilância de dezembro, R$ 1.603.084,67, liquidada em 09/12/2026
+norma:
+  - Lei 4.320/1964 arts. 62 e 63 (liquidação exige serviço prestado)
+  - Lei 14.133/2021 art. 145 (vedação de pagamento antecipado e exceção do §1º)
+sinal: >
+  A observação da nota de liquidação de serviço declara competência ou período que acaba ao menos 4 dias depois da emissão. Forte: há ordem
+  bancária paga dessa nota, na mesma UG, antes do fim do período (R$ 50 mil ou mais;
+  abaixo disso, médio). Médio: só a liquidação é antecipada.
+explicacoes_inocentes:
+  - "Medição parcial até a data da nota"
+  - "Mês digitado errado na nota de liquidação"
+  - "Pagamento antecipado previsto no edital (Lei 14.133/2021, art. 145, §1º)"
+controle_positivo: SEI-260006/058112/2026 — NL 2026NL07259
+controle_negativo: conta de água do mês corrente; parcela de termo de colaboração; medição de 1 a 15 de dezembro liquidada no dia 20

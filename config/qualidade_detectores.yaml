@@ -5315,6 +5315,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.liquidacao_antes_do_fim_do_periodo:
+    modulo: compliance_agent/padroes/liquidacao_antes_do_fim_do_periodo.py
+    simbolo: varrer
+    afirma: Nota de liquidação de serviço emitida, ou paga, antes de acabar o período que ela mesma declara
+    fonte:
+    - data/sei_arquivo (notas de liquidação juntadas aos autos)
+    - compliance.db/ob_orcamentaria_siafe (ordem bancária paga da nota)
+    grava: data/padroes/liquidacao_antes_do_fim_do_periodo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_liquidacao_antes_do_fim_do_periodo.py::test_positivo_vigilancia_de_dezembro_paga_antes_do_fim
+    controle_negativo: tests/test_padrao_liquidacao_antes_do_fim_do_periodo.py::test_negativo_consumo_parcela_tributo_quinzena_e_anulacao
+    hipoteses_inocentes:
+    - hipotese: Conta de consumo, benefício ou aluguel, em que o mês é de cobrança
+      excluida_por: compliance_agent/padroes/liquidacao_antes_do_fim_do_periodo.py:antecipada
+    - hipotese: Parcela de termo de colaboração, que a lei manda adiantar
+      excluida_por: compliance_agent/padroes/liquidacao_antes_do_fim_do_periodo.py:antecipada
+    - hipotese: Medição parcial até a data da nota
+      excluida_por: null
+    - hipotese: Mês digitado errado na nota
+      excluida_por: null
+    - hipotese: Pagamento antecipado previsto no edital
+      excluida_por: null
+    dominio: 'Processo com nota de liquidação de serviço cuja observação declara o período (compliance_agent/padroes/liquidacao_antes_do_fim_do_periodo.py:antecipada)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/liquidacao_antes_do_fim_do_periodo.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.multa_de_tributo_recolhido_tarde:
     modulo: compliance_agent/padroes/multa_de_tributo_recolhido_tarde.py
     simbolo: varrer
