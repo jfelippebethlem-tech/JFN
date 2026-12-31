@@ -1,0 +1,22 @@
+id: contrato_acima_do_ato
+nome: Contrato assinado por valor maior que o do ato que o autorizou
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-150001/004965/2025
+  caso: Casa Civil × Imprensa Oficial, contrato 009/2025
+norma:
+  - "Lei 14.133/2021, arts. 71, IV, 72, V a VIII, 89, §1º, e 92, II e V"
+  - "Lei 8.666/1993, arts. 26, 43, VI, e 54, §§1º e 2º (contratos antigos)"
+sinal: >
+  No mesmo processo, para o mesmo CNPJ e a mesma contratação, o preço do contrato passa da soma dos valores do ato (inexigibilidade, dispensa ou homologação). Forte: 10% e R$ 100 mil acima. Médio: 5% e R$ 10 mil, ou quando o próprio contrato imprime também o valor do ato (parcela somada por fora do preço disputado). Múltiplo inteiro não conta.
+explicacoes_inocentes:
+  - "Segundo ato (rerratificação, nova homologação) fora dos autos lidos"
+  - "Contrato com prazo maior que o do ato"
+  - "Erro de digitação num dos dois documentos"
+  - "Outro lote do mesmo fornecedor homologado em outro ato"
+controle_positivo: "SEI-150001/004965/2025 (99135853 × 99135855, R$ 24.793.610,70 e R$ 86.777.637,41); SEI-030002/004446/2024 (121460116 × 122814303, médio)"
+controle_negativo: "SEI-080002/008913/2024 (homologação do SIGA por item, soma igual ao contrato)"
+nao_coberto:
+  - "Ato que não imprime o CNPJ da empresa"
+  - "Ato ou contrato em imagem sem leitura"
+  - "Contratação e contrato em processos diferentes"

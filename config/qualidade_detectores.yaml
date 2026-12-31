@@ -5803,6 +5803,47 @@ detectores:
     tier_motivo: n=2<30; amostra_nao_estratificada; ic95_sup=65.8%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.6576]
     manchete_efetiva: false
+  padrao.contrato_acima_do_ato:
+    modulo: compliance_agent/padroes/contrato_acima_do_ato.py
+    simbolo: varrer
+    afirma: "Contrato assinado por valor maior que o do ato que o autorizou"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/contrato_acima_do_ato.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_contrato_acima_do_ato.py::test_positivo_imprensa_oficial_tres_vezes_e_meia_o_ato
+    controle_negativo: tests/test_padrao_contrato_acima_do_ato.py::test_negativo_igual_multiplo_lotes_ou_diferenca_pequena
+    hipoteses_inocentes:
+    - hipotese: "Segundo ato (rerratificação, nova homologação) fora dos autos lidos"
+      excluida_por: null
+    - hipotese: "Contrato com prazo maior que o do ato"
+      excluida_por: null
+    - hipotese: "Erro de digitação num dos dois documentos"
+      excluida_por: null
+    - hipotese: "Outro lote do mesmo fornecedor homologado em outro ato"
+      excluida_por: null
+    dominio: "processos com o ato de autorização e o contrato legíveis, o mesmo CNPJ e o mesmo número de contratação nos dois"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 11 processos que acendem no acervo do it-campo (39.092 pastas, 391 com ato e contrato comparáveis), abertos no original: 4 contratos distintos"
+      taxa: "0 falso entre os 4 contratos; as famílias falsas das rodadas anteriores (página do DOERJ, SIGA por item, lotes, múltiplo mensal) foram cortadas por código antes desta medida"
+      fonte_primaria: "documentos originais nos autos (SEI)"
+      onde: "compliance_agent/padroes/contrato_acima_do_ato.py"
+      n: 4
+      falsos: 0
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/contrato_acima_do_ato.yaml
+    tier: 2
+    tier_motivo: n=4<30; amostra_nao_estratificada; ic95_sup=49.0%>25%; cobertura_desconhecida
+    fp_ic95: [0.0, 0.4899]
+    manchete_efetiva: false
   padrao.item_medido_acima_do_contratado:
     modulo: compliance_agent/padroes/item_medido_acima_do_contratado.py
     simbolo: varrer

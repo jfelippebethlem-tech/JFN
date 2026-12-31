@@ -227,6 +227,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.consorcio_reparte_diferente": {"ob_siafe": "execucao"},
     "padrao.conta_glosada_sem_devolucao": {"ob_siafe": "execucao"},
     "padrao.cotacoes_diferenca_fixa": {"ob_siafe": "execucao"},
+    "padrao.contrato_acima_do_ato": {"ob_siafe": "execucao"},
     "padrao.item_medido_acima_do_contratado": {"ob_siafe": "execucao"},
     "padrao.memoria_de_outra_medicao": {"ob_siafe": "execucao"},
     "padrao.boletim_rateado_por_igual": {"ob_siafe": "execucao"},
