@@ -19,6 +19,9 @@ SINAL, atesto a atesto: data da ÚLTIMA assinatura do atesto < último dia do pe
 MEDIÇÃO 24/12/2026 (128 atestos lidos no original; a regra foi ajustada nesta amostra): fortes falsos 8 → 1, reais
 calados 13 → 0. Vault: refatoracao/atesto-antes-do-periodo-medicao-20261224.md.
 
+PEDIDO DE LIQUIDAÇÃO (31/12/2026, DEGASE): sem peça chamada «atesto», vale o despacho que solicita ou formaliza a liquidação e diz o mês;
+«Competência» e «Mês de referência» do cabeçalho dele são os do pagamento e não contam sozinhos.
+
 EXPLICAÇÕES INOCENTES TRATADAS POR CÓDIGO: concessionária (o "mês" é o ciclo de leitura — 341 FP medidos no FZ1);
 atesto cancelado; "período" que é de VIGÊNCIA/garantia/aditivo do contrato (não do serviço); período só com mês
 sem ano não é lido. NÃO tratadas (ficam para quem abre): pré-produção/montagem que de fato termina antes do evento
@@ -44,7 +47,6 @@ TIT_ATESTO = re.compile(
 TIT_NF = re.compile(r"nota[\s_]+fiscal|\bnfs|nfse|danfse|\bNF-?e?\b|fatura", re.I)
 # o atesto que cita a nota só pelo número: «nota fiscal nº 90» × «Anexo NFe 90 FAETEC (149249949)» (SEI-260005/008712/2026)
 _RE_NUM_NF = re.compile(r"nota fiscal\s*(?:eletr[oô]nica\s*)?(?:n\s*[º°o.]*)?\s*:?\s*(\d{1,9})\b", re.I)
-TIT_ALVO = re.compile(TIT_ATESTO.pattern + "|" + TIT_NF.pattern, re.I)
 
 _CONCESSIONARIA = re.compile(
     r"\bCEG\b|naturgy|g[aá]s natural|\blight\b|\benel\b|\bampla\b|cedae|[aá]guas do rio|igu[aá] saneamento|"
@@ -61,11 +63,13 @@ _P4 = re.compile(_PER + r"(\d{1,2})\s+de\s+" + C.MES + r"\s+(?:de\s+)?(\d{4})", 
 _P5 = re.compile(r"(?:servi[cç]os?|fornecimento|presta[cç][aã]o|repasse)[^.]{0,60}?(?:m[eê]s(?:es)?\s+de|"
                  r"referentes?\s+ao\s+m[eê]s\s+de)\s+" + C.MES + r"(?:\s*(?:,|e|a)\s*" + C.MES + r")*"
                  r"\s*(?:de\s*|/\s*)?(\d{4})", re.I)
-_NAO_SERVICO = re.compile(r"vig[eê]ncia|garantia|aditivo|prorroga|contratual|validade|inscri[cç]", re.I)
+# «Período Vigente do Contrato: 06/01/2026 à 06/01/2027» é o prazo do contrato (31/12/2026: 52 achados falsos em 51 processos)
+_NAO_SERVICO = re.compile(r"vig[eê]ncia|per[ií]odo\s+vigente|garantia|aditivo|prorroga|contratual|validade|inscri[cç]", re.I)
 # «Competência Dezembro/2026», «período de JUNHO de 2026», «dezembro antecipado 2026» (24/12/2026: 13 de 55 reais escapavam)
 # «Mês de referência – Dezembro/2026» (27/12/2026, FAETEC × IATR, SEI-260005/011675/2026: atestado em 01/12, pago em 15/12)
-_P6 = re.compile(r"(?:compet[eê]ncia|per[ií]odo\s+de|m[eê]s\s+(?:de\s+)?refer[eê]ncia|nota fiscal\b[^.]{0,40}?referente\s+a)"
-                 r"\s*[:–-]?\s*" + C.MES
+# «referente ao Mês de Dezembro/2024», «no período de Novembro e Dezembro de 2025» (31/12/2026, UENF × Ferthymar e DEGASE)
+_P6 = re.compile(r"(?:compet[eê]ncia|per[ií]odo\s+de|m[eê]s\s+(?:de\s+)?refer[eê]ncia|nota fiscal\b[^.]{0,40}?referente\s+a|"
+                 r"referentes?\s+aos?\s+m[eê]s(?:es)?\s+de)\s*[:–-]?\s*(?:" + C.MES + r"\s*(?:,|\be\b)\s*)*" + C.MES
                  + r"\s*(?:antecipad[oa]\s*)?(?:de\s*|/\s*)?(20\d{2})", re.I)
 # Intervalo escrito sem a palavra «período»: «fevereiro/2024 (23/01/2024 a 22/02/2024)». Só serve para ENCERRAR o ciclo.
 _CICLO = re.compile(r"(\d{1,2}/\d{1,2}/\d{4})" + _A + r"(\d{1,2}/\d{1,2}/\d{4})", re.I)
@@ -84,11 +88,19 @@ CREDOR_CONCESSIONARIA = re.compile(r"\bOI S\.?A|TELEMAR|\bCLARO\b|TELEF[OÔ]NICA
                                    r"IGU[AÁ]|CORREIOS|EMPRESA BRASILEIRA DE CORREIOS|PROLAGOS|RIO\+ ?SANEAMENTO|"
                                    # autarquia municipal de água (SAAE, SEI-360017/000181/2026): conta de consumo
                                    r"\bSAAE\b|AUT[OÔ]N\w*\.? DE (?:CAPTA[CÇ][AÃ]O DE )?[AÁ]GUA|AUTARQ\S* ?\w*\.? ?DE [AÁ]GUA", re.I)
-_RE_IDSEI = re.compile(r"\((\d{7,10})\)")
+# Com ou sem parênteses («Documento SEI 89355564.», SEI-260009/000030/2024): só conta o número que é o id de uma nota do processo
+_RE_IDSEI = re.compile(r"\b(\d{7,10})\b")
+# O pedido de liquidação diz o mês que se paga quando o atesto é só carimbo na nota (31/12/2026, DEGASE: cinco contratos com
+# «Novembro e Dezembro de 2025» liquidados de 01 a 16/12 e nenhuma peça chamada «atesto»)
+TIT_LIQUIDACAO = re.compile(r"despacho de (?:solicita|formaliza)\S* de liquida|despacho de liquida", re.I)
+# «MÊS DE REFERÊNCIA Outubro de 2024» no formulário da Casa Civil e da Segov cobre notas de julho a outubro (SEI-420001/003297/2024)
+_DO_PAGAMENTO = re.compile(r"compet|m[eê]s\s+(?:de\s+)?refer", re.I)
+_REPASSE = re.compile(r"repasse financeiro|fundo municipal", re.I)      # transferência não tem serviço a medir (SEI-080001/000490/2026)
+TIT_ALVO = re.compile("|".join((TIT_ATESTO.pattern, TIT_NF.pattern, TIT_LIQUIDACAO.pattern)), re.I)
 # Valor fixo do mês, sem prestação a medir dia a dia (medição de 24/12/2026: 10 lidos no original, 10 falsos)
 VALOR_FIXO = re.compile(r"bolsist|bolsas?\s+(?:de|dos|d[ao]s)\b|est[aá]gi[aá]ri|integra[cç][aã]o empresa|\bCIEE\b|folha de pagamento|"
                         r"licen[cç]as? de uso|assinatura (?:anual|mensal)|anuidade|v[ií]nculo associativo|"
-                        r"seguro (?:auto|de vida|predial)|ap[oó]lice|inscri[cç][aã]o d[eo]\b|aluguel|"
+                        r"seguro (?:auto|de vida|predial)|vagas? (?:mensa(?:l|is)|de garagem)|ap[oó]lice|inscri[cç][aã]o d[eo]\b|aluguel|"
                         r"loca[cç][aã]o (?:de|do) im[oó]ve|condom[ií]nio", re.I)
 
 
@@ -137,12 +149,13 @@ def periodos(texto: str) -> list[tuple[date | None, date, str]]:
                 out[-1] = (out[-1][0], date(ano, mf, 15), m[0])
     # Só na falta de outro período: ao lado dele, «competência janeiro/2027» é o mês do pagamento, não o do serviço
     for m in (_P6.finditer(t) if not out else ()):
-        ano, mf = int(m[2]), C.mes_num(m[1])
+        ano, mf = int(m[3]), C.mes_num(m[2])
         q1 = _QUINZENA1.search(t[m.start():m.end() + 40]) and not _QUINZENA2.search(t[m.start():m.end() + 40])
         b = date(ano, mf, 15 if q1 else calendar.monthrange(ano, mf)[1])
         perto = t[max(0, m.start() - 25):m.start()]     # «execução contratual, …, referente ao período de dezembro» é serviço
         if not _NAO_SERVICO.search(perto) and not any((x[1].year, x[1].month) == (ano, mf) for x in out):
-            out.append((date(ano, mf, 1), b, m[0]))
+            mi = min((x for x in map(C.mes_num, re.findall(C.MES, m[0], re.I)) if x <= mf), default=mf)
+            out.append((date(ano, mi, 1), b, m[0]))
     return [p for p in out if 2000 < p[1].year < 2100]
 
 
@@ -180,23 +193,29 @@ def _ciclo_fechado(texto: str, assinado: date, fim: date) -> bool:
 
 # Cartão de benefício (vale-refeição/alimentação): o crédito do mês é carregado no INÍCIO do mês — "serviços do mês
 # de maio" pagos em 12/05 é o modelo do produto, não antecipação (VR, Green Card, Trivale: 1ª varredura, 19/11/2026).
-VALE_BENEFICIO = re.compile(r"vale[- ]?(refei|alimenta)|refei[cç][oõ]es|benef[ií]cios e servi|cart[aã]o[- ](alimenta|"
+# «refeições» sozinha saiu em 31/12/2026: calava todo contrato de comida pronta (Nova Rodovia, SEI-030002/000633/2025)
+VALE_BENEFICIO = re.compile(r"vale[- ]?(refei|alimenta)|benef[ií]cios e servi|cart[aã]o[- ](alimenta|"
                             r"refei)|institui[cç][aã]o de pagamento|aux[ií]lio[- ](alimenta|refei)|green card|\bVR\b|"
                             r"trivale|ticket|sodexo|pluxee|alelo", re.I)
 
 
-def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str, str] | None = None) -> dict | None:
+def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str, str] | None = None,
+                   liquidacao: bool = False) -> dict | None:
     """Um atesto + {id SEI: texto} das NFs que ele cita → pior antecipação, ou None. `pelo_numero` = notas citadas só pelo
     número: servem para INOCENTAR (mercadoria, período fechado), nunca para acusar. O número se repete entre meses e a
     «COMPETENCIA: MARCO/2026» do modelo da NFS-e é o mês da nota, não o período do serviço (medido 27/12/2026: ~50 avisos
     novos no acervo, ~30 de agência de publicidade)."""
     if _CONCESSIONARIA.search(texto_atesto[:4000]) or VALE_BENEFICIO.search(texto_atesto[:6000]) \
-            or VALOR_FIXO.search(texto_atesto[:6000]):
+            or VALOR_FIXO.search(texto_atesto[:6000]) or (liquidacao and _REPASSE.search(texto_atesto[:6000])):
         return None
     assinado = C.data_do_atesto(texto_atesto)
     if not assinado:
         return None
-    cands = [(p, "o próprio atesto") for p in periodos(texto_atesto) or mes_sem_ano(texto_atesto, assinado)]
+    cands = [(p, "o próprio pedido de liquidação" if liquidacao else "o próprio atesto") for p in periodos(texto_atesto) or mes_sem_ano(texto_atesto, assinado)]
+    if liquidacao and any(re.match("per", p[2], re.I) for p, _ in cands):     # a do cabeçalho é a do pagamento
+        cands = [(p, o) for p, o in cands if not _DO_PAGAMENTO.match(p[2])]
+    if liquidacao:                                                     # sozinha, só vale se junta o mês em curso a outro
+        cands = [(p, o) for p, o in cands if not _DO_PAGAMENTO.match(p[2]) or (p[0].month, p[0].year) != (p[1].month, p[1].year)]
     das_nfs, fechado, mercadoria = [], False, False
     for idsei, t in nfs.items():
         mercadoria = mercadoria or bool(t and _NOTA_MERCADORIA.search(t[:6000]))
@@ -213,7 +232,7 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str
     if mercadoria and not das_nfs:
         fechado = True
     cands = [(p, o) for p, o in cands if not (so_o_mes(p[2]) and (fechado or _ciclo_fechado(texto_atesto, assinado, p[1])))]
-    cands += das_nfs
+    cands += [(p, o) for p, o in das_nfs if (p[1] - assinado).days <= 366 and not VALOR_FIXO.search(p[2])]     # «15/10/2028» na nota de 2025 é erro de leitura
     # NF emitida DEPOIS da data do atesto que a atesta: a data do atesto está errada (JRF × CEASA, SEI-020004/000013/2025
     # doc 30: período de fevereiro "assinado" em 10/02, NFS-e de 10/03) — vira fraco, não antecipação
     emissoes = [d for tx in [texto_atesto, *nfs.values()] for d in (C.data_br(x) for x in _RE_EMISSAO.findall(tx or ""))
@@ -226,7 +245,7 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str
             pior = {"assinado": assinado, "inicio": ini, "fim": fim, "folga": folga, "trecho": tr, "onde": onde,
                     "antes_do_inicio": bool(ini and ini > assinado), "nf_posterior_ao_atesto": nf_posterior,
                     "so_o_mes": so_o_mes(tr), "nota_confirma": any(p[1] > assinado for p, _ in das_nfs),
-                    "competencia_solta": bool(re.match(r"compet", tr, re.I)) and not _COMPET_DO_SERVICO.search(texto_atesto),
+                    "competencia_solta": bool(re.match(r"compet", tr, re.I)) and ini.month == fim.month and not _COMPET_DO_SERVICO.search(texto_atesto),
                     "declarada": bool(_DECLARADA.search(texto_atesto[:6000]))}
     return pior
 
@@ -358,16 +377,18 @@ def ficha_de_outro_processo(titulo: str, texto: str, proc: str) -> str | None:
 
 
 def _pasta(pasta, man, sel):
-    nfs, atestos = {}, []
+    nfs, atestos, pedidos = {}, [], []
     for d in sel:
         tit = str(d.get("titulo") or "")
-        if TIT_ATESTO.search(tit) and not re.search(r"cancelad", tit, re.I):
+        if TIT_LIQUIDACAO.search(tit) and not re.search(r"cancelad", tit, re.I):
+            pedidos.append(d)
+        elif TIT_ATESTO.search(tit) and not re.search(r"cancelad", tit, re.I):
             atestos.append(d)
         elif TIT_NF.search(tit):
             m = re.search(r"\(?(\d{7,10})\)?\s*$", tit)
             if m:
                 nfs[m[1]] = d
-    if not atestos:
+    if not atestos and not pedidos:
         return [], {}
     cache: dict[str, str] = {}
 
@@ -378,16 +399,17 @@ def _pasta(pasta, man, sel):
         return cache[k]
 
     out = []
-    for d in atestos:
+    for d in atestos + pedidos:
         ta = txt(d)
         citadas = {i: txt(nfs[i]) for i in dict.fromkeys(_RE_IDSEI.findall(ta)) if i in nfs}
         nums = {n.lstrip("0") for n in _RE_NUM_NF.findall(ta)} - {""}
         pelo_numero = {i: txt(n) for i, n in nfs.items() if i not in citadas
                        and nums & {x.lstrip("0") for x in re.findall(r"\d+", _RE_IDSEI.sub("", str(n.get("titulo") or "")))}}
-        r = avaliar_atesto(ta, citadas, pelo_numero)
-        if r:
+        pedido = d in pedidos
+        r = avaliar_atesto(ta, citadas, pelo_numero, liquidacao=pedido)
+        if r and not (pedido and any(x["fim"] == r["fim"] for x in out)):      # o mesmo mês já saiu pelo atesto ou por outro pedido
             out.append({**r, "doc": C.numero_doc(d), "titulo": str(d.get("titulo") or "")[:120]})
-    return ([{"tag": pasta.name, "atestos": out}] if out else []), {"atestos_lidos": len(atestos)}
+    return ([{"tag": pasta.name, "atestos": out}] if out else []), {"atestos_lidos": len(atestos), "pedidos_de_liquidacao_lidos": len(pedidos)}
 
 
 _TIT_TUDO = re.compile("|".join((TIT_ALVO.pattern, TIT_ORDEM.pattern, TIT_NL.pattern, r"avalia[cç][aã]o")), re.I)

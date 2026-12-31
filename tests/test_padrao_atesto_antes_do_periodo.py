@@ -326,3 +326,62 @@ def test_mes_sem_ano_controles_negativos():
 def test_nota_que_ja_fechou_o_periodo_inocenta_o_mes_sem_ano():
     nota = "NFS-e nº 38937 Descrição do Serviço: período de 21/10/2026 a 20/11/2026"
     assert A.avaliar_atesto(_sem_ano("do mês de novembro, nota fiscal nº 38937", "25/11/2026"), {"145731626": nota}) is None
+
+
+# ── pedido de liquidação que diz o mês em curso (31/12/2026) ──────────────────
+_FIM = " Documento assinado eletronicamente por Fulano, Chefe de Divisão, em {}, às 10:05, conforme horário oficial de Brasília"
+
+
+def test_pedido_de_liquidacao_com_o_mes_em_curso():
+    """SEI-030002/000192/2025, 120671146: dezembro inteiro pedido para liquidação no dia 11."""
+    t = "Prestação de serviços de manutenção de Circuito Fechado de Televisão, no período de Dezembro de 2025, em nome da empresa" + _FIM
+    r = A.avaliar_atesto(t.format("11/12/2025"), {}, liquidacao=True)
+    assert (r["fim"].isoformat(), r["onde"]) == ("2025-12-31", "o próprio pedido de liquidação")
+    assert A.avaliar_atesto(t.format("05/01/2026"), {}, liquidacao=True) is None
+    r = A.avaliar_atesto(t.replace("Dezembro", "Novembro e Dezembro").format("11/12/2025"), {}, liquidacao=True)
+    assert (r["inicio"].isoformat(), r["fim"].isoformat()) == ("2025-11-01", "2025-12-31")
+
+
+def test_negativo_competencia_do_cabecalho_do_pedido_e_a_do_pagamento():
+    t = "Competência: Dezembro/2025. Fornecimento de refeições preparadas no período de Novembro de 2025." + _FIM.format("10/12/2025")
+    assert A.avaliar_atesto(t, {}, liquidacao=True) is None
+    assert A.avaliar_atesto("Competência: Dezembro/2025. Refeições preparadas." + _FIM.format("10/12/2025"), {}, liquidacao=True) is None
+
+
+def test_nota_citada_pelo_id_sem_parenteses_e_mes_por_extenso(monkeypatch):
+    """SEI-260009/000030/2024: atestado 89355620 de 12/12, nota 89355564 «referente ao Mês de Dezembro/2024»."""
+    textos = {"Atestado de Realização de Serviços 89355620": "Atestamos a execução dos serviços. Documento SEI 89355564." + _FIM.format("12/12/2024"),
+              "Nota Fiscal (89355564)": "Termo de Apostilamento nº 03, referente ao Mês de Dezembro/2024. CONFORME INSTR. NORMATIVA"}
+    monkeypatch.setattr(A.C, "ler", lambda pasta, man, d, *a, **k: textos[d["titulo"]])
+    ach, _ = A._pasta(A.C.Path("260009_000030_2024"), {}, [{"titulo": t, "i": i} for i, t in enumerate(textos)])
+    assert ach[0]["atestos"][0]["fim"].isoformat() == "2024-12-31"
+
+
+def test_negativo_ano_mal_lido_na_nota():
+    t = "Atestamos os serviços da nota fiscal nº 9 (12345678)." + _FIM.format("20/10/2025")
+    assert A.avaliar_atesto(t, {"12345678": "Período 01/10/2028 a 15/10/2028"}) is None
+
+
+def test_negativo_periodo_vigente_e_o_prazo_do_contrato():
+    """SEI-330002/008002/2026 e SEI-330002/037390/2026: 52 achados falsos em 51 processos na varredura de 31/12/2026."""
+    for t, em in (("Período Vigente: 12/02/2024 a 12/02/2027", "16/03/2026"),
+                  ("Período Vigente do Contrato: 06/01/2026 à 06/01/2027", "04/12/2026")):
+        assert A.avaliar_atesto("Atestamos a execução dos serviços. " + t + "." + _FIM.format(em), {}) is None, t
+
+
+def test_vigente_no_filtro_nao_cala_o_mes_do_servico():
+    """SEI-150001/012141/2026 continua aceso; e «contrato vigente, no período de …» é serviço."""
+    t = "Atestamos os serviços contratados, correspondentes ao mês de dezembro de 2026." + _FIM.format("10/12/2026")
+    assert A.avaliar_atesto(t, {})["fim"].isoformat() == "2026-12-31"
+    t = "Serviços do contrato vigente, no período de 01/12/2026 a 31/12/2026." + _FIM.format("10/12/2026")
+    assert A.avaliar_atesto(t, {})["folga"] == 21
+
+
+def test_negativo_mes_de_referencia_do_formulario_repasse_e_vaga_mensal():
+    """Falsos abertos em 31/12/2026: SEI-420001/003297/2024, SEI-080001/000490/2026 e SEI-240002/000108/2024."""
+    t = "CONTRATO Nº 055/2021 MÊS DE REFERÊNCIA Outubro de 2024 NOTA FISCAL Nº 41339 emitida em 23/07/2024" + _FIM.format("17/10/2024")
+    assert A.avaliar_atesto(t, {}, liquidacao=True) is None
+    t = "em favor de Fundo Municipal De Saude, de competência Janeiro, Fevereiro e Março de 2026" + _FIM.format("25/03/2026")
+    assert A.avaliar_atesto(t, {}, liquidacao=True) is None
+    nota = "SERVIÇOS 10 VAGAS MENSAIS DE ESTACIONAMENTO MENSALIDADE REFERENTE AO MÊS DE AGOSTO/2024"
+    assert A.avaliar_atesto("Atestamos os serviços da nota (80362949)." + _FIM.format("08/08/2024"), {"80362949": nota}) is None

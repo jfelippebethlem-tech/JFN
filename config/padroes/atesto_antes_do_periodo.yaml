@@ -16,17 +16,18 @@ sinal: >
   EVENTO (26/12/2026): atesto, recebimento ou NL anterior ao último dia do evento, com a data lida no próprio ato, na ordem,
   formulário ou planilha que ele cita pelo id SEI, ou na única data de evento do processo. Ficha de avaliação cujo «processo do
   evento» é outro entra na prova desse achado; sozinha, não abre achado.
+  PEDIDO DE LIQUIDAÇÃO (31/12/2026): o despacho que solicita ou formaliza a liquidação antes do fim do mês que ele próprio diz pagar.
 explicacoes_inocentes:
   - "Concessionária: o mês é o ciclo de leitura (341 FP no FZ1) — excluída por código"
-  - "Período de vigência/garantia/aditivo do contrato, não do serviço — excluído por código"
+  - "Período de vigência/garantia/aditivo do contrato, não do serviço — excluído por código; «Período Vigente do Contrato» entrou em 31/12/2026 (52 achados falsos em 51 processos)"
   - "Bolsa, estágio, licença, seguro, aluguel, inscrição (valor fixo do mês) — excluídos por código (24/12/2026)"
   - "Ciclo já fechado ou primeira quinzena; nota que diz período anterior ao do atesto — excluídos por código"
   - "OB do mês anterior paga em dezembro — vai para 'conferir', não faz forte"
   - "Montagem/pré-produção que termina antes do evento (a NF fatura o evento inteiro) — não excluída"
   - "Antecipação prevista no contrato com garantia (art. 145 §1º) — não excluída"
   - "Evento: patrocínio e locação de área (só calam se o ato não declarar «executado»), termo de fomento, inscrição, passagem e diária de servidor (pagos antes por natureza), objeto só de montagem ou pré-produção, antecipação prevista e evento adiado — excluídos por código"
-controle_positivo: SEI-070001/000637/2025 (atesto 105730399 de 30/07, edição de 12–15/08/2025); SEI-070001/002062/2025 (atesto 106420352 de 08/08, evento 11–13/08/2025); SEI-070001/002676/2024 (atesto 86996665 de 06/11, evento 14–16/11/2024); SEI-050001/000054/2026 doc 182 × NF doc 179; SEI-050001/000001/2025 doc 177 × NF 1378
-controle_negativo: "Sete eventos da Seas atestados depois do último dia; atesto assinado depois do fim do período; 'vigência pelo período de 01/01/2025 a 31/12/2025'"
+controle_positivo: SEI-030002/000192/2025 (pedido de liquidação 120671146 de dezembro/2025); SEI-260009/000030/2024 (atestado 89355620 de 12/12/2024, nota de dezembro); SEI-070001/000637/2025 (atesto 105730399 de 30/07, edição de 12–15/08/2025); SEI-070001/002062/2025 (atesto 106420352 de 08/08, evento 11–13/08/2025); SEI-070001/002676/2024 (atesto 86996665 de 06/11, evento 14–16/11/2024); SEI-050001/000054/2026 doc 182 × NF doc 179; SEI-050001/000001/2025 doc 177 × NF 1378
+controle_negativo: "SEI-330002/008002/2026 e SEI-330002/037390/2026 («Período Vigente» é o prazo do contrato); Sete eventos da Seas atestados depois do último dia; atesto assinado depois do fim do período; 'vigência pelo período de 01/01/2025 a 31/12/2025'"
 nao_coberto:
   - "Data de evento sem o ano («28/08 e 29/08») e data que só aparece em contrato, TR ou despacho"
   - "Cadeia antedatada (MRC 150002/000471/2025: relatório 'de 11/03' cita NE de 16/04)"
