@@ -1,0 +1,21 @@
+id: nota_de_entrega_futura_paga
+nome: Material pago com nota de simples faturamento, que sai antes da entrega
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-520002/000353/2025
+  caso: EMATER × Vale Alpino, bica graduada paga por simples faturamento
+norma:
+  - Convênio SINIEF s/nº de 15/12/1970, art. 40 (faturamento e remessa na venda para entrega futura)
+  - Lei 4.320/1964, arts. 62 e 63, §2º, III (comprovante da entrega do material)
+  - Lei 14.133/2021, art. 145 (vedação de pagamento antecipado)
+sinal: >
+  Nota com CFOP 5922 ou 6922 e a expressão «simples faturamento» ou «entrega futura», emitida pelo credor da OB, sem nota de remessa dele (5116,
+  5117, 6116, 6117) no processo e sem relação de cargas (relatório de entrega, romaneio, tíquete) junto da nota. Forte: OB de 85% a 100% do valor da nota, na data dela ou depois. Médio: há OB ao emitente, sem valor igual.
+explicacoes_inocentes:
+  - "Remessa entregue, com nota e tíquetes guardados fora dos autos"
+  - "CFOP escrito errado pelo emissor"
+  - "Pagamento antecipado autorizado, com garantia (Lei 14.133 art. 145 §1º)"
+controle_positivo: SEI-520002/000353/2025 (nota 82304, 101888951, R$ 1.008.114,80, paga pela 2025OB00751); SEI-020001/001235/2025 (nota 244177, 95660737, R$ 2.745.210,00)
+controle_negativo: SEI-020001/001238/2024 (três notas 5922, cada uma com relatório de entrega por caminhão); SEI-330001/001005/2024 (doc 67, termo de fiel depositário com a nota 5922 da siderúrgica para a contratada; o Estado paga a medição)
+nao_coberto:
+  - "Nota só em imagem, sem CFOP no texto extraído"

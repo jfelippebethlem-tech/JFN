@@ -5643,6 +5643,45 @@ detectores:
     tier_motivo: n=6<30; amostra_nao_estratificada; ic95_sup=39.0%>25%; cobertura_desconhecida
     fp_ic95: [0.0, 0.3903]
     manchete_efetiva: false
+  padrao.nota_de_entrega_futura_paga:
+    modulo: compliance_agent/padroes/nota_de_entrega_futura_paga.py
+    simbolo: varrer
+    afirma: "Material pago com nota de simples faturamento, que sai antes da entrega"
+    fonte:
+    - data/sei_arquivo (texto integral do processo)
+    - ob_orcamentaria_siafe (_ob_paga)
+    grava: data/padroes/nota_de_entrega_futura_paga.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_nota_de_entrega_futura_paga.py::test_positivo_emater_nota_de_simples_faturamento_paga
+    controle_negativo: tests/test_padrao_nota_de_entrega_futura_paga.py::test_negativo_com_relacao_de_cargas_junto_da_nota
+    hipoteses_inocentes:
+    - hipotese: "Remessa entregue, com nota e tíquetes guardados fora dos autos"
+      excluida_por: null
+    - hipotese: "CFOP escrito errado pelo emissor"
+      excluida_por: null
+    - hipotese: "Pagamento antecipado autorizado, com garantia (Lei 14.133 art. 145 §1º)"
+      excluida_por: null
+    dominio: "processos do SEI com nota fiscal de mercadoria legível nos autos"
+    fp_medida:
+      data: "2026-12-31"
+      amostra: "os 4 processos que acenderam na varredura do acervo da VM-1 (16.594 pastas, 6.368 com nota), abertos no original; a regra foi ajustada nesta amostra"
+      taxa: "1 falso em 4 (Mineração Santa Luzia, com relatório de entrega por caminhão), já excluído por código"
+      fonte_primaria: "nota fiscal e relatório de entrega nos autos (SEI)"
+      onde: "compliance_agent/padroes/nota_de_entrega_futura_paga.py"
+      n: 4
+      falsos: 1
+      estratificada: false
+      cobertura: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/nota_de_entrega_futura_paga.yaml
+    tier: 2
+    tier_motivo: n=4<30; amostra_nao_estratificada; ponto=25.0%>15%; ic95_sup=69.9%>25%; cobertura_desconhecida
+    fp_ic95: [0.0456, 0.6994]
+    manchete_efetiva: false
   padrao.parceria_parcela_sem_prova_de_execucao:
     modulo: compliance_agent/padroes/parceria_parcela_sem_prova_de_execucao.py
     simbolo: varrer
