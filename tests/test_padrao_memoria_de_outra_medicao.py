@@ -37,3 +37,9 @@ def test_negativo_rejuntada_no_mesmo_processo_posto_fixo_e_poucos_numeros():
     assert M.repetidas([_m("SEI-330001/000650/2026", 131067238), _m("SEI-330001/000650/2026", 135556391)]) == []
     assert M.assinatura(POSTOS) is None, "SEI-030002/000316/2025: memória por posto, igual todo mês"
     assert M.assinatura("02.006.0050-0 1,00 2,00 3,00") is None
+
+
+def test_negativos_lidos_nos_autos_reajuste_da_medicao_e_quadro_com_todas_as_medicoes():
+    assert M._TIT_FORA.search("Documento Memória de Cálculo - 38 Reaj (141968041)")
+    assert not M._TIT_FORA.search("Memória de Cálculo (96974545)")
+    assert M.assinatura("RESUMO MEDIÇÕES CONTRATO MEDIÇÃO 1 MEDIÇÃO 2 MEDIÇÃO 3 " + _ITENS) is None and M.assinatura(GOUVEA)

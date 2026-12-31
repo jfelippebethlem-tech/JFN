@@ -13,6 +13,8 @@ SINAL: duas memórias de cálculo de obra ou máquina (com código EMOP ou horas
   · medio = só as quantidades se repetem (texto editado), ou as juntadas são próximas.
 A quantidade medida num mês dificilmente se repete inteira em outro. No MESMO processo a cópia costuma ser a peça da empresa rejuntada pela fiscalização (38 dos
 41 grupos medidos em 31/12/2026), e memória por posto de trabalho é fixa: as duas ficam fora.
+31/12/2026, lidos nos autos os 5 primeiros achados: 3 eram falsos. O reajuste da medição, pago em outro processo, repete a memória dela (SEI-070001/000537 e
+000536/2026); o quadro com uma coluna por medição traz as anteriores (SEI-330001/000453 e 000313/2026). Os dois ficam fora.
 INOCENTES NÃO EXCLUÍDAS: a mesma medição reapresentada em processo novo, com o anterior cancelado; aluguel por mês cheio, em que a quantidade é
 fixa. Pedir a memória verdadeira e as partes diárias das máquinas. Indício, não acusação.
 Norma: Lei 4.320/1964 arts. 62 e 63, §2º; Lei 14.133/2021 art. 140; Lei 8.666/1993 art. 73.
@@ -26,15 +28,17 @@ from compliance_agent.padroes import _pagamento_comum as C
 ID = "memoria_de_outra_medicao"
 MIN_NUMEROS, DISTANCIA_SEI = 20, 3_000_000
 _TIT = re.compile(r"mem[oó]rias?\s+(?:de\s+|do\s+)?c[aá]lculo", re.I)
-_TIT_FORA = re.compile(r"reajust|repactu|or[cç]ament|estimat|INSS|ISS|impost|folha|rescis|projeto|cancelad", re.I)
+_TIT_FORA = re.compile(r"reaj|repactu|or[cç]ament|estimat|INSS|ISS|impost|folha|rescis|projeto|cancelad", re.I)
 _NUM = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2,3}(?!\d)")
 _OBRA = re.compile(r"\b\d{2}\.\d{3}\.\d{4}-[\dA-Z]\b|hora/dia|hora (?:im)?produtiv", re.I)
 _POSTO = re.compile(r"n[º°o]\s*de postos|valor unit[aá]rio mensal", re.I)
 
+_VARIAS = re.compile(r"medi[cç][aã]o\s*\d+\s+medi[cç][aã]o\s*\d+", re.I)       # quadro com uma coluna por medição: traz sempre as anteriores
+
 
 def assinatura(texto: str) -> tuple[str, ...] | None:
     """Os números com centavos da memória, em ordem; None se não é memória de obra ou se traz poucos."""
-    if not _OBRA.search(texto or "") or _POSTO.search(texto):
+    if not _OBRA.search(texto or "") or _POSTO.search(texto) or _VARIAS.search(texto):
         return None
     ns = _NUM.findall(texto)
     return tuple(sorted(ns)) if len(set(ns)) >= MIN_NUMEROS else None
