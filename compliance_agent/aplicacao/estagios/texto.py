@@ -801,7 +801,7 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
     if not arquivo and (local := BO.neste_no(con, sha, A.RAIZ)) is not None:
         return local
     candidatos: list[Path] = []
-    captura = None
+    captura, pedidos = None, []
     if arquivo:
         p = Path(arquivo)
         candidatos.append(p if p.is_absolute() else A.RAIZ / p)
@@ -822,9 +822,12 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
             return any(p.is_file() and sha256_arquivo(p) == sha for p in ps)
         # 29/12/2026: com o manifesto já aqui e o PDF já guardado, cada documento ainda fazia uma viagem de rede ao nó que
         # capturou, sempre sem achar nada (17% do tempo do E4). Primeiro o pacote conhecido; o sha256 decide, como sempre.
-        if not aqui(candidatos) and (fora / "manifest.json").is_file():
-            for p in (ps := _do_manifesto(fora, processo, doc_id)):
-                if not aqui(ps) and (nuvem := BO.da_nuvem(p, sha)) is not None:
+        # 01/01/2027: vale também para a captura feita AQUI e já guardada (era 23% do tempo no it-campo, sempre sem achar nada).
+        if not aqui(candidatos):
+            conhecidos = _do_manifesto(fora, processo, doc_id) if (fora / "manifest.json").is_file() else []
+            pedidos = [*candidatos, *conhecidos] if not aqui(conhecidos) else []
+            for p in pedidos:
+                if (nuvem := BO.da_nuvem(p, sha)) is not None:
                     BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
                     return nuvem
         if not aqui(candidatos):
@@ -849,7 +852,7 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
             return p
     # 29/11/2026 (dono: «tem que ter índice nisso tudo»; «devem estar nas nuvens»): não está aqui ⇒ 1º a porta única de
     # armazenamento pelo caminho do manifesto (arquivado a partir daqui), 2º o índice de onde está cada binário
-    for p in candidatos:
+    for p in (c for c in candidatos if c not in pedidos):
         nuvem = BO.da_nuvem(p, sha)
         if nuvem is not None:
             BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)

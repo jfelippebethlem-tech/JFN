@@ -118,7 +118,7 @@ def test_toda_configuracao_yaml_abre():
 def test_o_no_do_motor_nao_entra_nos_testes():
     """01/01/2027: a suíte da VM-2 roda como trabalho do motor; com `JFN_NO=vm2` o executor «vm2» virava local e a cópia «da
     VM-2» virava dela mesma: 4 falhas que não existiam à mão."""
-    env = {"JFN_NO": "vm2", "HOME": "/x"}
+    env = {"JFN_NO": "vm2", "JFN_CLAUDE_VAGAS": "2", "HOME": "/x"}
     conftest._sem_o_motor(env)
     assert env == {"HOME": "/x"}
 

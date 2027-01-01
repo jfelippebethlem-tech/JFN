@@ -31,7 +31,7 @@ def _sem_o_motor(env) -> list[str]:
     070002/021988/2025 passou a responder «não vieram agora». O DSN fica: os testes de PostgreSQL usam esquema próprio."""
     import json
     from pathlib import Path
-    fora = {"JFN_INTERRUPTORES", "JFN_INDICE_CENTRAL", "JFN_NO"}
+    fora = {"JFN_INTERRUPTORES", "JFN_INDICE_CENTRAL", "JFN_NO", "JFN_CLAUDE_VAGAS"}
     producao = Path(__file__).resolve().parent.parent / "deploy" / "fluxo" / "producao.env"
     if producao.exists():
         fora |= {ln.split("=", 1)[0].strip() for ln in producao.read_text(encoding="utf-8").splitlines() if "=" in ln and ln[:1] != "#"}
