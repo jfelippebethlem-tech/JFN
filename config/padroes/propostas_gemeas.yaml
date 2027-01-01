@@ -1,0 +1,21 @@
+id: propostas_gemeas
+nome: Propostas de empresas diferentes que são a mesma peça (percentual fixo, mesmos preços ou mesmo número e data)
+familia: planejamento_pesquisa_precos
+origem:
+  processo: SEI-150011/000087/2026
+  caso: Duas empresas entregaram o orçamento nº 01 19, da mesma data e com o mesmo erro de grafia, por R$ 8.600,00 e R$ 3.600,00
+norma:
+  - Lei 14.133/2021 art. 23 (pesquisa de preços)
+  - Lei 12.529/2011 art. 36, §3º, I, d (combinação em licitação)
+  - Código Penal art. 337-F (frustração do caráter competitivo)
+sinal: >
+  Entre peças de CNPJ diferentes no mesmo processo: percentual fixo ou fator constante em 5 itens ou mais; preços unitários iguais ou 40% dos valores
+  com centavos repetidos; o mesmo número de orçamento com a mesma data, que o órgão não escreve. Forte: percentual fixo, fator constante ou dois
+  sinais no mesmo par. Médio: um sinal só.
+explicacoes_inocentes:
+  - "Tabela de fabricante comum"
+  - "Mesmo grupo econômico declarado"
+  - "Programa de orçamento com modelo pronto"
+  - "Formulário ou preço do próprio edital (excluído)"
+controle_positivo: SEI-150011/000087/2026 — documentos 129100968 e 129101650
+controle_negativo: SEI-080002/031709/2025 — cinco concorrentes com 2% a 11% dos valores em comum

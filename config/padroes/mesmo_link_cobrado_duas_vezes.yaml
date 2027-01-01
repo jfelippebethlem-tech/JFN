@@ -1,0 +1,19 @@
+id: mesmo_link_cobrado_duas_vezes
+nome: O mesmo vídeo ou publicação cobrado duas vezes pelo mesmo valor
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080001/036551/2026
+  caso: Dois itens da planilha de setembro de 2026 com o mesmo link, os mesmos 16,05 minutos e os mesmos R$ 7.091,05
+norma:
+  - Lei 4.320/1964 art. 63, §2º, III (comprovação da entrega)
+  - Lei 14.133/2021 art. 140 (recebimento do objeto)
+sinal: >
+  Em planilha, relatório, medição ou nota, o endereço de um conteúdo na internet seguido do mesmo valor em duas linhas do mesmo documento ou em
+  processos diferentes. Forte: R$ 5.000,00 ou mais cobrados de novo. Médio: menos que isso.
+explicacoes_inocentes:
+  - "Endereço digitado errado, com dois vídeos reais"
+  - "Serviço pago por exibição, e não por produção"
+  - "Processo refeito no lugar de outro cancelado"
+  - "Serviços distintos sobre o mesmo vídeo, com valores diferentes (excluído)"
+controle_positivo: SEI-080001/036551/2026 — planilha 143058418
+controle_negativo: SEI-080001/036551/2026 — os demais links da mesma planilha, cada um cobrado uma vez

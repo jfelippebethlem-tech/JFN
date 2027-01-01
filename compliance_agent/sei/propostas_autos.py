@@ -33,6 +33,7 @@ RX_TITULO_FORA = re.compile(r"PROPOSTA ORCAMENTARIA|PROGRAMACAO|DESPACHO|SOLICIT
                             r"PAINEL|SIGA\b|SITE|SITIO|CHECK|RELATORIO|DECLARACAO|DILIGENCIA|LICITACAO|JULGAMENTO|ANALISE|"
                             r"CONTRATO|\bATAS?\b|OFICIO|PEDIDO|CONVOCA|HABILITA|PARECER|NOTA TECNICA|DEMANDA|TERMO|ADITIVO|"
                             r"PUBLICA|CIENCIA|RESPOSTA|EXTRATO|AVISO|RESUMO|COMPARATIV")
+RX_DO_ORGAO = re.compile(r"EDITAL|TERMO DE REFERENCIA|MODELO|MINUTA|PLANILHA|E-?MAIL|SOLICITA|PEDIDO|ESTUDO|PROJETO BASICO")
 RX_RODAPE = re.compile(r"([^\n]{4,110}?)\s*\((\d{7,10})\)\s*SEI\s+(?:SEI-?\s*)?([\d/.\-]+)\s*/\s*pg\.\s*(\d+)")
 MIN_VALORES = 40              # valores quebrados distintos por proposta para a comparação valer
 COPIA_MIN = 0.40              # fração do menor conjunto em comum (concorrentes medidos: ≤ 0,11)
@@ -224,6 +225,35 @@ _RX_CHAVAO = re.compile(
     r"sindicato|convencao coletiva|acordo coletivo|administracao publica|orgao|secretaria|estado do rio)\b")
 
 
+_RX_NUMERO = re.compile(r"\b(?:ORCAMENTO|PROPOSTA(?: COMERCIAL| DE PRECOS?)?|COTACAO)\s*N\s?[O.:]{0,2}\s*:?\s*([\dA-Z][\dA-Z ./_-]{3,30})")
+_RX_DIA = re.compile(r"\b(\d{1,2})[/.](\d{1,2})[/.](20\d\d)\b")
+
+
+def numeros(texto: str) -> dict[str, str]:
+    """{número reduzido a letras e algarismos: como está escrito} do cabeçalho «ORÇAMENTO Nº …». Curto ou só o ano não identifica: «01/2026»
+    qualquer empresa tem. 1º/01/2027, SEI-150011/000087/2026: «Nº 01 -19 – FEVREIRO 2026» em duas empresas, com o mesmo erro de grafia."""
+    t, out = re.sub(r"[‐-―]", "-", texto or ""), {}
+    for m in _RX_NUMERO.finditer(re.sub(r"\s+", " ", nz(t.replace("º", "o").replace("°", "o")))):
+        bruto = re.split(r" (?:RAZAO|DATA|CLIENTE|CNPJ|SERVICOS?|EMPRESA|VALIDADE|PAGINA|PARA|PROCESSO|REF)\b", m[1])[0].strip(" .-/")
+        k = re.sub(r"[^\dA-Z]", "", bruto)
+        if sum(c.isdigit() for c in k) >= 5 and not re.fullmatch(r"0*\d{1,2}20\d\d", k):
+            out[k] = bruto
+    return out
+
+
+def _dias(texto: str) -> set[tuple[int, int, int]]:
+    return {(int(a), int(m), int(d)) for d, m, a in _RX_DIA.findall(texto)}
+
+
+def mesmo_numero(x: str, y: str, texto_do_orgao: str = "") -> dict | None:
+    """O mesmo número de orçamento E uma data em comum nas duas peças; número que o órgão também escreve é o do pedido dele."""
+    a, b = numeros(x), numeros(y)
+    orgao = re.sub(r"[^\dA-Z]", "", nz(texto_do_orgao)) if set(a) & set(b) else ""
+    iguais = [k for k in a if k in b and k not in orgao]
+    dias = _dias(x) & _dias(y)
+    return {"numero": a[iguais[0]], "data": "{2:02d}/{1:02d}/{0}".format(*max(dias))} if iguais and dias else None
+
+
 def _frases(texto: str) -> set[str]:
     return {f for p in CP._paragrafos(texto, 12) if not _RX_CHAVAO.search(f := CP._n(p))}
 
@@ -269,7 +299,7 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
     dados = {}
     for k, p in grupos.items():
         txt = "\n".join(p["paginas"][n] for n in sorted(p["paginas"]))
-        dados[k] = {"peca": p, "itens": itens(p["paginas"])[:ITENS_MAX], "valores": valores(p["paginas"]), "reais": em_reais(p["paginas"]),
+        dados[k] = {"peca": p, "texto": txt, "itens": itens(p["paginas"])[:ITENS_MAX], "valores": valores(p["paginas"]), "reais": em_reais(p["paginas"]),
                     "frases": _frases(txt), "cnpjs": {c[:8] for c in _cnpjs(txt)}}
     cont_v = collections.Counter(v for d in dados.values() for v in d["valores"])
     cont_f = collections.Counter(f for d in dados.values() for f in d["frases"])
@@ -298,6 +328,8 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
             if r and not (tipo == "markup_linear" and any(i["tipo"] == "markup_uniforme" and i["doc_a"] == base["doc_a"]
                                                           and i["doc_b"] == base["doc_b"] for i in ind)):
                 ind.append({"tipo": tipo, **base, **r})
+        if (n := mesmo_numero(x["texto"], y["texto"], texto_do_orgao)) and sum(re.sub(r"[^\dA-Z]", "", n["numero"]) in numeros(d["texto"]) for d in dados.values()) == 2:
+            ind.append({"tipo": "mesmo_numero", **base, **n})
         fr = sorted((x["frases"] & y["frases"]) - do_orgao - f3, key=len, reverse=True)
         # Trecho igual SOZINHO não é indício: na varredura de 23/12/2026 os 85 eram convenção coletiva, resolução da
         # Anvisa, planilha-modelo e frase pronta de proposta. Só entra como apoio de um sinal de preço do mesmo par.
@@ -324,7 +356,7 @@ def do_processo(documentos: list[tuple[str, str, str]], publicos: frozenset[str]
     candidatas, orgao, referencias = [], [], []
     for doc_id, titulo, texto in documentos:
         if not interessa(titulo):
-            if re.search(r"EDITAL|TERMO DE REFERENCIA|MODELO|MINUTA|PLANILHA|E-?MAIL|SOLICITA|PEDIDO|ESTUDO", nz(titulo)):
+            if RX_DO_ORGAO.search(nz(titulo)):
                 orgao.append(texto)
             if re.search(r"EDITAL|TERMO DE REFERENCIA|MODELO|PROJETO BASICO|ESTUDO", nz(titulo)):
                 referencias.append((_num(doc_id), valores(dict(enumerate(texto.split("\f"))))))
@@ -349,6 +381,7 @@ def do_processo(documentos: list[tuple[str, str, str]], publicos: frozenset[str]
 
 
 _DIZ = {
+    "mesmo_numero": lambda i: f"o mesmo número de orçamento («{i['numero']}») e a mesma data ({i['data']}) nas duas",
     "markup_uniforme": lambda i: f"{i['n_itens']} itens com a mesma diferença de {i['pct']:+.2f}% entre as duas listas",
     "markup_linear": lambda i: f"os preços de uma lista são os da outra multiplicados por um fator constante ({i.get('n_itens')} itens)",
     "precos_identicos": lambda i: f"preços unitários iguais ou quase iguais em {i.get('n_itens')} itens",

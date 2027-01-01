@@ -5283,6 +5283,107 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.darf_recolhido_com_multa_e_juros:
+    modulo: compliance_agent/padroes/darf_recolhido_com_multa_e_juros.py
+    simbolo: varrer
+    afirma: Multa e juros em guia federal do próprio órgão, por recolher tributo ou entregar declaração fora do prazo
+    fonte:
+    - data/sei_arquivo (DARF e comprovantes de arrecadação juntados aos autos)
+    - data/receita_estab.db (natureza jurídica do contribuinte)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/darf_recolhido_com_multa_e_juros.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_darf_recolhido_com_multa_e_juros.py::test_positivo_guia_vencida_e_comprovante_com_multa_da_dctf
+    controle_negativo: tests/test_padrao_darf_recolhido_com_multa_e_juros.py::test_negativo_guia_em_dia_de_empresa_e_ja_medida_pela_irma
+    hipoteses_inocentes:
+    - hipotese: Guia da empresa contratada, prova de encargo trabalhista dela
+      excluida_por: compliance_agent/padroes/darf_recolhido_com_multa_e_juros.py:montar
+    - hipotese: Mesmo encargo já medido pela nota de liquidação
+      excluida_por: compliance_agent/padroes/darf_recolhido_com_multa_e_juros.py:montar
+    - hipotese: Guia e comprovante do mesmo recolhimento
+      excluida_por: compliance_agent/padroes/darf_recolhido_com_multa_e_juros.py:_do_processo
+    - hipotese: Nota entregue tarde pela empresa, que então deve o encargo
+      excluida_por: null
+    - hipotese: Falha do sistema da Receita ou falta de limite financeiro
+      excluida_por: null
+    dominio: 'Processo com DARF ou comprovante de arrecadação de órgão do Estado cujo total fecha (compliance_agent/padroes/darf_recolhido_com_multa_e_juros.py:guia)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/darf_recolhido_com_multa_e_juros.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.mesmo_link_cobrado_duas_vezes:
+    modulo: compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py
+    simbolo: varrer
+    afirma: O mesmo conteúdo da internet cobrado pelo mesmo valor em duas linhas ou em dois processos
+    fonte:
+    - data/sei_arquivo (planilhas, relatórios e medições juntados aos autos)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/mesmo_link_cobrado_duas_vezes.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_mesmo_link_cobrado_duas_vezes.py::test_positivo_mesmo_video_em_duas_linhas_e_em_dois_processos
+    controle_negativo: tests/test_padrao_mesmo_link_cobrado_duas_vezes.py::test_negativo_planilha_repetida_valor_diferente_e_canal
+    hipoteses_inocentes:
+    - hipotese: A mesma planilha juntada de novo no processo
+      excluida_por: compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py:montar
+    - hipotese: Serviços distintos sobre o mesmo vídeo
+      excluida_por: compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py:montar
+    - hipotese: Endereço digitado errado, com dois vídeos reais
+      excluida_por: null
+    - hipotese: Pagamento por exibição ou processo refeito
+      excluida_por: null
+    dominio: 'Processo com planilha ou relatório que traz endereço de conteúdo seguido de valor (compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py:cobrancas)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/mesmo_link_cobrado_duas_vezes.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.propostas_gemeas:
+    modulo: compliance_agent/padroes/propostas_gemeas.py
+    simbolo: varrer
+    afirma: Propostas de empresas diferentes no mesmo processo com percentual fixo, mesmos preços ou mesmo número e data
+    fonte:
+    - data/sei_arquivo (propostas, cotações e orçamentos juntados aos autos)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/propostas_gemeas.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_propostas_gemeas.py::test_positivo_mesmo_numero_e_data_em_duas_empresas
+    controle_negativo: tests/test_padrao_propostas_gemeas.py::test_negativo_numero_do_orgao_numero_curto_e_tres_empresas
+    hipoteses_inocentes:
+    - hipotese: Formulário, número ou preço que veio do próprio órgão
+      excluida_por: compliance_agent/sei/propostas_autos.py:comparar
+    - hipotese: Versão refeita da mesma empresa
+      excluida_por: compliance_agent/sei/propostas_autos.py:_primeira
+    - hipotese: Tabela oficial ou convenção que três ou mais empresas trazem
+      excluida_por: compliance_agent/sei/propostas_autos.py:comparar
+    - hipotese: Tabela de fabricante comum
+      excluida_por: null
+    - hipotese: Mesmo grupo econômico declarado ou programa de orçamento com modelo pronto
+      excluida_por: null
+    dominio: 'Processo com duas ou mais propostas de CNPJ diferentes lidas (compliance_agent/sei/propostas_autos.py:do_processo)'
+    fp_medida: null
+    estado: ativo
+    familia: planejamento_pesquisa_precos
+    especificacao: config/padroes/propostas_gemeas.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.juros_de_conta_paga_em_atraso:
     modulo: compliance_agent/padroes/juros_de_conta_paga_em_atraso.py
     simbolo: varrer

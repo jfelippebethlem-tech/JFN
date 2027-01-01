@@ -1,0 +1,22 @@
+id: darf_recolhido_com_multa_e_juros
+nome: Guia federal do órgão recolhida com multa e juros, ou multa por declaração entregue fora do prazo
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-510001/000074/2026
+  caso: INSS patronal de agosto de 2026 vencido em 18/09 e emitido em 01/10, com R$ 265,72 de multa e juros
+norma:
+  - Lei 8.212/1991 arts. 30 e 31 (prazo de recolhimento)
+  - Lei 9.430/1996 art. 61 (multa e juros de mora)
+  - Lei 10.426/2002 art. 7º (multa por atraso na entrega de declaração)
+  - Lei Complementar 101/2000 art. 1º, §1º (gestão responsável)
+sinal: >
+  DARF ou comprovante de arrecadação em nome de órgão do Estado cuja linha de totais fecha (principal, multa e juros somam o total) com encargo
+  maior que zero. Forte: R$ 100.000,00 ou mais no processo, fora de parcelamento. Médio: de R$ 1.000,00 até isso, ou parcelamento. Fraco: menos.
+explicacoes_inocentes:
+  - "Nota entregue tarde pela empresa, que então deve o encargo"
+  - "Falha do sistema da Receita no dia do vencimento"
+  - "Falta de limite financeiro"
+  - "Guia emitida e depois substituída"
+  - "Guia da empresa contratada, prova de encargo trabalhista dela (excluído)"
+controle_positivo: SEI-510001/000074/2026 — DARF 07.01.26274.5021272-0, documento 142917869
+controle_negativo: SEI-510001/000074/2026 — DARF de maio de 2026, documento 132964820, recolhido em dia
