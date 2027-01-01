@@ -15,6 +15,7 @@ explicacoes_inocentes:
   - "Fatura entregue tarde pela concessionária"
   - "Encargo contestado ou descontado antes de pagar"
   - "Falta de repasse financeiro"
+  - "Multa da concessionária por outro motivo que não o atraso (conferir se dá 2% da conta anterior)"
   - "Aviso de que haverá multa depois do vencimento, que não é cobrança (excluído)"
 controle_positivo: SEI-080004/002028/2026 — fatura da Enel, documento 141077682
 controle_negativo: SEI-080001/018337/2026 — aviso de possível multa, sem cobrança
