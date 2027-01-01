@@ -111,6 +111,7 @@ def sinais(d: dict) -> list[tuple[str, str]]:
 
 def origem(caminho: Path | str) -> list[list]:
     """[[peça, tipo, código, nº de palavras do nome (e-mail = 2), data gravada no arquivo]] para o lateral do texto; [] quando o arquivo nada diz.
+    Peça sem autor mas com data vira a linha [peça, "data", "", 0, data]: serve para montagem retroativa e peças feitas na mesma hora.
     Falha de leitura não derruba a extração do texto: quem não tem origem só não entra na comparação."""
     p = Path(caminho)
     try:
@@ -120,4 +121,5 @@ def origem(caminho: Path | str) -> list[list]:
     except OSError as e:
         log.debug("origem não lida: %s", type(e).__name__)
         return []
-    return [[n, t, codigo(v), palavras(v), str(d.get("criado") or "")[:24]] for n, d in pecas(b) for t, v in sinais(d)][:MAX_SINAIS]
+    return [[n, t, codigo(v) if v else "", palavras(v), str(d.get("criado") or "")[:24]]
+            for n, d in pecas(b) for t, v in sinais(d) or ([("data", "")] if d.get("criado") else [])][:MAX_SINAIS]

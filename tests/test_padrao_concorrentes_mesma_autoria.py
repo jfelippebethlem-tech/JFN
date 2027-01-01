@@ -180,6 +180,19 @@ def test_origem_que_nao_diz_quem_escreveu(tmp_path, meta):
     assert O.origem(tmp_path / "a.pdf") == []
 
 
+def test_data_do_arquivo_fica_mesmo_sem_autor(tmp_path):
+    """1º/01/2027: 1 em cada 10 originais tem data e só 1 em 50 tem autor; sem esta linha a data se perdia com o original."""
+    (tmp_path / "a.pdf").write_bytes(_pdf(author="Usuario", creator="Word", creationDate="D:20260820101500-03'00'"))
+    assert O.origem(tmp_path / "a.pdf") == [["", "data", "", 0, "D:20260820101500-03'00'"]]
+    (tmp_path / "b.pdf").write_bytes(_pdf(author="Fulano Inventado", creator="Word", creationDate="D:20260820101500-03'00'"))
+    assert [x[1] for x in O.origem(tmp_path / "b.pdf")] == ["autor"]                    # a data já vai na linha do autor
+
+
+def test_negativo_linha_so_de_data_nao_liga_empresas(roda):
+    so_data = [["", "data", "", 0, "D:20260820101500"]]
+    assert roda(**{P1: [("Proposta (100000001)", proposta(X), so_data), ("Proposta (100000002)", proposta(Y, CPF2), so_data)]}) == []
+
+
 def test_arquivo_estragado_ou_ausente_nao_derruba_a_extracao(tmp_path):
     (tmp_path / "a.zip").write_bytes(b"PK\x03\x04 cortado")
     (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4 cortado")

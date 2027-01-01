@@ -114,7 +114,7 @@ def _do_processo(pasta, man, sel):
     lidos, consorcio, textos = _SEMENTE.get(processo) or {}, [], []
 
     def origem_de(d):
-        return d.get("origem") or lidos.get((re.findall(r"\d+", C.numero_doc(d)) or [""])[-1]) or []
+        return [o for o in d.get("origem") or () if o[2]] or lidos.get((re.findall(r"\d+", C.numero_doc(d)) or [""])[-1]) or []
     # autor que também aparece em peça do órgão é o do modelo do edital, preenchido por várias empresas
     modelo = {cod for d in C.docs(man) if _TIT_FORA.search(str(d.get("titulo") or "")) for _p, _t, cod, *_ in origem_de(d)}
     for d in sel:
