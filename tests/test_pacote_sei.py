@@ -163,6 +163,28 @@ def test_planilha_estrita_word_so_com_folha_e_opendocument_nao_saem_em_branco(tm
     assert ex["perfil"] == "nativa" and "Memória de cálculo\nServente | 4.170,92" in ex["paginas"][0]["texto"]
 
 
+def _wmf(larg: int, alt: int) -> bytes:
+    """Metarquivo do Windows só com um bitmap dentro, como o Word grava a captura de tela colada."""
+    import struct
+
+    from PIL import Image
+    f = io.BytesIO()
+    Image.new("RGB", (larg, alt), (200, 30, 30)).save(f, "BMP")
+    dib = f.getvalue()[14:]
+    rec = struct.pack("<IH", 13 + len(dib) // 2, 0x0B41) + b"\0" * 20 + dib
+    return struct.pack("<HHHIHIH", 1, 9, 0x300, 0, 0, 0, 0) + rec + struct.pack("<IH", 3, 0)
+
+
+def test_word_so_com_captura_de_tela_em_wmf_vai_ao_ocr(tmp_path):
+    """01/01/2027, 270131/000360/2022: índice do IPCA colado como imagem (768 × 505) num Word sem nenhuma letra."""
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    corpo = _zip({"[Content_Types].xml": b"<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'/>",
+                  "word/document.xml": f"<w:document xmlns:w='{w}'><w:body><w:p/></w:body></w:document>".encode(),
+                  "word/media/image0.wmf": _wmf(100, 100), "word/media/image1.wmf": _wmf(768, 505)})
+    ex = T.extrair(_grava(tmp_path, "031.html", corpo))
+    assert ex["escaneadas"] == [1] and len(ex["paginas"]) == 1
+
+
 def test_faxina_tira_so_o_derivado_parado(tmp_path):
     import os
     import time

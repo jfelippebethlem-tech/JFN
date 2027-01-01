@@ -437,3 +437,20 @@ def test_pedidos_em_serie_leem_a_configuracao_uma_vez(monkeypatch):
         TQ._pedir_leitura(None, f"330003/00000{i}/2026", "sei:1", "a" * 64)
         TQ._reabrir_arvore(None, f"330003/00000{i}/2026")
     assert len(feitos) == 10 and len(lidos) == 1
+
+
+@precisa_pg
+def test_original_perdido_so_no_arquivamento_tambem_se_pede(pg):  # noqa: F811
+    """01/01/2027, 140001/004232/2026: o E7 diz o mesmo com outras palavras e ninguém pedia o arquivo de novo."""
+    con, nome = pg
+    sha = "26" * 32
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de) VALUES "
+                "('P', 'sei:z', %s, 0, 'sei:e3', '2026-12-01', 'binario')", (sha,))
+    linha = (9, "arquivar", f"arquivar:P|sei:z|{sha[:16]}",
+             "RuntimeError: P sei:z: original 262626262626 não está no disco e não há arquivamento", 0, False, sha, "quarentena")
+    reabertas = []
+    assert TQ.pedir_recapturas(con, [linha], lambda c, p: reabertas.append(p), nome) == 1 and reabertas == ["P"]
+
+
+def test_folha_funda_demais_volta_com_o_leitor_novo():
+    assert TQ._RX_RELER.search("RuntimeError: code=5: layer/clip nesting too deep")

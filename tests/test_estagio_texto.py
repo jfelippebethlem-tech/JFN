@@ -127,6 +127,41 @@ def test_pdf_que_nao_abre_e_permanente(tmp_path):
         T.extrair(tmp_path / "x.pdf")
 
 
+def test_folha_funda_demais_para_o_mupdf_e_lida_pelo_poppler(tmp_path):
+    """01/01/2027, 080001/022242/2025: 4 folhas de 55 (anúncio impresso da internet) passam do limite de recortes do MuPDF e
+    derrubavam o documento inteiro, 5 vezes, até a quarentena."""
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Primeira folha: pesquisa de precos do item onze")
+    doc.new_page().insert_text((72, 72), "Segunda folha: valor total de R$ 1.234,56 com frete")
+    xref = doc[1].get_contents()[0]
+    doc.update_stream(xref, b"q 0 0 600 850 re W n " * 1100 + doc.xref_stream(xref) + b" Q" * 1100)
+    doc.save(tmp_path / "f.pdf")
+    ex = T.extrair(tmp_path / "f.pdf")
+    assert [p["pagina"] for p in ex["paginas"]] == [1, 2] and ex["perfil"] == T.NATIVA
+    assert "Primeira folha" in ex["paginas"][0]["texto"] and "R$ 1.234,56" in ex["paginas"][1]["texto"]
+
+
+def test_folha_que_ninguem_le_continua_erro(tmp_path, monkeypatch):
+    """Sem texto também no poppler, a folha não vira «em branco»: o erro aparece."""
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Folha unica")
+    xref = doc[0].get_contents()[0]
+    doc.update_stream(xref, b"q 0 0 600 850 re W n " * 1100 + doc.xref_stream(xref) + b" Q" * 1100)
+    doc.save(tmp_path / "f.pdf")
+    monkeypatch.setattr(T, "_texto_poppler", lambda arq, n: "")
+    with pytest.raises(ErroPermanente, match="folha 1"):
+        T.extrair(tmp_path / "f.pdf")
+
+
+def test_zip_sem_nada_dentro_e_invalido_e_pede_a_peca_de_novo(tmp_path):
+    """01/01/2027, 150016/004910/2024: 22 bytes, um .zip vazio no lugar do anexo; ia à quarentena e ninguém pedia o certo."""
+    (tmp_path / "v.pdf").write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    ex = T.extrair(tmp_path / "v.pdf")
+    assert ex["perfil"] == T.INVALIDA and "pedir a peça de novo" in ex["invalido"]
+
+
 def test_pdf_com_senha_e_permanente_na_primeira_tentativa(tmp_path):
     import pymupdf
     doc = pymupdf.open()

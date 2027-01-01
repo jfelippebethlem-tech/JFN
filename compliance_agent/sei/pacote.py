@@ -33,10 +33,12 @@ MAX_TOTAL = 800 * 1024 * 1024
 MAX_OFFICE = 3_000_000
 OFFICE_GRANDE = 1_000_000           # abaixo disto o PyMuPDF abre o .docx/.xlsx sozinho, com as imagens
 IMAGEM_MIN_BYTES, IMAGEM_MIN_LADO, IMAGENS_MAX = 40_000, 600, 200      # menor que isso é logotipo
+LADO_SEM_TEXTO = 300                # arquivo sem nenhuma letra: a captura de tela colada É o documento
 _OUTROS = (b"7z\xbc\xaf", b"Rar!")    # abertos pelo bsdtar (libarchive)
 MAX_FUNDO = 3                       # zip dentro de zip dentro de zip
 _IGNORAR = ("__macosx/", ".ds_store", "thumbs.db", "desktop.ini")
 _IMAGEM = (".png", ".jpg", ".jpeg", ".jfif", ".tif", ".tiff", ".bmp", ".webp", ".gif")
+_BITMAP_NO_WMF = {0x0B41: 26, 0x0F43: 28}      # registro DIBSTRETCHBLT e STRETCHDIB → onde começa o bitmap
 _OFFICE = (".xlsx", ".xlsm", ".xlsb", ".xls", ".docx", ".doc", ".ods", ".odt")
 _TEXTO = (".txt", ".csv", ".xml", ".html", ".htm", ".json", ".md")
 _FONTE = 7.0
@@ -70,7 +72,7 @@ def eh_pacote(arq: Path) -> bool:
 def _imagens(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     """As imagens do Office grandes o bastante para serem folha digitalizada."""
     return sorted((m for m in zf.infolist() if ("/media/" in m.filename or m.filename.startswith("Pictures/"))
-                   and m.filename.lower().endswith(_IMAGEM) and IMAGEM_MIN_BYTES <= m.file_size <= MAX_PECA),
+                   and m.filename.lower().endswith((*_IMAGEM, ".wmf")) and IMAGEM_MIN_BYTES <= m.file_size <= MAX_PECA),
                   key=lambda x: (len(x.filename), x.filename))[:IMAGENS_MAX]
 
 
@@ -172,7 +174,25 @@ def _midia(doc, arq: Path) -> None:
         _pagina_de_texto(doc, F.pagina(F.transcrever(arq, dur)))
 
 
-def _imagens_do_office(doc, dados: bytes) -> int:
+def _bitmap_do_wmf(dados: bytes) -> bytes:
+    """O bitmap dentro do metarquivo do Windows (captura de tela colada no Word), em PNG. ValueError se só há traço."""
+    import struct
+
+    from PIL import BmpImagePlugin
+    i = 18 + (22 if dados[:4] == b"\xd7\xcd\xc6\x9a" else 0)
+    while i + 6 <= len(dados):
+        palavras, funcao = struct.unpack_from("<IH", dados, i)
+        if funcao in _BITMAP_NO_WMF:
+            f = io.BytesIO()
+            BmpImagePlugin.DibImageFile(io.BytesIO(dados[i + _BITMAP_NO_WMF[funcao]:i + 2 * palavras])).convert("RGB").save(f, "PNG")
+            return f.getvalue()
+        if palavras < 3 or funcao == 0:
+            break
+        i += 2 * palavras
+    raise ValueError("WMF sem bitmap")
+
+
+def _imagens_do_office(doc, dados: bytes, lado: int = IMAGEM_MIN_LADO) -> int:
     """Folha digitalizada colada no Word ou no Excel vira página, para o OCR. Devolve quantas."""
     import pymupdf as fitz
     n = 0
@@ -181,8 +201,9 @@ def _imagens_do_office(doc, dados: bytes) -> int:
     with zipfile.ZipFile(io.BytesIO(dados)) as zf:
         for m in _imagens(zf):
             try:
-                px = fitz.Pixmap(zf.read(m))
-                if min(px.width, px.height) < IMAGEM_MIN_LADO:
+                corpo = zf.read(m)
+                px = fitz.Pixmap(_bitmap_do_wmf(corpo) if m.filename.lower().endswith(".wmf") else corpo)
+                if min(px.width, px.height) < lado:
                     continue
                 pg = doc.new_page(width=595, height=max(200.0, 595 * px.height / px.width))
                 pg.insert_image(pg.rect, pixmap=fitz.Pixmap(fitz.csRGB, px) if px.colorspace is None or px.colorspace.n > 3 else px)
@@ -242,7 +263,7 @@ def _peca(doc, nome: str, dados: bytes) -> str:
         if OT.com_senha(dados):
             return "protegido por senha"
         t = OT.texto_de_office(dados, maximo=MAX_OFFICE)
-        imagens = _imagens_do_office(doc, dados)
+        imagens = _imagens_do_office(doc, dados, IMAGEM_MIN_LADO if t else LADO_SEM_TEXTO)
         if not t and imagens:
             return ""
         if not t:

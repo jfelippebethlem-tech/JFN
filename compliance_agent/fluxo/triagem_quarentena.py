@@ -69,9 +69,9 @@ MAX_REABERTURAS = 2
 JANELA_REABERTURAS_D = 5
 CONFERENCIA_ESPERA_S = 6 * 3600
 _TIPOS_CONFERENCIA = ("texto", "ocr", "capturar", "arvore", "arquivar")
-LEITOR = "2026-12-29c"
+LEITOR = "2027-01-01a"
 _TIPOS_LEITOR = ("texto", "confirmar_ocr", "capturar")
-_RX_RELER = re.compile(r"não abre como documento|Invalid number of pages|cycle in page tree|sem texto legível"
+_RX_RELER = re.compile(r"não abre como documento|Invalid number of pages|cycle in page tree|nesting too deep|sem texto legível"
                        r"|sem lateral do E5|correção ambígua|\Arc=124\s*\Z|fila de login: \d+ s sem vez")
 _RX_SENHA = re.compile(r"com senha; só abre com a senha")
 ESPERA_S = 3600
@@ -97,7 +97,9 @@ _RX_TRANSITORIO = re.compile(
     # por outro trabalhador no meio da listagem (consertado no mesmo dia)
     r"|database is locked|jfn-frio/central/tmp\w+\.db")
 # 25/12/2026: «nenhuma cópia com o sha certo» é o mesmo arquivo perdido, dito pela conferência do OCR
-_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei|nenhuma cópia com o sha certo")
+_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei|nenhuma cópia com o sha certo"
+                        # 01/01/2027: o mesmo arquivo perdido, dito pelo arquivamento (140001/004232/2026)
+                        r"|não está no disco e não há arquivamento")
 # 23/12/2026: 37 textos de arquivo que NÃO existe mais na origem (rc=23) voltavam à fila como «queda de rede»
 _RX_SUMIU = re.compile(r"não está no disco \(procurei.*rsync falhou: \S+ rc=23\b", re.S)
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"

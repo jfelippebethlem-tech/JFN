@@ -64,3 +64,13 @@ def test_conexao_que_estoura_no_meio_nao_encerra_a_espera(monkeypatch):
         return type("R", (), {"stdout": r, "returncode": 0})
     monkeypatch.setattr(C.I, "_ps", ps)
     assert C.compactar(dormir=lambda _: None) is True
+
+
+def test_cheio_sem_nada_a_devolver_conclui_porque_quem_avisa_e_o_itcampo_saude(monkeypatch, capsys):
+    """01/01/2027: repetir 5 vezes não cria espaço; quatro trabalhos na quarentena pelo mesmo C: cheio que o sensor já conta."""
+    monkeypatch.setattr(C, "medir", lambda: {"c_pct": 97.5, "c_livre_gb": 25.2, "arquivo_gb": 693.8, "folga_gb": 5.0})
+    monkeypatch.setattr("sys.argv", ["compactar_itcampo", "--aplicar"])
+    assert C.main() == 0 and "cheio_sem_folga" in capsys.readouterr().out
+    avisos = C.I.avaliar({"t": "2027-01-01 12:00:00", "ok": True, "volumes": [{"letra": "C", "saude": "Healthy", "livre_gb": 25.2}]},
+                           C.I.datetime(2027, 1, 1, 12, 1).timestamp())
+    assert "disco_c_cheio" in {a["chave"] for a in avisos}
