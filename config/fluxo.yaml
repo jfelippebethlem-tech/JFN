@@ -515,7 +515,7 @@ rotinas:
     descricao: 'Vencimentos acima do teto por órgão, classe e pessoa; bolsas e salários nas universidades'
     comando: ['{py}', -m, compliance_agent.teto_orgaos]
     nos: [vm1]
-    timeout_s: 1800
+    timeout_s: 3600
     trava: data/locks/teto_orgaos.lock
     recursos: [cpu_leve]
     evento: {depende: [folha_orquestrador, folha_estado_verbas, folha_pcrj_mensal], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}
