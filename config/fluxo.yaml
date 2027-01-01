@@ -2085,7 +2085,7 @@ rotinas:
     efeito: {descricao: 'a colheita leu o cérebro (indisponível não vale)', log_contem: '\{"quando": "[^"]+", "colher": \{(?!"erro")'}
   automelhoria_executor:
     estagio: E18
-    descricao: Executor da automelhoria (2 por noite)
+    descricao: Executor da automelhoria (2 itens, uma vez por semana)
     comando: ['{py}', tools/automelhoria_executor.py, --max, '2']
     timeout_s: 6000
     ritmo: automelhoria_executor          # 26/11: a reserva segura o job com a porta da assinatura fechada (frente B)
@@ -2093,10 +2093,10 @@ rotinas:
     recursos: [llm]
     concorrencia: [assinatura_claude]
     agenda:
-    - {cron: 0 1 * * *}
+    - {cron: '10 19 * * 6'}      # dono 01/01/2027: 1 vez na semana, a partir de 02/01 depois das 19h (a cota renova sábado às 19h)
     origem: [vm1-cron-automelhoria-executor-py]
     nos: [vm1]
-    efeito: {descricao: 'Executor da automelhoria (2 por noite): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
+    efeito: {descricao: 'Executor da automelhoria (semanal): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para
         o estágio (O3–O8); até lá: rc 0 + log sem traceback'}
   zelador_vm1:
     estagio: E17
