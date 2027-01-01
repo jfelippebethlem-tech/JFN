@@ -169,6 +169,22 @@ def cache_local(raiz: Path) -> Path:
     return Path(raiz) / "data" / "binario_cache"
 
 
+def na_guarda(caminho: Path | str) -> bool:
+    """A porta tem cópia boa deste caminho exato? 01/01/2027: a linha do arquivo que o zelador levou à guarda era apagada na
+    primeira procura, e 1.341 originais de 771 processos ficaram sem endereço (os 906 de nome conhecido, todos na guarda)."""
+    from compliance_agent import armazenamento as ARM
+    proc = ARM.processo_de(str(caminho))
+    for db in (ARM.indices_para([proc]) if proc else ARM.bancos()):
+        c = ARM.conectar(db)
+        try:
+            if c.execute("SELECT 1 FROM membros m JOIN copias k ON k.chave = m.chave WHERE m.caminho = ? AND k.status = 'ok' LIMIT 1",
+                         (str(caminho),)).fetchone():
+                return True
+        finally:
+            c.close()
+    return False
+
+
 def da_nuvem(caminho: Path | str, sha256: str, obter=None) -> Path | None:
     """A porta ÚNICA de armazenamento (`compliance_agent.armazenamento.obter`: índice próprio + Drive/B2/R2/MEGA)
     traz o arquivo arquivado a partir de `caminho`; vale só com o sha256 da versão."""
@@ -266,7 +282,8 @@ def do_processo(con, processo: str, sha256: str, guardados=None) -> Path | None:
 
 
 def neste_no(con, sha256: str, raiz: Path) -> Path | None:
-    """O binário que o índice diz estar NESTE nó (sha conferido), sem tocar a rede. Linha que não confere sai do índice."""
+    """O binário que o índice diz estar NESTE nó (sha conferido), sem tocar a rede. Sai do índice a linha de
+    arquivo trocado e a do que sumiu sem ir à guarda; a do que está na guarda fica, é por ela que `buscar` o traz."""
     destino = cache_local(raiz) / f"{sha256}.pdf"
     if destino.is_file() and sha256_arquivo(destino) == sha256:
         return destino
@@ -276,7 +293,8 @@ def neste_no(con, sha256: str, raiz: Path) -> Path | None:
             p = Path(caminho)
             if p.is_file() and sha256_arquivo(p) == sha256:
                 return p
-            esquecer(con, sha256, no, caminho)
+            if p.is_file() or not na_guarda(caminho):
+                esquecer(con, sha256, no, caminho)
     return None
 
 
@@ -288,9 +306,9 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
     destino = cache_local(raiz) / f"{sha256}.pdf"
     if (local := neste_no(con, sha256, raiz)) is not None:                               # local antes da rede
         return local
-    for no, caminho in copias(con, sha256):                                              # as daqui já saíram do índice
+    for no, caminho in copias(con, sha256):                                              # as daqui que ficaram estão na guarda
         host = _ssh_do_no(no)
-        if not host or no_fora(no):
+        if no == aqui or not host or no_fora(no):
             nuvem = da_nuvem(caminho, sha256, obter)
             if nuvem is not None:
                 registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)
@@ -310,6 +328,6 @@ def buscar(con, sha256: str, raiz: Path, rodar=subprocess.run, obter=None) -> Pa
         if nuvem is not None:
             registrar(con, sha256, aqui, nuvem, "nuvem", nuvem.stat().st_size)
             return nuvem
-        if r.returncode == 23 and "No such file" in (r.stderr or ""):    # sumiu lá e não foi à nuvem: a linha velha
-            esquecer(con, sha256, no, caminho)                           # impedia a R6 de pedir a recaptura
+        if r.returncode == 23 and "No such file" in (r.stderr or "") and not na_guarda(caminho):   # sumiu de vez: a linha
+            esquecer(con, sha256, no, caminho)                           # velha impedia a R6 de pedir a recaptura
     return None
