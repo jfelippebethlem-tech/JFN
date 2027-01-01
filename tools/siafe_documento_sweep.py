@@ -10,7 +10,7 @@ GUARDA-CORPOS:
   • uma coleta por vez, cada uma em subprocesso que pega o lock do siafe_runner E o `browser_lock(siafe)` —
     o mesmo do dreno e do coletor da OB (duas sessões na mesma conta derrubam uma à outra);
   • prazo (`--ate HH:MM`): não começa coleta nova depois dele — o diário do SIAFE é às 05:00;
-  • carga: não começa coleta nova com load de 1 min acima de `--load-max`;
+  • memória: com menos de `--mem-min`% livre, ESPERA (até o prazo) em vez de desistir da janela;
   • ordem: UG de maior valor pago (OB Contabilizada) primeiro; pula UG completa há menos de 30 dias.
 
 VÁRIOS EXERCÍCIOS (19/11/2026, medição `siafe_ingest_cobertura`): NE em 4 e NL em 3 das 341 (UG, ano) de 2024–2026;
@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sqlite3
 import subprocess
 import sys
@@ -168,6 +167,21 @@ def _parar(resumo: dict, saida: str) -> str | None:
     return None
 
 
+def _esperar_memoria(minimo: float, prazo: datetime, medir=None, dorme=time.sleep) -> bool:
+    """1º/01/2027: o freio era a carga média, e um pico encerrou a passada às 3h45 com prazo até 4h40 (em novembro, 6 de 8
+    noites). A carga daqui é ~11 em 2 núcleos e a coleta termina inteira com ela; o que derruba a VM é memória."""
+    if medir is None:
+        from compliance_agent.fluxo.governador import ler_disp_pct
+
+        def medir():
+            return ler_disp_pct(Path("/proc/meminfo").read_text())
+    while 0 < medir() < minimo:                   # 0 = não mediu: não segura
+        if _passou(prazo):
+            return False
+        dorme(30)
+    return True
+
+
 def _prazo(a, agora: datetime) -> datetime:
     """`--ate` absoluto; com `--minutos`, o menor entre agora+minutos e as 04:00 (janela do diário das 05:00)."""
     prazo = prazo_absoluto(a.ate, agora)
@@ -184,7 +198,7 @@ def main() -> int:
     ap.add_argument("--minutos", type=int, default=0, help="orçamento da passada (para entre UGs e entre fatias)")
     ap.add_argument("--max-ugs", type=int, default=3)
     # 3.0 barrou 6 das 8 últimas noites (linha de base da VM 3–5); o modo de crash é memória (ver o dreno: 6.0)
-    ap.add_argument("--load-max", type=float, default=6.0)
+    ap.add_argument("--mem-min", type=float, default=10.0)
     ap.add_argument("--ugs", default="", help="UGs separadas por vírgula, NESTA ordem (fila dirigida)")
     ap.add_argument("--tipos", default="NE,NL", help="NE, NL ou NE,NL")
     a = ap.parse_args()
@@ -218,10 +232,9 @@ def main() -> int:
             parou = f"prazo {ate_abs}"
             print(f"  prazo {ate_abs} atingido — paro antes de {ug}/{tipo}/{ex}", flush=True)
             break
-        carga = os.getloadavg()[0]
-        if carga > a.load_max:
-            parou = f"load {carga:.2f}"
-            print(f"  load {carga:.2f} > {a.load_max} — paro antes de {ug}/{tipo}/{ex}", flush=True)
+        if not _esperar_memoria(a.mem_min, prazo):
+            parou = "sem memória até o prazo"
+            print(f"  menos de {a.mem_min}% de memória até {ate_abs} — paro antes de {ug}/{tipo}/{ex}", flush=True)
             break
         t0 = time.time()
         # o prazo vai PARA DENTRO do coletor: ele para entre fatias e faz logout. Matar no meio deixaria a sessão

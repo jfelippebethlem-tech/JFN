@@ -135,3 +135,16 @@ def test_fila_varios_le_ano_a_ano_para_gastar_um_login_por_ano(tmp_path):
     f = W.fila_varios((2026, 2025, 2024), db=p, max_itens=8, agora=datetime(2026, 12, 31, 10, 0))
     assert [(x["ug"], x["tipo"]) for x in f] == [("A", "NE"), ("A", "NL"), ("C", "NE"), ("C", "NL"),     # 2 anos = 2 logins
                                                  ("B", "NE"), ("B", "NL"), ("D", "NE"), ("D", "NL")]
+
+
+def test_falta_de_memoria_espera_em_vez_de_perder_a_janela(monkeypatch):
+    """1º/01/2027: um pico de carga encerrou a passada às 3h45, com prazo até 4h40."""
+    prazo, dormidas = datetime(2027, 1, 1, 4, 40), []
+    monkeypatch.setattr(W, "_agora", lambda: datetime(2027, 1, 1, 3, 45))
+    livres = iter([4.0, 6.0, 30.0])
+    assert W._esperar_memoria(10.0, prazo, medir=lambda: next(livres), dorme=dormidas.append) is True
+    assert len(dormidas) == 2
+    assert W._esperar_memoria(10.0, prazo, medir=lambda: 0.0, dorme=dormidas.append) is True      # não mediu: não segura
+    monkeypatch.setattr(W, "_agora", lambda: datetime(2027, 1, 1, 4, 41))
+    assert W._esperar_memoria(10.0, prazo, medir=lambda: 4.0, dorme=dormidas.append) is False
+    assert W._esperar_memoria(0.01, prazo) is True                                               # lê o /proc desta máquina
