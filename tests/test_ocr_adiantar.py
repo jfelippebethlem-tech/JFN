@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import ocr_adiantar as OA
+from tests.fluxo_pg import con, esquema_tmp, precisa_pg  # noqa: F401 — fixtures
 
 
 class Con:
@@ -38,7 +39,7 @@ def test_busca_so_o_que_falta_e_segue_depois_da_falha(monkeypatch):
     buscados = _preparar(monkeypatch, aqui={0, 3}, quebra={1})
     con = Con(5)
     c = OA.adiantar(con, "itcampo", 5, 60)
-    assert buscados == ["sei:2", "sei:4"] and con.pedidos == [(OA.MARCA, "itcampo", 5), ("itcampo", 5)]
+    assert buscados == ["sei:2", "sei:4"] and con.pedidos == [(OA.MARCA, "itcampo", 5), {"no": "itcampo", "n": 5}]
     assert c == {"na_fila": 5, "ja_aqui": 2, "ja_lidos": 0, "trazidos": 2, "falhas": 1}
     # o que veio volta já à fila; o que não veio volta marcado, e o estágio mostra o erro
     assert [v[0] for v in con.voltas] == ["{}", '{"buscar_na_vaga": true}', "{}", "{}", "{}"]
@@ -99,3 +100,17 @@ def test_copia_de_arquivo_ja_lido_volta_a_fila_sem_ser_buscada(monkeypatch):
     c = OA.adiantar(con, "itcampo", 10, 60)
     assert c["ja_lidos"] == 1 and c["trazidos"] == 2 and "sei:1" not in str(buscados)
     assert ("{}", "ocr:p|sei:1|x") in con.voltas
+
+
+@precisa_pg
+def test_a_busca_corta_pela_ordem_da_fila_antes_de_olhar_o_payload(con):  # noqa: F811
+    """01/01/2027: com o filtro do payload junto do LIMIT 400 o banco lia e ordenava os 155 mil da fila: 17,7 s por rodada."""
+    import json
+    for i, (prio, atraso, payload) in enumerate([(5, 1, {"nos": ["itcampo"]}), (1, 1, {"nos": ["itcampo"], "rel": "x"}),
+                                                 (1, 1, {"nos": ["vm3"]}), (2, 1, {"nos": ["itcampo"]}), (0, -1, {"nos": ["itcampo"]})]):
+        con.execute("INSERT INTO jobs(tipo, chave, estado, prioridade, disponivel_em, payload) VALUES ('ocr', %s, 'fila', %s, "
+                    "now() - make_interval(hours => %s), %s)", (f"ocr:{i}", prio, atraso, json.dumps(payload)))
+    sql = OA._SQL.replace("fluxo.jobs", "jobs")
+    assert [r[0] for r in con.execute(sql, {"no": "itcampo", "n": 2}).fetchall()] == ["ocr:3", "ocr:0"]
+    plano = "\n".join(r[0] for r in con.execute("EXPLAIN " + sql, {"no": "itcampo", "n": 2}).fetchall())
+    assert plano.count("Limit") == 2 and "payload" not in plano.split("Limit")[-1]

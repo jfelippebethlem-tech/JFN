@@ -32,10 +32,11 @@ logger = logging.getLogger(__name__)
 
 INDICES_ANTES_S = A.INDICES_VELHOS_S - 3600      # uma hora antes de `obter` achar que estão velhos
 
+# a janela de 5 × N sai do índice da fila do OCR antes do filtro do payload, que o banco não sabe estimar (17,7 s → 0,02 s);
 # a ordem é a da reserva em `fluxo/fila.py`; item legado (`rel`, sem versão no PG) já mora no it-campo
-_SQL = """SELECT chave, payload FROM fluxo.jobs
-WHERE tipo = 'ocr' AND estado = 'fila' AND disponivel_em <= now() AND NOT payload ? 'rel' AND payload->'nos' ? %s
-ORDER BY prioridade, disponivel_em, id LIMIT %s"""
+_SQL = """SELECT chave, payload FROM (SELECT chave, payload, prioridade, disponivel_em, id FROM fluxo.jobs
+  WHERE tipo = 'ocr' AND estado = 'fila' AND disponivel_em <= now() ORDER BY prioridade, disponivel_em, id LIMIT 5 * %(n)s) j
+WHERE NOT payload ? 'rel' AND payload->'nos' ? %(no)s ORDER BY prioridade, disponivel_em, id LIMIT %(n)s"""
 
 
 _SQL_A_CAMINHO = """SELECT chave, payload FROM fluxo.jobs
@@ -52,7 +53,7 @@ def adiantar(con, no: str, quantos: int, segundos: float, relogio=time.monotonic
     conta = {"na_fila": 0, "ja_aqui": 0, "ja_lidos": 0, "trazidos": 0, "falhas": 0}
     grupos: dict[str, list] = {}
     vistos = set()
-    for sql, par in ((_SQL_A_CAMINHO, (MARCA, no, quantos)), (_SQL, (no, quantos))):
+    for sql, par in ((_SQL_A_CAMINHO, (MARCA, no, quantos)), (_SQL, {"no": no, "n": quantos})):
         for chave, payload in con.execute(sql, par).fetchall():
             if chave not in vistos:
                 vistos.add(chave)
