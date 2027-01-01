@@ -650,3 +650,31 @@ def test_valor_de_outro_texto_depois_da_fila_nao_derruba_a_leitura():
     nota = """VALORES Valor dos Serviços (R$) ISS (R$) ISS Retido (R$) Valor Líquido (R$) Valor Total da Nota (R$)
 160.000,00 ***** ***** 160.000,00 160.000,00 OUTRAS INFORMAÇÕES Trib. aprox. R$ 21.520,00 Federal e R$ 3.568,00 Municipal."""
     assert [(n["bruto"], n["iss_retido_tomador"]) for n in D.extrair_nfs(nota)] == [(160000.0, False)]
+
+
+def test_aviso_de_pis_cofins_nao_retidos_nao_apaga_o_iss_retido():
+    """Itaguaí, 020001/000646/2026: «PIS/COFINS/CSLL: Não Retidos» era lido como do ISS e a nota saía sem leitura. O OCR ainda troca o ponto de milhar."""
+    nota = ("VALOR TOTAL DA NOTA = R$ 387.585,24\nBase de Cálculo (R$) Alíquota (%) Valor do ISS (R$)\n0,00 387.585,24 5,00% 19,379,26 0,00\n"
+            "- Retenção PIS/COFINS/CSLL: Não Retidos\n- O ISS desta NFS-e será RETIDO pelo Tomador de Serviço\n")
+    n, = D.extrair_nfs(nota)
+    assert (n["bruto"], n["iss"], n["iss_retido_tomador"]) == (387585.24, 19379.26, True)
+    recolhe = D.extrair_nfs(nota.replace("será RETIDO pelo Tomador de Serviço", "tem data de vencimento do ISS em 10/04/2026"))
+    assert not any(x["iss_retido_tomador"] for x in recolhe)
+
+
+def test_issnet_lido_por_ocr_com_coluna_a_menos_fecha_pela_conta():
+    """Duque de Caxias, 020001/003177/2024 (sete retenções, uma some) e 030002/000327/2025 (ISS de 2%)."""
+    topo = "Vl. Total dos Serviços | Deduções Base Cálculo Total do ISSQN ISSQN Retido Desconto Condicionado\nR$ {b} R$ 0,00 R$ 0,00 R$ {b} {s} R$ 0,00\nPIS COFINS INSS IRRF CsiL Outras Retenções Vi ISSQN Retido [VI Liquido da Nota Fiscal\n"
+    a = topo.format(b="895.410,80", s="Sim") + "R$ 0,00 R$ 19.699,04 | R$ 42.979,72 R$ 0,00 | R$ 44.770,54 R$ 787.961,50"
+    n, = D.extrair_nfs(a)
+    assert (n["bruto"], n["iss"], n["liquido_nf"], n["iss_retido_tomador"]) == (895410.80, 44770.54, 787961.50, True)
+    b = topo.format(b="87.789,40", s="Sim") + "R$ 0,00 R$ 0,00 R$0,00 | R$0,00 | R$0,00 me 0,00 | R$ 1.755,79\nR$ 86.033,61"
+    assert D.extrair_nfs(b)[0]["iss"] == 1755.79
+    assert not any(x["iss_retido_tomador"] for x in D.extrair_nfs(a.replace("Sim", "Não")))
+    assert not [x for x in D.extrair_nfs(a.replace("787.961,50", "787.961,90")) if x["formato"] == "issnet_ocr"]      # não fecha: não se usa
+
+
+def test_nota_que_diz_nao_retido_nao_conta_como_falta_de_leitura():
+    """Cabo Frio, 020001/002717/2025: «ISSQN Retido pelo Tomador: NÃO» contava como nota retida sem leitor."""
+    assert not D.nf_menciona_iss_retido("ISSQN Retido pelo Tomador: NÃO\nSituação: Tributada")
+    assert D.nf_menciona_iss_retido("Retenção\n2 - Retido pelo Tomador")

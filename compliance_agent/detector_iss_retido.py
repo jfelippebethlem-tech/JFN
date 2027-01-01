@@ -140,6 +140,33 @@ def _issnet2(texto: str) -> list[dict]:
     return out
 
 
+# O mesmo ISSnet lido por OCR: some coluna e sobra «|», mas a linha das retenções (… ISS retido, líquido) fecha a conta com o total dos serviços.
+_RE_ISSNET_OCR = re.compile(r"COFINS\s+INSS\s+IRRF\s+\w{4}\s+Outras\s+Reten")
+
+
+def _issnet_ocr(texto: str) -> list[dict]:
+    out, ini = [], 0
+    for m in _RE_ISSNET_OCR.finditer(texto):
+        antes, depois = texto[max(ini, m.start() - 700):m.start()], texto[m.end():m.end() + 420]
+        seg, ini = texto[ini:m.end() + 420], m.end()
+        if not re.search(r"ISS\w{0,2}!?\s+Retido.{0,300}?\bSim\b", antes, re.S | re.I):
+            continue
+        brutos = {v for v in map(_num, re.findall(_MOEDA, antes)) if v}
+        vals = [_num(x) for x in re.findall(_MOEDA, depois)][:9]
+        achou = next(((b, vals[:k]) for k in range(len(vals), 1, -1) for b in brutos
+                      if vals[k - 2] and abs(b - sum(vals[:k - 1]) - vals[k - 1]) <= 0.05), None)
+        if not achou:
+            continue
+        bruto, (*fed, iss, liq) = achou
+        aliq = round(100 * iss / bruto, 2)
+        if not _iss_confere(bruto, aliq, iss):
+            continue
+        comps = dict(zip(["PIS", "COFINS", "INSS", "IRRF", "CSLL", "Outras"], fed)) if len(fed) == 6 else {"retencoes_federais_nf": round(sum(fed), 2)}
+        mn = re.search(r"N[úu]mero da\s*Nota\s*Fiscal\s*\n\s*(\d+)", seg)
+        out.append(_nf("issnet_ocr", mn.group(1) if mn else None, bruto, iss, aliq, True, comps, liq, seg))
+    return out
+
+
 # Futurize (Matias Barbosa/MG e outros): 7 federais + 8 valores do ISS.
 _RE_FUTURIZE = re.compile(
     r"PIS \(R\$\)\s*COFINS \(R\$\)\s*INSS \(R\$\)\s*IR \(R\$\)\s*CSLL \(R\$\)\s*SEST SENAT \(R\$\)\s*"
@@ -218,7 +245,7 @@ def _danfse(texto: str) -> list[dict]:
 
 # Nota Carioca e layouts "VALOR (TOTAL) DA NOTA = R$" (Nova Iguaçu e outros, quase sempre OCR).
 _RE_RETIDO_TOMADOR = re.compile(r"ser[áa]\s+RETIDO\s+pelo\s+Tomador|ISS\s+RETIDO\s+NA\s+FONTE\s+PELO\s+TOMADOR", re.I)
-_RE_PRESTADOR_RECOLHE = re.compile(r"Data\s+de\s+vencimento\s+do\s+I[S5$3]{2}|N[ÃA]O\s+RETIDO|ISS\s+A\s+RECOLHER", re.I)
+_RE_PRESTADOR_RECOLHE = re.compile(r"Data\s+de\s+vencimento\s+do\s+I[S5$3]{2}|(?<!CSLL: )N[ÃA]O\s+RETIDO|ISS\s+A\s+RECOLHER", re.I)      # «PIS/COFINS/CSLL: Não Retidos» não fala do ISS
 _RE_CARIOCA_BRUTO = re.compile(r"VALOR\s+(?:TOTAL\s+)?DA\s+NOTA\s*=\s*R\$\s*(" + _MOEDA + ")", re.I)
 _RE_FED_PCT = re.compile(r"\b(PIS|COFINS|INSS|IRRF|IR|CSLL)\s*\(\s*(\d{1,2},\d{2,4})\s*%\s*\)", re.I)
 
@@ -242,7 +269,7 @@ def _carioca(texto: str) -> list[dict]:
         valores = sorted({_num(x) for x in re.findall(_MOEDA, seg)})
         # ISS = base × alíquota, conferido contra um valor IMPRESSO na nota (OCR troca dígito; a conta não)
         iss = aliq = None
-        for al in {_num(x) for x in re.findall(r"(\d{1,2},\d{2})\s*%", seg)}:
+        for al in sorted({_num(x) for x in re.findall(r"(?<![\d,.])(\d{1,2}(?:,\d{1,2})?)\s*%", seg)}, reverse=True):
             if not (ALIQ_MIN <= al <= ALIQ_MAX):
                 continue
             for base in [bruto] + [v for v in valores if v < bruto]:
@@ -476,7 +503,8 @@ def _iss_por_campo(vals: set[float], campo: set) -> set[tuple[float, float, floa
 
 def extrair_nfs(texto: str) -> list[dict]:
     """NFs de serviço lidas e conferidas num texto. Formato que não fecha a própria conta não entra."""
-    for f in (_danfse, _futurize, _issnet, _issnet2, _mage, _govbr, _nacional):
+    texto = re.sub(r"(?<=\d),(?=\d{3},\d{2}(?!\d))", ".", texto)              # OCR: «19,379,26»
+    for f in (_danfse, _futurize, _issnet, _issnet2, _issnet_ocr, _mage, _govbr, _nacional):
         r = f(texto)
         if r:
             return r
@@ -514,7 +542,7 @@ def provas_de_recolhimento(docs: list[tuple[str, str, str]]) -> list[str]:
 def nf_menciona_iss_retido(texto: str) -> bool:
     """Para a cobertura: o texto fala em ISS retido pelo tomador (lido ou não)."""
     return bool(_RE_RETIDO_TOMADOR.search(texto) or re.search(
-        r"Retido pelo Tomador|ISSQN Retido.{0,300}?\bSim\b|ISS Retido \(R\$\)", texto, re.I | re.S))
+        r"Retido pelo Tomador(?!\s*[:?]\s*N[ãa]o)|ISSQN Retido.{0,300}?\bSim\b|ISS Retido \(R\$\)", texto, re.I | re.S))
 
 
 # ───────────────────────────── decisão (pura, testável) ─────────────────────────────
