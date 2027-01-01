@@ -294,21 +294,29 @@ def entity(ref: str, com: str | None = None, tipo: str | None = None) -> dict:
 
 # memórias geradas em série (uma por processo/alerta/commit): texto parecido e números diferentes POR DESENHO —
 # compará-las entre si só gera par falso
-_SERIE = "^(pericia-agente|licao-pericia|alerta|conferencia-opus|commit|couto|emenda|sobrepreco|derivado|autoaprimoramento):"
+_SERIE = "^(pericia-agente|laudo-motor|licao-pericia|alerta|conferencia-opus|commit|couto|emenda|sobrepreco|derivado|autoaprimoramento):"
 
 
 def similar_pairs(minimo: float = 0.90, limite: int = 200) -> list[dict]:
     """Pares de memórias ATIVAS muito parecidas (fora das séries) — insumo da consolidação: mesmo fato dito duas vezes,
     ou o mesmo fato com número diferente. Só lista; ninguém é fundido aqui."""
+    # 01/01/2027: o produto de todas contra todas no banco levava de 12 a 75 s (o cliente espera 25 s) e a colheita da noite
+    # falhou dois dias; em matriz leva menos de 1 s e devolve os mesmos pares
     with pool().connection() as c:
-        rows = c.execute("""
-          WITH m AS (SELECT id, kind, subject, content, chave, source, created_at, emb FROM memories
-                     WHERE status='ativa' AND emb IS NOT NULL AND (chave IS NULL OR chave !~ %(serie)s))
-          SELECT a.id, b.id, 1-(a.emb <=> b.emb) AS sim, a.kind, a.subject, a.content, a.chave, a.created_at,
-                 b.kind, b.subject, b.content, b.chave, b.created_at
-          FROM m a JOIN m b ON a.id < b.id
-          WHERE 1-(a.emb <=> b.emb) >= %(min)s ORDER BY sim DESC LIMIT %(lim)s""",
-                         {"serie": _SERIE, "min": minimo, "lim": limite}).fetchall()
+        vs = c.execute("SELECT id, emb FROM memories WHERE status='ativa' AND emb IS NOT NULL "
+                       "AND (chave IS NULL OR chave !~ %s) ORDER BY id", (_SERIE,)).fetchall()
+        if len(vs) < 2:
+            return []
+        m = np.stack([np.asarray(v[1].to_numpy(), dtype=np.float32) for v in vs])
+        m /= np.linalg.norm(m, axis=1, keepdims=True)
+        pares = []
+        for k in range(0, len(m), 512):
+            s = m[k:k + 512] @ m.T
+            pares += [(float(s[x, y]), vs[x + k][0], vs[y][0]) for x, y in zip(*np.where(s >= minimo)) if x + k < y]
+        pares = sorted(pares, reverse=True)[:limite]
+        d = {r[0]: r[1:] for r in c.execute("SELECT id, kind, subject, content, chave, created_at FROM memories WHERE id = ANY(%s)",
+                                            ([i for p in pares for i in p[1:]],)).fetchall()}
+    rows = [(a, b, sim, *d[a], *d[b]) for sim, a, b in pares]
     lado = lambda r, i: {"id": r[0 if i == 3 else 1], "kind": r[i], "subject": r[i + 1], "content": r[i + 2],  # noqa: E731
                          "chave": r[i + 3], "created_at": r[i + 4].isoformat()}
     return [{"sim": round(float(r[2]), 4), "a": lado(r, 3), "b": lado(r, 8)} for r in rows]
