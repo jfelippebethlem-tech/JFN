@@ -8243,6 +8243,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.icms_sobre_demanda_nao_usada:
+    modulo: compliance_agent/padroes/icms_sobre_demanda_nao_usada.py
+    simbolo: varrer
+    afirma: ICMS da conta de luz calculado também sobre a demanda contratada que o medidor mostra não ter sido usada
+    fonte:
+    - data/sei_arquivo (faturas de energia)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago no processo)
+    grava: data/padroes/icms_sobre_demanda_nao_usada.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_icms_sobre_demanda_nao_usada.py::test_positivo_icms_sobre_a_demanda_inteira
+    controle_negativo: tests/test_padrao_icms_sobre_demanda_nao_usada.py::test_negativo_orgao_isento_ultrapassagem_e_conta_sem_medidor
+    hipoteses_inocentes:
+    - hipotese: Órgão isento de ICMS na conta de energia
+      excluida_por: compliance_agent/padroes/icms_sobre_demanda_nao_usada.py:itens
+    - hipotese: Demanda de ultrapassagem, que foi usada
+      excluida_por: compliance_agent/padroes/icms_sobre_demanda_nao_usada.py:itens
+    - hipotese: Segunda via da mesma fatura
+      excluida_por: compliance_agent/padroes/icms_sobre_demanda_nao_usada.py:juntar
+    - hipotese: Cobrança contestada ou compensada em conta seguinte
+      excluida_por: null
+    dominio: 'Processo com fatura da Enel de alta tensão que destaca ICMS na linha de demanda (compliance_agent/padroes/icms_sobre_demanda_nao_usada.py:itens)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/icms_sobre_demanda_nao_usada.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.atesto_assinado_depois_da_ob:
     modulo: compliance_agent/padroes/atesto_assinado_depois_da_ob.py
     simbolo: varrer

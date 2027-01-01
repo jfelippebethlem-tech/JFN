@@ -1,0 +1,20 @@
+id: icms_sobre_demanda_nao_usada
+nome: ICMS cobrado na conta de luz sobre demanda contratada que não foi usada
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080004/001101/2026
+  caso: Instituto Vital Brazil × Enel, 440 kW faturados e 379,68 kW medidos na ponta, ICMS de 24% sobre tudo
+norma:
+  - "STF, Tema 176 (RE 593.824): só integra a base do ICMS a demanda efetivamente consumida"
+  - "STJ, Súmula 391"
+  - "Lei 4.320/1964 art. 63"
+sinal: >
+  Linha de demanda da fatura da Enel com ICMS destacado e demanda medida no mesmo medidor mais de 5% abaixo da faturada. Indevido = ICMS × parcela não usada.
+  Médio: R$ 500,00 ou mais no processo. Fraco: menos. Nunca forte.
+explicacoes_inocentes:
+  - "Cobrança já contestada ou compensada em conta seguinte"
+  - "O imposto entra no próprio Estado: o prejuízo é do órgão que paga, não do Estado inteiro"
+  - "Órgão isento, com a linha sem ICMS (excluído)"
+  - "Demanda de ultrapassagem, que foi usada (excluído)"
+controle_positivo: SEI-020004/000084/2024 — fatura 82249233, 40 kW faturados e 7,81 medidos
+controle_negativo: SEI-030001/004945/2026 — faturas da SEEDUC sem ICMS
