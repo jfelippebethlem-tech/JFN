@@ -824,8 +824,13 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
         # capturou, sempre sem achar nada (17% do tempo do E4). Primeiro o pacote conhecido; o sha256 decide, como sempre.
         # 01/01/2027: vale também para a captura feita AQUI e já guardada (era 23% do tempo no it-campo, sempre sem achar nada).
         if not aqui(candidatos):
+            # o registro do arquivamento conhece o PDF pelo sha256: antes do nome, que muda entre capturas, e da rede
+            if (guardado := BO.do_arquivo(con, sha)) is not None:
+                return guardado
             conhecidos = _do_manifesto(fora, processo, doc_id) if (fora / "manifest.json").is_file() else []
-            pedidos = [*candidatos, *conhecidos] if not aqui(conhecidos) else []
+            # e os caminhos que o índice por sha guardou, de qualquer máquina (eram a última pergunta: 4,5 s de rede antes dela)
+            do_indice = [Path(cam) for _, cam in BO.copias(con, sha)]
+            pedidos = list(dict.fromkeys([*do_indice, *candidatos, *conhecidos])) if not aqui(conhecidos) else []
             for p in pedidos:
                 if (nuvem := BO.da_nuvem(p, sha)) is not None:
                     BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)

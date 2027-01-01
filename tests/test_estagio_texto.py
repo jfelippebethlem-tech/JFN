@@ -432,6 +432,34 @@ def test_captura_feita_aqui_e_ja_guardada_tambem_vem_sem_viagem_de_rede(pg, tmp_
     assert T.localizar_binario(con, PROC, "sei:90000010", sha) == frio
 
 
+@precisa_pg
+def test_arquivado_pelo_sha_vem_antes_do_nome_e_da_rede(pg, tmp_path, monkeypatch):
+    """01/01/2027: o registro do arquivamento diz, pelo sha256, onde o PDF está guardado. Era a última pergunta: antes dela iam o nome
+    (de outra captura) e duas máquinas pela rede, 4,6 s por documento e dois terços do tempo de achar o PDF."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    con, _ = pg
+    out = tmp_path / "integra_v"
+    out.mkdir()
+    (out / "manifest.json").write_text(json.dumps({"docs": [{"i": 0, "arquivo": "000.pdf", "titulo": "Despacho 90000011"}]}))
+    frio = pdf_de(tmp_path / "frio.pdf", ["nativa"])
+    sha = T.sha256_arquivo(frio)
+    con.execute("INSERT INTO aquisicao(id, fonte, no, detalhe) VALUES ('e3:v', 'sei:e3', 'vm3', %s)", (json.dumps({"outdir": str(out)}),))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
+                "(%s, 'sei:90000011', %s, 0, 'sei:e3', 'x', 'binario', 'e3:v')", (PROC, sha))
+    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave, ficha) VALUES "
+                "(%s, 'sei:90000011', %s, 'm', 1, 'porta_unica', 'k', '/outra/maquina/007.pdf', true, 'j', 1)", (PROC, sha))
+    pedidos = []
+    monkeypatch.setattr(T, "trazer_captura", lambda *a, **k: pytest.fail("foi à rede"))
+    monkeypatch.setattr(BO, "da_nuvem", lambda p, s, obter=None: pedidos.append(str(p)) or (frio if "007" in str(p) else None))
+    assert T.localizar_binario(con, PROC, "sei:90000011", sha) == frio
+    assert pedidos == ["/outra/maquina/007.pdf"]
+    # sem registro de arquivamento, o caminho que o índice por sha guardou (de qualquer máquina) também vem antes da rede
+    con.execute("DELETE FROM arquivamento")
+    con.execute("DELETE FROM binario_onde")
+    BO.registrar(con, sha, "vm3", "/de/vm3/007.pdf", "nuvem", 1)
+    assert T.localizar_binario(con, PROC, "sei:90000011", sha) == frio and pedidos[1:] == ["/de/vm3/007.pdf"]
+
+
 def test_captura_ausente_no_no_e_trazida_da_vm2(tmp_path, monkeypatch):
     """26/11/2026: o E4 tem a VM-1 de volta e o E5 prefere o it-campo, mas a captura canônica mora na VM-2; fora dela a
     pasta faltava («manifest.json ausente»). Pasta ausente no nó ⇒ traz da VM-2 (rsync --checksum) e segue; o sha256

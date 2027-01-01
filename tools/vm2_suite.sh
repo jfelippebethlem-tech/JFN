@@ -30,7 +30,7 @@ LIVRE=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
 if [ "$LIVRE" -lt 4 ]; then say "só $LIVRE GB livres — cedendo a vez"; exit 75; fi
 if [ "$L" -ge 3 ] && [ -n "$(find "$FEITA" -mmin -1440 2>/dev/null)" ]; then
   # a falha nova não some porque a máquina está ocupada: o veredito da última rodada reprova o efeito (01/01/2027)
-  if grep -q regressao "$FEITA"; then say "load $L — vale a última rodada: REGRESSÃO. Ver $LOG"; exit 0; fi
+  if grep -q regressao "$FEITA"; then say "load $L — vale a última rodada: REGRESSÃO. Ver $LOG"; exit 1; fi
   say "load $L — cedendo a vez para a captura"; exit 75
 fi
 

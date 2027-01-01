@@ -33,7 +33,7 @@ def test_ceder_a_vez_repete_o_veredito_da_ultima_rodada(tmp_path):
     feita = tmp_path / "data/vm2_suite_feita.log"
     feita.write_text("regressao\n")
     r = rodar()
-    assert r.returncode == 0 and re.search(_sem_log(), r.stdout)
+    assert r.returncode == 1 and re.search(_sem_log(), r.stdout)
     feita.write_text("zero\n")
     r = rodar()
     assert r.returncode == 75 and not re.search(_sem_log(), r.stdout)
