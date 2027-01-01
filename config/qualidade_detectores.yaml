@@ -8324,6 +8324,44 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.custo_indevido_na_planilha_do_tac:
+    modulo: compliance_agent/padroes/custo_indevido_na_planilha_do_tac.py
+    simbolo: varrer
+    afirma: Planilha de custos da empresa paga por termo de ajuste de contas com parcela que a escala, a folha de pagamento ou o próprio percentual não explicam
+    fonte:
+    - data/sei_arquivo (planilha de custos, medição e folha de pagamento)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago no processo)
+    grava: data/padroes/custo_indevido_na_planilha_do_tac.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_custo_indevido_na_planilha_do_tac.py::test_positivo_a_folha_de_pagamento_prova_que_se_paga_menos
+    controle_negativo: tests/test_padrao_custo_indevido_na_planilha_do_tac.py::test_negativo_planilha_de_pesquisa_de_outra_empresa
+    hipoteses_inocentes:
+    - hipotese: Planilha de empresa não contratada, juntada como pesquisa de preços
+      excluida_por: compliance_agent/padroes/_planilha_custos.py:da_contratada
+    - hipotese: Preço da planilha diferente do preço medido
+      excluida_por: compliance_agent/padroes/_planilha_custos.py:postos
+    - hipotese: Insalubridade paga acima da cobrada, que compensa o adicional noturno
+      excluida_por: compliance_agent/padroes/custo_indevido_na_planilha_do_tac.py:itens
+    - hipotese: Convenção coletiva com adicional noturno maior que 20%
+      excluida_por: null
+    - hipotese: Laudo de insalubridade da unidade
+      excluida_por: null
+    - hipotese: Modelo de planilha imposto pela Administração
+      excluida_por: null
+    - hipotese: Desconto dado na fatura ou glosa na liquidação
+      excluida_por: null
+    dominio: 'Termo de ajuste de contas com composição por posto cujo preço está na medição (compliance_agent/padroes/custo_indevido_na_planilha_do_tac.py:_ler)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/custo_indevido_na_planilha_do_tac.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.atesto_assinado_depois_da_ob:
     modulo: compliance_agent/padroes/atesto_assinado_depois_da_ob.py
     simbolo: varrer
