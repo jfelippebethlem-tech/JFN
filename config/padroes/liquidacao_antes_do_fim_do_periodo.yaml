@@ -12,6 +12,8 @@ sinal: >
   bancária paga dessa nota, na mesma UG, antes do fim do período (R$ 50 mil ou mais) e o atesto dos autos confirma o mês;
   sem uma das duas, médio. Médio: só a liquidação é antecipada. Nota de dezembro perde um grau (fechamento do exercício); fraco se o atesto dos
   autos só fala de outro mês ou se faltavam mais de 45 dias.
+  NATUREZA INOCENTE (01/01/2027): conta de consumo, vale, valor fixo do mês, guia de tributo e parcela de parceria voltam como fraco, com o motivo, só onde
+  não há nota de serviço antecipada.
 explicacoes_inocentes:
   - "Medição parcial até a data da nota"
   - "Mês digitado errado na nota de liquidação"

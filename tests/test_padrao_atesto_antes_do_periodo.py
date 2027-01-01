@@ -403,3 +403,60 @@ def test_negativo_diaria_de_viagem_do_servidor():
          + _FIM.format("25/11/2026"))
     assert A.avaliar_atesto(t, {}, liquidacao=True) is None
     assert A.avaliar_atesto(t.replace("cotas de diárias referente a viagem a serviço", "nota da empresa"), {}, liquidacao=True), "controle: o mesmo pedido, de fornecedor, acende"
+
+
+# ── perícia de 01/01/2027: regra calada não informa a perícia ─────────────────────────────────────────────────────────────────
+def _em_varredura(monkeypatch, atestos, calados, obs=(), eventos=()):
+    monkeypatch.setattr(A.C, "varrer_acervo", lambda *a, **k: ([{"tag": "1_2_2026", "atestos": atestos, "calados": calados, "eventos": list(eventos), "fichas": []}], {}, 1))
+    monkeypatch.setattr(A.C, "con_ro", lambda: type("C", (), {"close": lambda s: None})())
+    monkeypatch.setattr(A.C, "obs_pagas", lambda con, ps: {A.C.processo("1_2_2026"): list(obs)})
+    return A.varrer()["achados"]
+
+
+def test_natureza_inocente_volta_como_fraco_com_o_motivo(monkeypatch):
+    from compliance_agent.sinais_regras import _RX_INOCENTE
+    luz = {**A.avaliar_atesto("Fatura de energia elétrica Light. " + ATESTO, {"145642059": NF77}, calado=True), "doc": "doc 1", "titulo": "Atesto"}
+    assert "conta de consumo" in luz["inocente"]
+    a, = _em_varredura(monkeypatch, [], [luz])
+    assert a["grau"] == "fraco" and "conta de consumo" in _RX_INOCENTE.search(a["porque"])[1]
+    for texto, motivo in (("vale-refeição. ", "início"), ("pagamento de bolsistas do programa. ", "valor fixo"), ("locação de imóvel. ", "valor fixo")):
+        assert motivo in A.avaliar_atesto(texto + ATESTO, {"145642059": NF77}, calado=True)["inocente"], texto
+
+
+def test_achado_que_ja_existia_nao_muda_nem_ganha_companhia(monkeypatch):
+    bom = {**A.avaliar_atesto(ATESTO, {"145642059": NF77}), "doc": "doc 2", "titulo": "Atesto"}
+    luz = {**bom, "doc": "doc 1", "inocente": "conta de consumo"}
+    so = _em_varredura(monkeypatch, [bom], [])
+    assert _em_varredura(monkeypatch, [bom], [luz]) == so and "inocente" not in bom
+
+
+def test_concessionaria_so_pelo_credor_volta_fraca(monkeypatch):
+    bom = {**A.avaliar_atesto(ATESTO, {"145642059": NF77}), "doc": "doc 2", "titulo": "Atesto"}
+    a, = _em_varredura(monkeypatch, [bom], [], obs=[{"numero_ob": "1", "data_emissao": "09/11/2026", "valor": 9.0, "credor": "1", "nome_credor": "LIGHT SERVICOS"}])
+    assert a["grau"] == "fraco" and "conta de consumo" in a["porque"]
+
+
+def test_periodo_com_o_ano_escrito_nas_duas_pontas():
+    """400001/000429/2026, NF 83909: só o primeiro dia era lido, e o atesto de 16/03 parecia posterior ao serviço."""
+    p = A.periodos("cursos realizados no período entre 03 de março de 2026 a 20 de março de 2026, de forma síncrona")
+    assert [x[:2] for x in p] == [(date(2026, 3, 3), date(2026, 3, 20))]
+
+
+CBDA = ("vagas no 40° Congresso Brasileiro de Direito Administrativo (40º CBDA) ser realizado na modalidade presencial nos dias 25, 26 e 27 de novembro de 2026, "
+        "na cidade de Curitiba-PR. {} Documento assinado eletronicamente por Z, Membro, em 26/10/2026, às 10:00")
+
+
+def test_inscricao_declarada_executada_antes_do_congresso():
+    """390004/000340/2026: «ATESTAMOS a execução INTEGRAL» em 26/10, congresso de 25 a 27/11, pago em 04/11. Pagar a inscrição antes é natural; atestar, não."""
+    r = A.avaliar_evento(CBDA.format("Inscrição de servidores. ATESTAMOS a execução INTEGRAL e SATISFATÓRIA da etapa do contrato, realizada por meio da participação"), {})
+    assert r and (r["inicio"], r["fim"]) == (date(2026, 11, 25), date(2026, 11, 27))
+    assert A.classificar_evento(r, [{"data_emissao": "04/11/2026", "valor": 1}])[0] == "medio"
+    assert A.avaliar_evento(CBDA.format("Inscrição de servidores. Encaminho a nota para pagamento."), {}) is None
+
+
+def test_mes_parcial_com_os_dias_entre_parenteses():
+    """070001/001205/2024: «dezembro parcial (01 a 15/12/2024)», assinado em 18/12. Lia o mês inteiro e acusava 13 dias de antecipação."""
+    t = "Atestamos que os serviços do mês de dezembro parcial ({} a 15/12/2024), nota fiscal nº 4468"
+    for ini in ("01", "01/12"):
+        assert [x[:2] for x in A.mes_sem_ano(t.format(ini), date(2024, 12, 18))] == [(date(2024, 12, 1), date(2024, 12, 15))]
+    assert A.mes_sem_ano("Atestamos os serviços do mês de dezembro parcial, nota 4468", date(2024, 12, 18))[0][1] == date(2024, 12, 31)
