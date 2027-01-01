@@ -8358,6 +8358,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.cobertura_cobrada_sem_data:
+    modulo: compliance_agent/padroes/cobertura_cobrada_sem_data.py
+    simbolo: varrer
+    afirma: Plantões de cobertura cobrados a mais que as datas anotadas na própria planilha de medição, ou empregado de 12 horas com mais plantões que dias no ciclo
+    fonte:
+    - data/sei_arquivo (planilhas de medição por pessoa)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/cobertura_cobrada_sem_data.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_cobertura_cobrada_sem_data.py::test_positivo_dezenove_coberturas_com_quatro_datas
+    controle_negativo: tests/test_padrao_cobertura_cobrada_sem_data.py::test_negativo_datas_bastam_em_qualquer_grafia
+    hipoteses_inocentes:
+    - hipotese: Diarista, cujo plantão de fim de semana vale vários dias
+      excluida_por: compliance_agent/padroes/cobertura_cobrada_sem_data.py:julgar
+    - hipotese: Ciclo de 21 a 20, com os dias do mês anterior
+      excluida_por: compliance_agent/padroes/cobertura_cobrada_sem_data.py:julgar
+    - hipotese: Homônimo, pessoa em duas linhas ou linha repetida em outra aba
+      excluida_por: compliance_agent/padroes/cobertura_cobrada_sem_data.py:ler
+    - hipotese: Datas anotadas por intervalo
+      excluida_por: compliance_agent/padroes/cobertura_cobrada_sem_data.py:_anotacoes
+    - hipotese: Anotação incompleta
+      excluida_por: null
+    - hipotese: Dois turnos no mesmo dia ou acerto de mês anterior
+      excluida_por: null
+    dominio: 'Processo com planilha de medição por pessoa, com colunas de extras e valor faturado (compliance_agent/padroes/cobertura_cobrada_sem_data.py:ler)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/cobertura_cobrada_sem_data.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer
