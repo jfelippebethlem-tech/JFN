@@ -3329,6 +3329,7 @@ rotinas:
     comando: [bash, tools/vm2_suite.sh]
     nos: [vm2]
     timeout_s: 12600      # 4 lotes de até 50 min; com 3600 nunca terminava e recomeçava (20 rodadas perdidas até 1º/01/2027)
+    teto_memoria: 2G      # no 1 GB padrão o kernel matou o 1º lote inteiro em 01/01/2027
     nota: timer OnUnitActiveSec=3h → 20 */3
     agenda:
     - {cron: 20 */3 * * *}
