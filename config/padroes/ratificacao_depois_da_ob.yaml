@@ -1,0 +1,21 @@
+id: ratificacao_depois_da_ob
+nome: Contratação direta ratificada depois de a Ordem Bancária já ter saído
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-150013/000410/2025
+  caso: LOTERJ, 2026OB00357 de 04/05/2026 e ato de ratificação assinado em 08/05/2026
+norma:
+  - Lei 14.133/2021 art. 72, VIII e parágrafo único (autorização da autoridade e divulgação do ato)
+  - Lei 8.666/1993 art. 26 (ratificação, nos processos do regime antigo)
+  - Lei 4.320/1964 arts. 62 e 63 (pagamento só depois da liquidação regular)
+sinal: >
+  A primeira ratificação assinada do processo é 3 dias úteis ou mais posterior à primeira OB paga ao credor que ela nomeia. Forte: sem autorização de
+  contratação anterior à OB entre as peças lidas. Médio: há essa autorização, ou a OB é de mais de 60 dias úteis antes (contrato que já corria).
+explicacoes_inocentes:
+  - "Ratificação anterior fora do arquivo"
+  - "OB de contrato anterior do mesmo credor no mesmo processo"
+  - "Serviço público por adesão, pago enquanto o ato era refeito"
+  - "Minuta, retificação ou republicação do ato, e ratificação anterior só no Diário Oficial (excluído)"
+  - "OB a credor que o ato não nomeia (excluído)"
+controle_positivo: SEI-150013/000410/2025 — ato 131407620 × 2026OB00357
+controle_negativo: tests/test_padrao_ratificacao_depois_da_ob.py — OB na véspera do ato e OB a outro credor

@@ -8080,3 +8080,105 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.marcacao_de_quadra_pela_area_cheia:
+    modulo: compliance_agent/padroes/marcacao_de_quadra_pela_area_cheia.py
+    simbolo: varrer
+    afirma: Marcação das linhas da quadra (EMOP 17.040.0020 e 0021) medida pela área do piso, e não pela área pintada
+    fonte:
+    - data/sei_arquivo (boletins e memórias de cálculo de medição)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/marcacao_de_quadra_pela_area_cheia.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_marcacao_de_quadra_pela_area_cheia.py::test_positivo_area_inteira_da_quadra
+    controle_negativo: tests/test_padrao_marcacao_de_quadra_pela_area_cheia.py::test_negativo_linha_medida_item_zerado_e_outro_servico
+    hipoteses_inocentes:
+    - hipotese: Item previsto na planilha e não medido no mês
+      excluida_por: compliance_agent/padroes/marcacao_de_quadra_pela_area_cheia.py:medir
+    - hipotese: Pintura do piso inteiro em item próprio (17.040.0024)
+      excluida_por: compliance_agent/padroes/marcacao_de_quadra_pela_area_cheia.py:medir
+    - hipotese: Mesmo boletim juntado duas vezes
+      excluida_por: compliance_agent/padroes/marcacao_de_quadra_pela_area_cheia.py:_do_processo
+    - hipotese: Pintura colorida das áreas internas lançada neste item
+      excluida_por: null
+    - hipotese: Percentual com levantamento fora dos autos ou estorno posterior
+      excluida_por: null
+    dominio: 'Processo com memória de cálculo que mede o item 17.040.0020 ou 17.040.0021 por comprimento e largura (compliance_agent/padroes/marcacao_de_quadra_pela_area_cheia.py:medir)'
+    fp_medida: null
+    estado: ativo
+    familia: obra_execucao_medicao
+    especificacao: config/padroes/marcacao_de_quadra_pela_area_cheia.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.ratificacao_depois_da_ob:
+    modulo: compliance_agent/padroes/ratificacao_depois_da_ob.py
+    simbolo: varrer
+    afirma: Ordem bancária ao credor emitida antes de a contratação direta dele ser ratificada
+    fonte:
+    - data/sei_arquivo (atos de ratificação e autorização)
+    - compliance.db/ob_orcamentaria_siafe (data e credor das OB pagas)
+    grava: data/padroes/ratificacao_depois_da_ob.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_ratificacao_depois_da_ob.py::test_positivo_ob_quatro_dias_uteis_antes_do_ato
+    controle_negativo: tests/test_padrao_ratificacao_depois_da_ob.py::test_negativo_ordem_certa_outro_credor_republicacao_e_minuta
+    hipoteses_inocentes:
+    - hipotese: Ratificação anterior sem a linha da assinatura ou só no Diário Oficial
+      excluida_por: compliance_agent/padroes/ratificacao_depois_da_ob.py:ler
+    - hipotese: Retificação ou republicação do ato
+      excluida_por: compliance_agent/padroes/ratificacao_depois_da_ob.py:ler
+    - hipotese: OB a credor que o ato não nomeia
+      excluida_por: compliance_agent/padroes/ratificacao_depois_da_ob.py:_nomeia
+    - hipotese: Ratificação anterior fora do arquivo
+      excluida_por: null
+    - hipotese: OB de contrato anterior do mesmo credor no mesmo processo
+      excluida_por: null
+    dominio: 'Processo com ato que ratifica dispensa ou inexigibilidade e OB paga ao credor nomeado (compliance_agent/padroes/ratificacao_depois_da_ob.py:julgar)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/ratificacao_depois_da_ob.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.encargo_patronal_cobrado_sem_recolher:
+    modulo: compliance_agent/padroes/encargo_patronal_cobrado_sem_recolher.py
+    simbolo: varrer
+    afirma: Composição de custo cobra INSS patronal de 20% e a guia da contratada traz só a parte do empregado
+    fonte:
+    - data/sei_arquivo (composições de custo, guias federais e recibos da DCTFWeb)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago no processo)
+    grava: data/padroes/encargo_patronal_cobrado_sem_recolher.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_encargo_patronal_cobrado_sem_recolher.py::test_positivo_cobra_vinte_por_cento_e_so_recolhe_a_parte_do_empregado
+    controle_negativo: tests/test_padrao_encargo_patronal_cobrado_sem_recolher.py::test_negativo_empresa_que_mostra_a_patronal_em_qualquer_processo
+    hipoteses_inocentes:
+    - hipotese: Empresa que recolhe ou declara a patronal em outro processo
+      excluida_por: compliance_agent/padroes/encargo_patronal_cobrado_sem_recolher.py:montar
+    - hipotese: Pesquisa de preços ou planilha de outra empresa
+      excluida_por: compliance_agent/padroes/encargo_patronal_cobrado_sem_recolher.py:montar
+    - hipotese: Outra guia do mesmo mês que não foi juntada
+      excluida_por: null
+    - hipotese: Crédito da retenção de 11% que zera a patronal
+      excluida_por: null
+    - hipotese: Desoneração da folha
+      excluida_por: null
+    dominio: 'Processo com composição de custo da contratada que cobra 20% de INSS e guia federal dela com o código 1082 (compliance_agent/padroes/encargo_patronal_cobrado_sem_recolher.py:montar)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/encargo_patronal_cobrado_sem_recolher.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
