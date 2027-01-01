@@ -32,6 +32,19 @@ def test_montar_so_conta_ob_paga(monkeypatch):
     assert [(a["processo"], a["valor"]) for a in d["indicios"]] == [("260006/000001/2026", 10)]
 
 
+def test_conta_de_setor_e_suprimento_e_nao_rubrica_de_pessoas(monkeypatch):
+    """01/01/2027: 260006/053172/2026 e 260006/051029/2026, lidos no original: suprimento (SIDES) depositado na conta do setor da UERJ. Quem recebeu depois está na
+    prestação de contas do suprimento. Rubrica de pessoas no mesmo processo mantém o grau."""
+    con = sqlite3.connect(":memory:")
+    monkeypatch.setattr(C, "ob_paga_sql", lambda _: "1=1")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (ug_emitente, credor, nome_credor, processo, data_emissao_iso, valor, exercicio, status)")
+    setor, gente = "237 6897 -103-1-HURHC-Hospital Universitário", "UERJ-AC/SERVS DE PF"
+    for n, nome in ((1, setor), (2, gente), (3, setor), (3, gente)):
+        con.execute("INSERT INTO ob_orcamentaria_siafe VALUES ('404340','CG0013983',?,?,'2026-11-24',10,2026,'')", (nome, f"SEI-260006/00000{n}/2026"))
+    d = C.montar(con, lambda ps: {p: [("Despacho (1)", False, True)] for p in ps})
+    assert {a["processo"][10:13]: a["suprimento"] for a in d["indicios"]} == {"001": True, "002": False, "003": False}
+
+
 def test_pede_ao_sei_so_o_que_ninguem_pediu_e_o_maior_na_frente(monkeypatch):
     from compliance_agent.aplicacao.estagios import arvore as A
     from compliance_agent.fluxo import fila as F

@@ -17,6 +17,10 @@ erro material corrigido é explicação inocente frequente.
 EXPLICAÇÕES INOCENTES: correção de erro de digitação sem efeito financeiro (pede conferir NL/OB); reajuste
 apostilado (permitido) — o achado registra se o termo cita reajuste; redução do valor (CBMERJ × Geometrie, contratos
 98 a 101/2022: as quatro apostilas baixaram o preço).
+FORA (01/01/2027, lidos no original depois de a perícia não confirmar): o «leia-se» que repete o valor e só o detalha, sem número maior
+(IVB × NTSEC, 080004/002339/2026; GSI × CS Brasil, 430002/002573/2026); número mal digitado que só ganha o algarismo que faltava (INEA,
+070002/017278/2026: «71.443.87,35»); errata de EDITAL impressa na mesma página do Diário Oficial (080004/002452/2026: é dos Bombeiros, não do IVB).
+MEDIDO: dos 298 pares do acervo (173 achados), 57 só repetiam o valor; quatro processos ficam sem nada a apontar (todos IVB) e 53 da GSI perdem um dos pares.
 """
 from __future__ import annotations
 
@@ -36,24 +40,35 @@ _RE_ONDE_CONTRATO = re.compile(r"valor\s+(?:global|total)|totaliza|termo\s+aditi
 _RE_ONDE = re.compile(r"onde\s+(?:se\s+)?l[êe](?:-se)?\s*[:,]?", re.I)
 _RE_LEIA = re.compile(r"leia-?\s*se\s*[:,]?", re.I)
 _RE_REAJ = re.compile(r"reajust|repactua|IPCA|INCC|IGP-?M|anivers[áa]rio", re.I)
+_RE_ERRATA_EDITAL = re.compile(r"\bedital\W{0,5}$", re.I)
+_RE_BEM_ESCRITO = re.compile(r"\d{1,3}(?:\.\d{3})*,\d\d|\d+,\d\d")
+
+
+def _so_faltava_um_algarismo(errado: str, certos: list[str]) -> str | None:
+    """«71.443.87,35» → «71.443.387,35»: o certo que, sem um dos algarismos, é o que estava escrito. Número bem escrito não entra."""
+    if _RE_BEM_ESCRITO.fullmatch(errado):
+        return None
+    d = re.sub(r"\D", "", errado)
+    return next((c for c in certos if any(n[:i] + n[i + 1:] == d for n in [re.sub(r"\D", "", c)] for i in range(len(n)))), None)
 
 
 def onde_le_leia_se(texto: str) -> list[dict]:
     """Pares "onde se lê" × "leia-se" cujos valores em R$ diferem. Função pura."""
     out = []
     for m in _RE_ONDE.finditer(texto):
-        if not C.no_corpo(texto, m.start()):
+        if not C.no_corpo(texto, m.start()) or _RE_ERRATA_EDITAL.search(texto[max(0, m.start() - 20):m.start()]):
             continue
         ml = _RE_LEIA.search(texto, m.end(), m.end() + 3000)
         if not ml:
             continue
         if not _RE_ONDE_CONTRATO.search(texto[m.end():ml.start()]):
             continue
-        antes = [C.num_br(v) for v in C._RE_VALOR.findall(texto[m.end():ml.start()])]
         fim = _RE_ONDE.search(texto, ml.end(), ml.end() + 3000)
-        depois = [C.num_br(v) for v in C._RE_VALOR.findall(texto[ml.end(): fim.start() if fim else ml.end() + 1500])]
+        certos = C._RE_VALOR.findall(texto[ml.end(): fim.start() if fim else ml.end() + 1500])
+        antes = [C.num_br(_so_faltava_um_algarismo(v, certos) or v) for v in C._RE_VALOR.findall(texto[m.end():ml.start()])]
+        depois = [C.num_br(v) for v in certos]
         antes, depois = [v for v in antes if v], [v for v in depois if v]
-        if not antes or not depois or set(antes) == set(depois):
+        if not antes or not depois or (set(antes) <= set(depois) and max(antes) == max(depois)):
             continue
         out.append({"onde": antes, "leia": depois, "aumenta": max(depois) > max(antes),
                     "reajuste": bool(_RE_REAJ.search(texto[max(0, m.start() - 800): ml.end() + 800])),

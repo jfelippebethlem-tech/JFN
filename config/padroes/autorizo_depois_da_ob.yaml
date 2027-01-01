@@ -9,7 +9,7 @@ norma:
   - "Lei estadual 287/1979, arts. 90 a 92"
   - "Decreto-Lei 200/1967, art. 80 (responsabilidade do ordenador)"
 sinal: >
-  Despacho com assinatura eletrônica em que a autoridade autoriza a programação de desembolso, a liquidação ou o pagamento. Forte: cita a nota de liquidação e a última OB paga dela saiu 5 dias úteis antes ou mais. Médio: 3 ou 4 dias úteis; ou não cita NL e todas as OBs do processo, emitidas em até 10 dias, são de 3 dias úteis antes ou mais.
+  Despacho com assinatura eletrônica em que a autoridade autoriza a programação de desembolso, a liquidação ou o pagamento. Forte: cita a nota de liquidação e a última OB paga dela saiu 5 dias úteis antes ou mais. Médio: 3 ou 4 dias úteis; ou não cita NL e todas as OBs do processo, emitidas em até 10 dias, são de 3 dias úteis antes ou mais. Forte também: o aviso do banco nos autos mostra a TED debitada em dia anterior ao do despacho, ou no mesmo dia com o aviso impresso antes da hora da assinatura.
 explicacoes_inocentes:
   - "Autorização anterior no próprio SIAFE ou por delegação, com o despacho só formalizando"
   - "OB emitida e enviada ao banco depois do despacho"
@@ -19,4 +19,4 @@ controle_negativo: "SEI-330002/016847/2026 (140056913, autoriza cancelar a OB) e
 nao_coberto:
   - "Despacho sem assinatura eletrônica no texto"
   - "Processo cujas OBs não estão na base (INDISPONÍVEL, não zero)"
-  - "Data do envio da OB ao banco"
+  - "Data do envio da OB ao banco, quando não há aviso do banco nos autos"
