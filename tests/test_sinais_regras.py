@@ -156,6 +156,14 @@ def test_irregularidade_de_tac_e_credor_sem_beneficiario_viram_sinal(tmp_path):
     assert "R$ 200.000,00 em 1 ordem(ns)" in linhas[3][3]
 
 
+def test_suprimento_na_conta_do_setor_e_sinal_fraco(tmp_path):
+    (tmp_path / "credor_sem_beneficiario.json").write_text(json.dumps({"gerado_em": "2027-01-01T12:00:00", "indicios": [
+        {"processo": "260006/053172/2026", "valor": 30000.0, "ordens": 1, "de": "2026-11-24", "ate": "2026-11-24", "credores": ["HURHC"], "pecas_lidas": 10,
+         "suprimento": True}]}))
+    (linha,), _ = SR.de_pessoas(tmp_path)
+    assert linha[2] == 1 and "prestação de contas" in linha[3]
+
+
 def test_fato_repetido_diz_onde_ja_foi_apontado(tmp_path):
     p, q = "SEI-080002/000001/2026", "SEI-080002/000002/2026"
     longo = "mapa doc 9: " + "x" * 900
