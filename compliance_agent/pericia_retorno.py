@@ -28,7 +28,7 @@ from compliance_agent.rotina_base import gravar_json
 RAIZ = Path(__file__).resolve().parents[1]
 SAIDA = DATA / "pericia_retorno.json"
 LIDO_INTEIRO = 0.9
-TAC = ("pago_por_tac", "tac_em_curso")
+TAC = ("pago_por_tac", "tac_em_curso", "tac_encomendado")
 _TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "atesto_assinado_depois_da_ob", "liquidacao_antes_do_fim_do_periodo", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
           "ratificacao_depois_da_ob")
 _ENCARGO = ("darf_recolhido_com_multa_e_juros", "multa_de_tributo_recolhido_tarde", "juros_de_conta_paga_em_atraso")

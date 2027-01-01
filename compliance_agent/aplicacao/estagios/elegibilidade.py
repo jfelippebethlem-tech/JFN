@@ -235,6 +235,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.mesma_conta_bancaria": {"ob_siafe": "execucao"},
     "padrao.mesma_equipe_em_dois_contratos": {"ob_siafe": "execucao"},
     "padrao.autorizo_depois_da_ob": {"ob_siafe": "execucao"},
+    "padrao.tac_encomendado": {"ob_siafe": "execucao"},
     "padrao.errata_sem_reabrir_prazo": {"ob_siafe": "execucao"},
     "padrao.concorrentes_mesmo_contato": {"ob_siafe": "execucao"},
     "padrao.concorrentes_mesma_autoria": {"ob_siafe": "execucao"},

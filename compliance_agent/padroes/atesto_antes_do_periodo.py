@@ -22,6 +22,9 @@ calados 13 → 0. Vault: refatoracao/atesto-antes-do-periodo-medicao-20261224.md
 PEDIDO DE LIQUIDAÇÃO (31/12/2026, DEGASE): sem peça chamada «atesto», vale o despacho que solicita ou formaliza a liquidação e diz o mês;
 «Competência» e «Mês de referência» do cabeçalho dele são os do pagamento e não contam sozinhos.
 
+NATUREZA INOCENTE (01/01/2027): conta de consumo, vale, bolsa, estágio, aluguel e valor fixo voltam como fraco, com o motivo, um por processo
+e só onde não há outro achado. Calada, a regra não informava a perícia, que dava grave nos mesmos casos.
+
 EXPLICAÇÕES INOCENTES TRATADAS POR CÓDIGO: concessionária (o "mês" é o ciclo de leitura — 341 FP medidos no FZ1);
 atesto cancelado; "período" que é de VIGÊNCIA/garantia/aditivo do contrato (não do serviço); período só com mês
 sem ano não é lido. NÃO tratadas (ficam para quem abre): pré-produção/montagem que de fato termina antes do evento
@@ -54,7 +57,8 @@ _CONCESSIONARIA = re.compile(
 _A = r"\s*(?:a|à|á|ate|até|e|-|–)\s*"
 _PER = r"per[ií]odo\b[^0-9\n]{0,25}?"
 _P1 = re.compile(_PER + r"(\d{1,2}/\d{1,2}/\d{4})" + _A + r"(\d{1,2}/\d{1,2}/\d{4})", re.I)
-_P2 = re.compile(_PER + r"(?:de\s+)?(\d{1,2})(?:\s+de\s+" + C.MES + r")?" + _A + r"(\d{1,2})\s+de\s+" + C.MES
+# o ano pode vir nas duas pontas: «entre 03 de março de 2026 a 20 de março de 2026» (SEI-400001/000429/2026)
+_P2 = re.compile(_PER + r"(?:de\s+)?(\d{1,2})(?:\s+de\s+" + C.MES + r"(?:\s+de\s+20\d{2})?)?" + _A + r"(\d{1,2})\s+de\s+" + C.MES
                  + r"\s+(?:de\s+)?(\d{4})", re.I)
 # Lista de dias antes do intervalo ("PERÍODO: 15, 16, 22, 23 E 28/02 À 09/03 DE 2025") — o início é o 1º dia.
 _LISTA = r"((?:\d{1,2}\s*(?:,|e)\s*)*)"
@@ -169,6 +173,8 @@ def periodos(texto: str) -> list[tuple[date | None, date, str]]:
 _MES_SEM_ANO = re.compile(r"(?:servi[cç]os?|presta[cç][aã]o)[^.]{0,60}?m[eê]s(?:es)?\s+de\s+(?:" + C.MES + r"\s*(?:,|\be\b)\s*)*"
                           + C.MES + r"(?!\s*(?:de\s*|/\s*|a\s+|antecipad[oa]\W*)*(?:20\d{2}|" + C.MES + r"))(?:\s*/\s*(\d{2})\b(?!/))?", re.I)
 
+_PARCIAL = re.compile(r"\s*parcial\s*\(\s*\d{1,2}(?:/\d{1,2})?\s+a\s+(\d{1,2})/(\d{1,2})", re.I)
+
 
 def mes_sem_ano(texto: str, assinado: date) -> list[tuple[date, date, str]]:
     """O mês escrito sem ano, no ano mais perto da assinatura. A mais de 31 dias dela é mês digitado errado: não se lê."""
@@ -179,6 +185,8 @@ def mes_sem_ano(texto: str, assinado: date) -> list[tuple[date, date, str]]:
     mf = [C.mes_num(x) for x in re.findall(C.MES, m[0], re.I)][-1]
     anos = [2000 + int(m.groups()[-1])] if m.groups()[-1] else [assinado.year - 1, assinado.year, assinado.year + 1]
     fim = min((date(a, mf, calendar.monthrange(a, mf)[1]) for a in anos), key=lambda d: abs((d - assinado).days))
+    if (p := _PARCIAL.match(t, m.end())) and int(p[2]) == mf and (d := C.data_ymd(fim.year, mf, p[1])):
+        fim = d                                                        # «dezembro parcial (01 a 15/12/2024)»: acaba no dia 15
     return [(fim.replace(day=1), fim, m[0])] if abs((fim - assinado).days) <= 31 else []
 
 
@@ -211,14 +219,33 @@ VALE_BENEFICIO = re.compile(r"vale[- ]?(refei|alimenta)|benef[ií]cios e servi|c
                             r"trivale|ticket|sodexo|pluxee|alelo", re.I)
 
 
+# Regra calada não informa a perícia, que dava grave nos mesmos casos (01/01/2027): a natureza inocente volta como fraco, com o motivo
+CONSUMO = "conta de consumo: o mês é o da fatura da concessionária, não o de um serviço a medir até o último dia"
+VALE = "vale ou cartão de benefício: o crédito do mês é carregado no início do mês"
+_CALADOS = ((_CONCESSIONARIA, 4000, CONSUMO), (VALE_BENEFICIO, 6000, VALE),
+            (VALOR_FIXO, 6000, "obrigação de valor fixo no mês (bolsa, estágio, aluguel, seguro, licença): não há medição dia a dia"))
+
+
+def motivo_inocente(texto_atesto: str, liquidacao: bool = False) -> str | None:
+    """Por que, neste documento, o mês ainda em curso não indica serviço por prestar."""
+    for rx, teto, motivo in _CALADOS:
+        if rx.search(texto_atesto[:teto]):
+            return motivo
+    if liquidacao and _REPASSE.search(texto_atesto[:6000]):
+        return "repasse financeiro entre entes: a transferência não tem serviço a medir"
+    if liquidacao and _DIARIA_DE_VIAGEM.search(texto_atesto[:6000]):
+        return "diária de viagem do servidor: paga-se antes de ele viajar"
+    return None
+
+
 def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str, str] | None = None,
-                   liquidacao: bool = False) -> dict | None:
+                   liquidacao: bool = False, calado: bool = False) -> dict | None:
     """Um atesto + {id SEI: texto} das NFs que ele cita → pior antecipação, ou None. `pelo_numero` = notas citadas só pelo
     número: servem para INOCENTAR (mercadoria, período fechado), nunca para acusar. O número se repete entre meses e a
     «COMPETENCIA: MARCO/2026» do modelo da NFS-e é o mês da nota, não o período do serviço (medido 27/12/2026: ~50 avisos
     novos no acervo, ~30 de agência de publicidade)."""
-    if _CONCESSIONARIA.search(texto_atesto[:4000]) or VALE_BENEFICIO.search(texto_atesto[:6000]) \
-            or VALOR_FIXO.search(texto_atesto[:6000]) or (liquidacao and (_REPASSE.search(texto_atesto[:6000]) or _DIARIA_DE_VIAGEM.search(texto_atesto[:6000]))):
+    inocente = motivo_inocente(texto_atesto, liquidacao)
+    if bool(inocente) != calado:                                       # `calado` pede só os de natureza inocente, com o motivo
         return None
     assinado = C.data_do_atesto(texto_atesto)
     if not assinado:
@@ -260,7 +287,7 @@ def avaliar_atesto(texto_atesto: str, nfs: dict[str, str], pelo_numero: dict[str
                     "so_o_mes": so_o_mes(tr), "nota_confirma": any(p[1] > assinado for p, _ in das_nfs),
                     "competencia_solta": bool(re.match(r"compet", tr, re.I)) and ini.month == fim.month and not _COMPET_DO_SERVICO.search(texto_atesto),
                     "declarada": bool(_DECLARADA.search(texto_atesto[:6000]))}
-    return pior
+    return {**pior, "inocente": inocente} if pior and inocente else pior
 
 
 # ───────────────────────────── EVENTO (26/12/2026) ─────────────────────────────
@@ -282,12 +309,13 @@ _CABECALHO_EVENTO = re.compile(r"(?:nome do )?evento\s*:[^:]{3,160}?\bdatas?\s*(
 _NOME_EVENTO = (r"(?:evento|congresso|semin[aá]rio|confer[eê]ncia|f[oó]rum|festival|(?<!-)(?<!gunda )(?<!er[cç]a )(?<!arta )(?<!inta )(?<!exta )feira|simp[oó]sio|festividade|"
                 r"cerim[oô]nia|exposi[cç][aã]o|expo|week|summit|\d[ªaº°]?\s*edi[cç][aã]o|campeonato|torneio|carnaval|r[eé]veillon)")
 _REALIZADO = re.compile(_NOME_EVENTO + r"\b[^;]{0,220}?(?:realizad[oa]s?|a realizar-se|a ser realizad[oa]|ocorrid[oa]|aconteceu|"
-                        r"acontecer[aá]|,(?=\s*(?:entre|nos?|em|dos?|de|dias?)\b))\s*(?:entre\s+|no per[ií]odo\s+|n?os?\s+|em\s+|de\s+|do\s+|d?os\s+)*(?:dias?\s*)?(?=\d)", re.I)
+                        r"acontecer[aá]|,(?=\s*(?:entre|nos?|em|dos?|de|dias?)\b))\s*(?:na modalidade \w+\s+)?(?:entre\s+|no per[ií]odo\s+|n?os?\s+|em\s+|de\s+|do\s+|d?os\s+)*(?:dias?\s*)?(?=\d)", re.I)
 _ADIADO = re.compile(r"\badiad[oa]|adiamento|remarcad[oa]|reagendad[oa]|nova data (?:do|para o) evento", re.I)
 # Pagar antes é natural; declarar «executado» antes do evento, não: só cala se o ato não fizer essa declaração
 _COTA_OU_AREA = re.compile(r"patroc[ií]ni|cota de participa|loca[cç][aã]o de [aá]rea|aquisi[cç][aã]o de [aá]rea|espa[cç]o (?:na|em) feira", re.I)
-_DECLARA_EXECUTADO = re.compile(r"(?:foram|foi|fora)\s+(?:devidamente\s+|integralmente\s+)?(?:executad|prestad|realizad|entregue)[oa]?s?\b", re.I)
-_PAGO_ANTES_POR_NATUREZA = re.compile(r"inscri[cç][aã]o|inscri[cç][oõ]es|passage(?:m|ns)|ingressos?\b|"
+_DECLARA_EXECUTADO = re.compile(r"(?:foram|foi|fora)\s+(?:devidamente\s+|integralmente\s+)?(?:executad|prestad|realizad|entregue)[oa]?s?\b|\batest\w+\s+a\s+execu[cç][aã]o\s+integral", re.I)
+_INSCRICAO = re.compile(r"inscri[cç][aã]o|inscri[cç][oõ]es", re.I)
+_PAGO_ANTES_POR_NATUREZA = re.compile(r"passage(?:m|ns)|ingressos?\b|"
                                       r"anuidade|termo de (?:fomento|colabora[cç][aã]o)|339014|concess[aã]o de di[aá]ria|di[aá]rias? (?:-\s*)?(?:civil|d[oa]s? servidor|e passage|e transla|, transla)|di[aá]rias, transla", re.I)
 _SO_PREPARO = re.compile(r"pr[eé][- ]?produ[cç][aã]o|montagem|projeto (?:executivo|arquitet[oô]nico|cenogr[aá]fico)|cria[cç][aã]o de identidade", re.I)
 # Item que só existe com o evento acontecendo: desfaz a hipótese de que o pago foi só o preparo
@@ -359,7 +387,7 @@ def avaliar_evento(texto: str, ordens: dict[str, str], nl: bool = False, unico: 
     if _ADIADO.search(base) or _PAGO_ANTES_POR_NATUREZA.search(t[:6000]) or _ANTECIPACAO_PREVISTA.search(base) \
             or _NOTA_MERCADORIA.search(t[:6000]):
         return None
-    cota = bool(_COTA_OU_AREA.search(t[:6000]))
+    cota = bool(_COTA_OU_AREA.search(t[:6000]) or _INSCRICAO.search(t[:6000]))
     if cota and (nl or ini <= assinado or not _DECLARA_EXECUTADO.search(t[:6000])):
         return None
     if _SO_PREPARO.search(t[:6000]) and not _DIA_DO_EVENTO.search(base):
@@ -411,7 +439,7 @@ def _pasta(pasta, man, sel):
             cache[k] = C.ler(pasta, man, d, teto=60000)
         return cache[k]
 
-    out = []
+    out, calados = [], []
     for d in atestos + pedidos:
         ta = txt(d)
         citadas = {i: txt(nfs[i]) for i in dict.fromkeys(_RE_IDSEI.findall(ta)) if i in nfs}
@@ -420,9 +448,11 @@ def _pasta(pasta, man, sel):
                        and nums & {x.lstrip("0") for x in re.findall(r"\d+", _RE_IDSEI.sub("", str(n.get("titulo") or "")))}}
         pedido = d in pedidos
         r = avaliar_atesto(ta, citadas, pelo_numero, liquidacao=pedido)
+        if not r and not out and (c := avaliar_atesto(ta, citadas, pelo_numero, liquidacao=pedido, calado=True)):
+            calados.append({**c, "doc": C.numero_doc(d), "titulo": str(d.get("titulo") or "")[:120]})
         if r and not (pedido and any(x["fim"] == r["fim"] for x in out)):      # o mesmo mês já saiu pelo atesto ou por outro pedido
             out.append({**r, "doc": C.numero_doc(d), "titulo": str(d.get("titulo") or "")[:120]})
-    return ([{"tag": pasta.name, "atestos": out}] if out else []), {"atestos_lidos": len(atestos), "pedidos_de_liquidacao_lidos": len(pedidos)}
+    return ([{"tag": pasta.name, "atestos": out, "calados": [] if out else calados}] if out or calados else []), {"atestos_lidos": len(atestos), "pedidos_de_liquidacao_lidos": len(pedidos)}
 
 
 _TIT_TUDO = re.compile("|".join((TIT_ALVO.pattern, TIT_ORDEM.pattern, TIT_NL.pattern, r"avalia[cç][aã]o")), re.I)
@@ -464,7 +494,7 @@ def _pasta_evento(pasta, man, sel) -> tuple[list[dict], dict]:
 def _pasta_tudo(pasta, man, sel):
     a, ca = _pasta(pasta, man, [d for d in sel if TIT_ALVO.search(str(d.get("titulo") or ""))])
     b, cb = _pasta_evento(pasta, man, sel)
-    junto = {"tag": pasta.name, "atestos": [], "eventos": [], "fichas": []}
+    junto = {"tag": pasta.name, "atestos": [], "calados": [], "eventos": [], "fichas": []}
     for x in (*a, *b):
         junto.update(x)
     return ([junto] if a or b else []), {**ca, **cb}
@@ -518,6 +548,16 @@ def classificar(r: dict, obs: list[dict]) -> tuple[str, list[dict]]:
     return "medio", pagas_antes
 
 
+def achado_calado(proc: str, calados: list[dict], ob_p: list[dict]) -> dict:
+    """O caso de natureza inocente: um por processo, sempre fraco, com o motivo onde `sinais_regras` o lê."""
+    r = max(calados, key=lambda x: x["folga"])
+    return {"processo": proc, "grau": "fraco", "tipo": "natureza_inocente",
+            "prova": (f"{r['doc']} assinado em {r['assinado']:%d/%m/%Y} — período lido em {r['onde']}: \"{C.mascarar_cpf(r['trecho'])}\" "
+                      f"(fim {r['fim']:%d/%m/%Y}, {r['folga']} dia(s) depois)"), "dias_antes_do_fim": r["folga"],
+            "valor_pago_ob": C.pago(ob_p), "credor": C.credor_nome(ob_p), "porque": f"atesto anterior ao fim do período escrito. Inocente provável: {r['inocente']}",
+            "fonte": "data/sei_arquivo (atesto + NFs citadas pelo id SEI) × ob_orcamentaria_siafe/_ob_paga (piso)"}
+
+
 def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
     brutos, cob, n = C.varrer_acervo(_TIT_TUDO, _pasta_tudo, so=so, limite=limite)
     con = C.con_ro()
@@ -526,16 +566,22 @@ def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
     achados = []
     for b in brutos:
         proc = C.processo(b["tag"])
-        ob_p = obs.get(proc, [])
+        ob_p, calados = obs.get(proc, []), b.get("calados") or []
         if any(CREDOR_CONCESSIONARIA.search(o.get("nome_credor") or "") for o in ob_p):
             cob["fora_concessionaria_pelo_credor"] = cob.get("fora_concessionaria_pelo_credor", 0) + len(b["atestos"])
+            if calados := calados + [{**r, "inocente": CONSUMO} for r in b["atestos"]]:
+                achados.append(achado_calado(proc, calados, ob_p))
             continue
         if any(VALE_BENEFICIO.search(o.get("nome_credor") or "") for o in ob_p):
             cob["fora_cartao_beneficio"] = cob.get("fora_cartao_beneficio", 0) + len(b["atestos"])
+            if calados := calados + [{**r, "inocente": VALE} for r in b["atestos"]]:
+                achados.append(achado_calado(proc, calados, ob_p))
             continue
         ja = {r["doc"] for r in b["atestos"]}
         if evs := [e for e in b["eventos"] if e["doc"] not in ja]:
             achados.append(achado_evento(proc, evs, b["fichas"], ob_p))
+        elif calados and not b["atestos"]:
+            achados.append(achado_calado(proc, calados, ob_p))
         for r in b["atestos"]:
             g, pagas = classificar(r, ob_p)
             obs_txt = ", ".join(f"{o['numero_ob']} de {o['data_emissao']} R$ {C.fmt(float(o['valor'] or 0))}"

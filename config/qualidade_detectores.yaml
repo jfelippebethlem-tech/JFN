@@ -1104,7 +1104,8 @@ detectores:
     modulo: compliance_agent/tac_irregularidades.py
     simbolo: apurar
     afirma: Indício de irregularidade em cada Termo de Ajuste de Contas (pago duas vezes, empresa já punida ao servir, dívida
-      de mais de cinco anos, contrato em vigor na mesma unidade, mês pago sem termo publicado e outras cinco regras)
+      de mais de cinco anos, contrato em vigor na mesma unidade, mês pago sem termo publicado, serviço que cresceu mais de 25%, consumo
+      que não varia, termo mais caro que o contrato da unidade e outras cinco regras)
     fonte:
     - doerj_tac
     - ob_orcamentaria_siafe
@@ -1127,6 +1128,12 @@ detectores:
     - hipotese: a punição veio depois do serviço, e o termo só paga o que já tinha sido prestado
       excluida_por: compliance_agent/tac_irregularidades.py:da_empresa
     - hipotese: serviço dividido entre equipes ou setores no mesmo mês
+      excluida_por: null
+    - hipotese: o serviço cresceu porque a unidade abriu setor ou leito novo, com ordem escrita
+      excluida_por: null
+    - hipotese: serviu mais que o limite do contrato e cobrou só até ele
+      excluida_por: null
+    - hipotese: o contrato foi dimensionado com menos postos que o termo
       excluida_por: null
     dominio: Termos de Ajuste de Contas publicados no DOERJ
     fp_medida: null
@@ -5103,6 +5110,12 @@ detectores:
       excluida_por: null
     - hipotese: Reconhecimento de dívida (L4.320 art. 37) — rito próprio
       excluida_por: null
+    - hipotese: NE de anulação lida como original
+      excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:nes_dos_autos
+    - hipotese: Nota fiscal cancelada, sem efeito ou substituída
+      excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:nfs_dos_autos
+    - hipotese: Viagem urgente, com pedido de diária a posteriori justificado
+      excluida_por: null
     dominio: null
     fp_medida: null
     estado: ativo
@@ -8409,6 +8422,73 @@ detectores:
     estado: ativo
     familia: pagamento_atesto_retencoes_mrosc
     especificacao: config/padroes/encargo_patronal_cobrado_sem_recolher.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.tac_encomendado:
+    modulo: compliance_agent/padroes/tac_encomendado.py
+    simbolo: varrer
+    afirma: Serviço pedido pelo órgão sem contrato, com a indenização por termo de ajuste de contas garantida em ofício antes do fim do período
+    fonte:
+    - data/sei_arquivo (ofício assinado)
+    - compliance.db/ob_orcamentaria_siafe (OB do processo)
+    grava: data/padroes/tac_encomendado.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_tac_encomendado.py::test_positivo_encomenda_antes_do_mes_e_ob_paga
+    controle_negativo: tests/test_padrao_tac_encomendado.py::test_negativo
+    hipoteses_inocentes:
+    - hipotese: Pedido da empresa ou despacho que só narra o ofício
+      excluida_por: compliance_agent/padroes/tac_encomendado.py:ler
+    - hipotese: Ofício assinado depois do período, só para regularizar
+      excluida_por: compliance_agent/padroes/tac_encomendado.py:grau
+    - hipotese: Serviço essencial que não podia parar
+      excluida_por: null
+    - hipotese: Ofício de outro mês anexado por engano
+      excluida_por: null
+    dominio: 'Processos com ofício no acervo do SEI (compliance_agent/padroes/tac_encomendado.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/tac_encomendado.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.tac_em_curso:
+    modulo: compliance_agent/padroes/tac_em_curso.py
+    simbolo: varrer
+    afirma: Serviço prestado sem contrato, reconhecido em termo de ajuste de contas assinado nos autos e ausente da lista do Diário Oficial
+    fonte:
+    - data/sei_arquivo (termo assinado, não a minuta)
+    - compliance.db/ob_orcamentaria_siafe (OB do processo)
+    - public.tac_alvo (processos já apontados por pago_por_tac)
+    grava: data/padroes/tac_em_curso.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_tac_em_curso.py::test_positivo_le_numero_valor_periodo_e_empresa_do_termo_assinado
+    controle_negativo: tests/test_padrao_tac_em_curso.py::test_negativo_minuta_sem_assinatura_da_empresa_outro_processo_e_conduta
+    hipoteses_inocentes:
+    - hipotese: Minuta que não chegou a ser assinada
+      excluida_por: compliance_agent/padroes/tac_em_curso.py:_assinado
+    - hipotese: Termo de outro processo juntado como modelo
+      excluida_por: compliance_agent/padroes/tac_em_curso.py:_do_processo_certo
+    - hipotese: Termo só para repassar o piso da enfermagem
+      excluida_por: compliance_agent/padroes/tac_em_curso.py:ler_termo
+    - hipotese: Serviço essencial mantido enquanto a licitação corria
+      excluida_por: null
+    - hipotese: OB com atraso na base, ou de ano em que ela não traz o número do processo
+      excluida_por: null
+    dominio: 'Processo com termo de ajuste de contas assinado e fora de tac_alvo (compliance_agent/padroes/tac_em_curso.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/tac_em_curso.yaml
     tier: 3
     tier_motivo: sem_medida
     fp_ic95: null

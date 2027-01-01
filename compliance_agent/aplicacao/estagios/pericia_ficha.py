@@ -15,6 +15,7 @@ do documento). Fonte ausente = INDISPONÍVEL declarado (nunca "nada consta").
 """
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 
@@ -164,6 +165,57 @@ def _nome(t: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(t or "").upper())
 
 
+MAX_SERIE_TAC = 12
+
+
+def serie_do_tac(fonte: sqlite3.Connection, processo: str, termos: list[dict]) -> list[dict]:
+    """Os outros termos da mesma empresa na MESMA unidade, do mais novo ao mais velho: com eles o perito compara mensalidade, postos e mês
+    repetido sem sair do processo. Sem unidade reconhecida no objeto, nada (série de outra unidade levaria a conta errada)."""
+    from compliance_agent import tac_irregularidades as TI
+    alvo = {(_nome(t["fornecedor"]), lugar) for t in termos if (lugar := TI._lugar(t["objeto"])) and TI._rx_unidade(lugar)}
+    if not alvo:
+        return []
+    proprio, vistos, out = V.so_digitos(processo), set(), []
+    for doe, num, forn, valor, proc, obj in fonte.execute(
+            "SELECT data_doe, numero_tac, fornecedor, valor, processo, objeto FROM doerj_tac WHERE valor > 0 ORDER BY data_doe DESC"):
+        dig = V.so_digitos(proc or "")
+        if dig in ("", proprio) or (dig, num) in vistos or not any(
+                _nome(forn) == n and TI._rx_unidade(lugar).search(TI.TP._maiusculas(obj or "")) for n, lugar in alvo):
+            continue
+        vistos.add((dig, num))
+        out.append({"processo": proc, "numero": num, "valor": valor, "objeto": obj})
+        if len(out) >= MAX_SERIE_TAC:
+            break
+    return out
+
+
+# 01/01/2027, dono: «pode periciar os TACs melhor». MEDIDO em 222 laudos de TAC: 16 trouxeram grave além da falta de contrato, só 1 de preço, e
+# 20.732 achados leves eram da pesquisa de preços (93 por processo, item a item da planilha de quem não foi contratado).
+ENV_TAC_ROTEIRO = "JFN_PERICIA_TAC_ROTEIRO"
+ROTEIRO_TAC = (
+    "ROTEIRO DO TAC (vale para este processo). A falta de contrato já está provada por regra: registre-a uma vez, em O4, e não a repita em C3, C8, "
+    "J1, J2 ou J5. Procure o que a regra não vê, com a conta escrita na descrição:",
+    "T1. PREÇO (P2): preço por posto, plantão ou exame cobrado × estimado pela Administração × contrato ou termo anterior, do mesmo item.",
+    "T2. QUANTIDADE (X2, X5): postos, horas ou exames cobrados × folha de ponto, lista de pessoal, produção ou relatório do mesmo mês; posto vago, "
+    "falta sem glosa, quantidade igual em meses de tamanhos diferentes.",
+    "T3. COBRANÇA REPETIDA (O6): o mesmo mês, posto, pessoa ou nota em outro termo ou processo.",
+    "T4. ORIGEM (J3): quem pediu a continuidade e em que data, se a indenização foi prometida antes do serviço, desde quando a licitação está parada e por quê.",
+    "T5. PAGO (O6, O8): termo × nota × OB, com glosas e retenções.",
+    "T6. VERBA SEM FATO (P2): parcela da planilha DA CONTRATADA paga sem ocorrer (insalubridade em posto administrativo, uniforme não entregue, tributo de quem é imune).",
+    "Proposta ou planilha de empresa que NÃO foi contratada só interessa se muda o preço pago ou indica combinação entre empresas: no máximo um achado por "
+    "proposta, com o efeito; defeito item a item dela não é achado.")
+
+
+def _roteiro_tac(f: dict) -> list[str]:
+    if os.environ.get(ENV_TAC_ROTEIRO, "0").strip() != "1":
+        return []
+    ln = list(ROTEIRO_TAC)
+    if f.get("tac_serie"):
+        ln.append("OUTROS TERMOS da mesma empresa na mesma unidade (extratos no DOERJ, do mais novo ao mais velho), para T1 a T3:")
+        ln += [f"- {t['processo']} | TAC {t['numero']} | {_moeda(t['valor'])} | {str(t['objeto'] or '')[:160]}" for t in f["tac_serie"]]
+    return ln
+
+
 def incorporadas(fonte: sqlite3.Connection, credores: set[str]) -> list[dict]:
     """Empresas que o SIGA registra como incorporadas pelo credor das OB, com a data da baixa por incorporação (motivo 02) na Receita.
     26/12/2026: contrato em nome da EBEC, OB para a LET'S RENT A CAR, e o perito apontava credor estranho ao contrato em 7 processos."""
@@ -183,7 +235,8 @@ def incorporadas(fonte: sqlite3.Connection, credores: set[str]) -> list[dict]:
 
 def ficha(fonte: sqlite3.Connection, processo: str) -> dict:
     ob = obs(fonte, processo)
-    return {"tac": tacs(fonte, processo), "vigencia": V.do_processo(fonte, V.so_digitos(processo)), "obs": ob,
+    termos = tacs(fonte, processo)
+    return {"tac": termos, "tac_serie": serie_do_tac(fonte, processo, termos), "vigencia": V.do_processo(fonte, V.so_digitos(processo)), "obs": ob,
             "familia": familia(fonte, processo), "incorporadas": incorporadas(fonte, {o["credor"] for o in ob.get("itens") or []})}
 
 
@@ -265,6 +318,7 @@ def bloco(f: dict | None) -> list[str]:
         ln.append("TAC DESTE PROCESSO (extrato no DOERJ); outro TAC citado nos autos é de outro processo, até prova em contrário:")
         ln += [f"- TAC {t['numero']} | {t['fornecedor']} | {_moeda(t['valor'])} | assinado em {t['assinatura'] or '?'} | "
                f"{str(t['objeto'] or '')[:200]}" for t in f["tac"][:MAX_FAMILIA]]
+        ln += _roteiro_tac(f)
     fa = f.get("familia") or {}
     if fa.get("estado") == "OK" and (fa["cita"] or fa["citado_por"]):
         ln.append("FAMÍLIA (outros processos ligados por citação — a contratação, os aditivos e os pagamentos costumam "

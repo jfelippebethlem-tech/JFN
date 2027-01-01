@@ -216,3 +216,10 @@ def test_repasse_do_piso_da_enfermagem_nao_e_servico_sem_contrato(tmp_path):
     assert piso == {"0800020369882026"}                     # com serviço no meio, ou sem objeto lido, continua sinal
     row = ("080002/036988/2026", "E", None, None, 5, 1, 5, False, False)
     assert SR.do_tac(_Tac([row]), piso)[0] == [] and len(SR.do_tac(_Tac([row]))[0]) == 1
+
+
+def test_tac_em_curso_cede_a_vez_a_pago_por_tac():
+    """A varredura é da véspera: o processo que entrou em `tac_alvo` depois dela não sai com dois sinais do mesmo termo."""
+    linhas = [("1", "tac_em_curso", 2, "a", "", ""), ("2", "tac_em_curso", 2, "b", "", ""), ("1", "pago_por_tac", 3, "c", "", ""), ("1", "x", 3, "d", "", "")]
+    assert [(x[0], x[1]) for x in SR.sem_tac_repetido(linhas)] == [("2", "tac_em_curso"), ("1", "pago_por_tac"), ("1", "x")]
+    assert SR.SO_TAC == ("pago_por_tac", "tac_em_curso")

@@ -89,7 +89,7 @@ def _ultimo_numero(con, tipo: str, ug: str, ex: int) -> str | None:
 
 def fila_varios(exercicios=(2026, 2025, 2024), db=None, max_itens: int = 20, agora: datetime | None = None,
                 tipos=("NE", "NL")) -> list[dict]:
-    """Fila de vários exercícios: (1) o que falta ou ficou parcial, maior valor pago a fornecedor primeiro; (2) a
+    """Fila de vários exercícios: (1) o que falta ou ficou parcial, maior valor pago a fornecedor primeiro, OB de retenção por último; (2) a
     passada INCREMENTAL das UGs completas do exercício corrente (acima do último número); (3) a releitura inteira
     da completa com mais de 30 dias. NE antes de NL na mesma UG (a NL confere a NE)."""
     agora = agora or _agora()
@@ -123,7 +123,8 @@ def fila_varios(exercicios=(2026, 2025, 2024), db=None, max_itens: int = 20, ago
     finally:
         con.close()
     ordem = {"NE": 0, "NL": 1}
-    chave = lambda x: (-x["valor"], x["exercicio"], ordem.get(x["tipo"], 9))   # noqa: E731
+    # 01/01/2027: a OB de retenção levava quase metade das horas e nenhuma regra a lê; faltavam 518 mil notas de liquidação. Vai por último
+    chave = lambda x: (x["tipo"] == "OBR", -x["valor"], x["exercicio"], ordem.get(x["tipo"], 9))   # noqa: E731
     escolhidos = (sorted(falta, key=chave) + sorted(incr, key=chave) + sorted(velha, key=chave))[:max_itens]
     # 31/12/2026: trocar de exercício é um login, e o teto é de 6 em 24 h. O valor escolhe; a leitura vai ano a ano.
     anos = {ex: i for i, ex in enumerate(dict.fromkeys(i["exercicio"] for i in escolhidos))}

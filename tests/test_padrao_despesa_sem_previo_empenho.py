@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """despesa_sem_previo_empenho — Cobrape (SEI-070002/004385/2024) × pareceres que citam a norma."""
+from compliance_agent.padroes import despesa_sem_previo_empenho as D
 from compliance_agent.padroes.despesa_sem_previo_empenho import achado_do_periodo, confissoes, fim_do_periodo, ne_posterior, periodo_ja_encerrado
 
 
@@ -99,3 +100,149 @@ def test_arquivo_ilegivel_nao_vira_sem_a_frase(tmp_path, monkeypatch):
         m.setattr(Path, "read_bytes", lambda p: (_ for _ in ()).throw(OSError("disco")))
         assert D.com_a_frase("T", vistos) == [] and not vistos
     assert len(D.com_a_frase("T", vistos)) == 1
+
+
+# ── perícia de 01/01/2027: anulação, nota cancelada e viagem ──────────────────────────────────────────────────────────────────
+def _docs(monkeypatch, *pares):
+    monkeypatch.setattr(D.C, "ler", lambda d, teto=None: d["t"])
+    return [{"i": i, "titulo": tit, "t": t} for i, (tit, t) in enumerate(pares, 1)]
+
+
+def _nota(num, dia, natureza="339039 - Outros Serviços", valor="1.000,00 (mil reais)", obs="Despesa com diária"):
+    return (f"Nota de Empenho Encerrado até Outubro Identificação Documento Emissão 404500 - UENF {num} {dia} Credor 1 - X Valor {valor} "
+            f"Classificação Nota de Reserva 2026NR00070 Natureza {natureza} Observação {obs} Emitido/contabilizado por Y")
+
+
+NF_15_11 = "Número da Nota 2026/134386 Data e Hora de Emissão: 15/11/2026"
+
+
+def test_negativo_ne_de_anulacao_nao_e_original(monkeypatch):
+    """260002/000960/2026: «Nota de Empenho de Anulação - NE 2026NE01168» de 01/12/2026 passou por NE original. 080002/031970/2026: só o teor diz."""
+    for titulo, valor in (("Nota de Empenho de Anulação - NE 2026NE01168 (147783106)", "94.815,00 (Noventa e quatro mil reais)"),
+                          ("Nota de empenho (144998443)", "94.815,00 (Noventa e quatro mil reais) Anulação 2026NE00409")):
+        docs = _docs(monkeypatch, ("Nota Fiscal - NF (146821012)", NF_15_11), (titulo, _nota("2026NE01168", "01/12/26", valor=valor)))
+        assert D.nes_dos_autos(docs) == {}, titulo
+    docs = _docs(monkeypatch, ("Nota Fiscal - NF (1)", NF_15_11), ("Nota de Empenho Original - NE (2)", _nota("2026NE01168", "01/12/26")))
+    assert D.ne_posterior(D.nes_dos_autos(docs), D.nfs_dos_autos(docs))["ne"]["numero"] == "2026NE01168"
+
+
+def test_negativo_nota_fiscal_cancelada_nao_e_marco(monkeypatch):
+    """070002/005231/2026, doc 29."""
+    for titulo in ("Nota Fiscal - NF Cancelada - 24ª Medição (127408206)", "Nota Fiscal - NF SEM EFEITO (1)", "Nota Fiscal - NF 6656 - SUBSTITUIDA PELA 6662 (1)",
+                   "Nota Fiscal - NF 7210 CANCELADA (1)", "Nota Fiscal - NF Cancelamento (1)"):
+        assert D.nfs_dos_autos(_docs(monkeypatch, (titulo, NF_15_11))) == [], titulo
+    assert D.nfs_dos_autos(_docs(monkeypatch, ("Anexo NF 9 SUBSTITUI A NF 8 (1)", NF_15_11)))[0]["data"] == "2026-11-15"
+
+
+FORM = ("FORMULÁRIO DE SOLICITAÇÃO DE DIÁRIA DADOS DO EVENTO PERÍODO DE AFASTAMENTO DE 02/11/2026 HORA 22:00 A 16/11/2026 RETORNO "
+        "MEIO DE TRANSPORTE aéreo assinado eletronicamente por Z, em 23/12/2026")
+
+
+def test_viagem_lida_nos_modelos_dos_autos():
+    le = lambda t: tuple(d.isoformat() for d in D.viagem(t)) if D.viagem(t) else None
+    assert le(FORM) == ("2026-11-02", "2026-11-16")
+    assert le("SOLICITAÇÃO DE DIÁRIAS IDA Data e horário de embarque DATA: 29/10/2026 HORÁRIO: 06 VOLTA Data e horário de desembarque DATA: 02/11/2026 HORÁRIO 8") == (
+        "2026-10-29", "2026-11-02")
+    # 050001/001583/2026: «meio de transporte» está na própria frase do embarque e não fecha o campo
+    assert le("DIÁRIAS IDA Data e horário de embarque no meio de transporte que conduzirá o Servidor ao município de destino DATA: 29/10/2026 HORÁRIO: 06 HORAS VOLTA Data e "
+              "horário de desembarque no meio de transporte que conduzirá o Servidor ao município de origem DATA: 02/11/2026 HORÁRIO: 8") == ("2026-10-29", "2026-11-02")
+    trecho = "HORÁRIO: 10H SETUR X LOCAL DO EVENTO X ALMOÇO X LOCAL DO EVENTO X HOTEL DESLOCAMENTO NO LOCAL - "                # 050001/001808/2026: a volta é o último dia
+    assert le(f"DIÁRIAS IDA DATA: 11/12/2026 {trecho} 12/12/2026 {trecho} 13/12/2026 {trecho} 14/12/2026 {trecho} 15/12/2026 {trecho} 16/12/2026 {trecho} Rio de Janeiro, 10 dezembro") == (
+        "2026-12-11", "2026-12-16")
+    assert le("Relatório de Viagem PERÍODO DA VIAGEM 05/11/26 A 06/11/26 MEIO DE TRANSPORTE") == ("2026-11-05", "2026-11-06")
+    assert le("Relatório de Viagem PERÍODO DA VIAGEM 27 A 28/04/2026 MEIO DE TRANSPORTE") == ("2026-04-28", "2026-04-28")
+    assert le("Relatório de Viagem PERÍODO DA VIAGEM 25-11 À 27-11 MEIO DE TRANSPORTE assinado em 02/12/2026") is None, "sem ano não se adivinha"
+    assert le("Contrato com vigência PERÍODO DA VIAGEM 05/11/26 a 06/11/27 MEIO diária") is None, "mais de 62 dias não é viagem"
+
+
+def test_positivo_diaria_empenhada_depois_da_viagem(monkeypatch):
+    """050001/001570/2026: NE de 17/11/2026, viagem de 02 a 16/11/2026. A prova não traz nome do servidor."""
+    obs = "concessão de diária sem suporte orçamentário"
+    docs = _docs(monkeypatch, ("Formulário FULANO DE TAL (1)", FORM), ("Nota de Empenho Original - NE FULANO DE TAL (2)", _nota("2026NE01302", "17-11-2026", "339014 - Diárias - Civil", obs=obs)))
+    a = D.achado_da_viagem("SEI-050001/001570/2026", D.nes_dos_autos(docs), docs, "autos")
+    assert (a["sinal"], a["grau"]) == ("diaria_empenhada_depois_da_viagem", "medio") and "16/11/2026" in a["prova"] and "17/11/2026" in a["prova"] and "FULANO" not in a["prova"]
+    assert "Inocentes não excluídas:" in a["porque"]
+
+
+def test_negativo_diaria_empenhada_a_tempo_ou_coberta(monkeypatch):
+    diaria = "339014 - Diárias - Civil"
+    a_tempo = _nota("2026NE01302", "16-11-2026", diaria)
+    tarde = _nota("2026NE01400", "20-11-2026", diaria)
+    for nes in ([("Nota de Empenho Original - NE (2)", a_tempo)],
+                [("Nota de Empenho Original - NE (2)", tarde), ("Nota de Empenho Original - NE (3)", a_tempo)],       # a estimativa do ano cobre
+                [("Nota de Empenho de Reforço - NE (2)", tarde)],
+                [("Nota de Empenho Original - NE (2)", _nota("2026NE01400", "20-11-2026"))]):                           # passagem, não diária
+        docs = _docs(monkeypatch, ("Formulário (1)", FORM), *nes)
+        assert D.achado_da_viagem("P", D.nes_dos_autos(docs), docs, "autos") is None, nes
+
+
+def test_original_com_os_reforcos_no_mesmo_pdf_continua_original(monkeypatch):
+    """420001/001817/2025, doc 13: a NE 2025NE00354 e, na página seguinte, o reforço dela («Reforço 2025NE00354»). 1.702 originais do acervo sumiam assim."""
+    original = _nota("2025NE00354", "11/02/25", obs="Operação Lei Seca, para o Mês de janeiro de 2025")
+    reforco = _nota("2025NE01122", "16/04/25", valor="1,00 (um real) Reforço 2025NE00354")
+    nes = D.nes_dos_autos(_docs(monkeypatch, ("Nota de Empenho Original - NE - OLS (1)", original + " " + reforco)))
+    assert not nes["2025NE00354"]["reforco"] and nes["2025NE00354"]["periodo"]["fim"].isoformat() == "2025-01-31"
+    nes = D.nes_dos_autos(_docs(monkeypatch, ("Nota de Empenho (1)", reforco)))
+    assert nes["2025NE01122"]["reforco"] and nes["2025NE01122"]["reforco_de"] == "2025NE00354"
+
+
+def test_positivo_parte_do_periodo_ja_encerrada():
+    """420001/002097/2026: NE de 19/02 para janeiro e fevereiro; janeiro já tinha acabado."""
+    p = periodo_ja_encerrado(_nota("2026NE00501", "19/02/26", obs="impressão corporativa, COMP. JANEIRO E FEVEREIRO/2026. AUTORIZO"))
+    assert p and p["parcial"] and p["fim"].isoformat() == "2026-01-31"
+    nes = lambda p: {p["numero"]: {"doc": 1, "titulo": "NE", "reforco": False, "data": p["emissao"].isoformat(), "periodo": p}}
+    a = achado_do_periodo("P", nes(p), "autos")
+    assert a["grau"] == "medio" and "parte do período" in a["prova"] and "encerrado em 31/01/2026" not in a["prova"]
+    for obs in ("limpeza, competência fevereiro de 2026", "limpeza, período de 25/01 a 10/03/2026", "contrato, vigência até dezembro/2026", "limpeza, meses de março e abril/2026",
+                "limpeza, período de janeiro a dezembro de 2026"):
+        assert periodo_ja_encerrado(_nota("2026NE00501", "19/02/26", obs=obs)) is None, obs
+
+
+def test_data_impossivel_do_ocr_na_ne_de_diaria_cala(monkeypatch):
+    docs = _docs(monkeypatch, ("Formulário (1)", FORM), ("Nota de Empenho Original - NE (2)", _nota("2026NE01302", "17-21-2026", "339014 - Diárias - Civil")))
+    assert D.achado_da_viagem("P", D.nes_dos_autos(docs), docs, "autos") is None
+
+
+def test_varredura_le_o_formulario_que_o_indice_nao_guarda(monkeypatch, tmp_path):
+    """O índice da família só traz nota, empenho, medição e aditivo: o formulário de 050001/001570/2026 ficava de fora."""
+    docs = _docs(monkeypatch, ("Formulário (1)", FORM), ("Nota de Empenho Original - NE (2)", _nota("2026NE01302", "17-11-2026", "339014 - Diárias - Civil")))
+    monkeypatch.setattr(D.C, "indice", lambda limite=None: {"processos": {"050001_001570_2026": {"fonte": "autos", "docs": docs[1:]}}})
+    monkeypatch.setattr(D.C, "documentos", lambda tag: (docs, "autos"))
+    monkeypatch.setattr(D, "com_a_frase", lambda tag, vistos: [])
+    monkeypatch.setattr(D, "VISTOS", tmp_path / "v.json")
+    monkeypatch.setattr(D.C, "resultado", lambda id_, n, cob, achados, funil=None: achados)
+    assert [a["sinal"] for a in D.varrer()] == ["diaria_empenhada_depois_da_viagem"]
+
+
+def test_parte_encerrada_ha_menos_de_dez_dias_nao_acende():
+    """070002/006215/2024: NE de 01/02 para janeiro e fevereiro, um dia depois de janeiro acabar. É a abertura do orçamento, não despesa atrasada."""
+    assert periodo_ja_encerrado(_nota("2024NE00280", "01/02/24", obs="obras, COMPETÊNCIA: JANEIRO E FEVEREIRO DE 2024")) is None
+    assert periodo_ja_encerrado(_nota("2024NE00280", "10/02/24", obs="obras, COMPETÊNCIA: JANEIRO E FEVEREIRO DE 2024"))["parcial"]
+
+
+def test_ne_refeita_no_dia_da_anulacao_e_fraco(monkeypatch):
+    """080002/023033/2026: «Anulação - NE 12692 anulação da 07082» e a original 12693 no mesmo dia. O empenho anterior existia e foi trocado."""
+    nf, orig = ("Nota Fiscal - NF (1)", NF_15_11), ("Nota de Empenho Original - NE 12693 (3)", _nota("2026NE12693", "04/12/26"))
+    anula = ("Nota de Empenho de Anulação - NE 12692 anulação da 07082 (2)", _nota("2026NE12692", "04/12/26"))
+    for docs, refeita in ((_docs(monkeypatch, nf, anula, orig), True), (_docs(monkeypatch, nf, orig), False),
+                          (_docs(monkeypatch, nf, (anula[0], _nota("2026NE12699", "20/12/26")), orig), False)):       # a sobra anulada depois não inocenta
+        r = D.ne_posterior(D.nes_dos_autos(docs), D.nfs_dos_autos(docs), D.dias_de_anulacao(docs))
+        assert r["ne"]["numero"] == "2026NE12693" and r["refeita"] is refeita
+
+
+def test_titulo_da_ne_de_diaria_traz_nome_de_servidor_e_fica_fora_da_prova(monkeypatch):
+    docs = _docs(monkeypatch, ("Nota de Empenho Original - NE - FULANO DE TAL (2)", _nota("2026NE01302", "17-11-2026", "339014 - Diárias - Civil", obs="diária, período de 02/11/2026 a 06/11/2026")))
+    a = achado_do_periodo("P", D.nes_dos_autos(docs), "autos")
+    assert a and "FULANO" not in a["prova"] and "2026NE01302" in a["prova"]
+
+
+def test_exercicio_anterior_desce_a_fraco_e_indenizacao_nao(monkeypatch, tmp_path):
+    """Dos 535 achados de NE posterior à nota fiscal, 227 eram do elemento 92 ou 93 (01/01/2027). O 92 tem rito próprio; o 93 é serviço sem contrato."""
+    for natureza, grau, trecho in (("339092 - Despesas de Exercícios Anteriores", "fraco", "art. 37"), ("339093 - Indenizações", "medio", "elemento 93"),
+                                   ("339039 - Serviços de Terceiros", "medio", "Explicação inocente a afastar")):
+        docs = _docs(monkeypatch, ("Nota Fiscal - NF (1)", NF_15_11), ("Nota de Empenho Original (3)", _nota("2026NE12693", "04/12/26", natureza, obs="pagamento")))
+        monkeypatch.setattr(D.C, "indice", lambda limite=None, docs=docs: {"processos": {"080002_000001_2026": {"docs": docs, "fonte": "autos"}}})
+        monkeypatch.setattr(D, "com_a_frase", lambda *a: [])
+        monkeypatch.setattr(D, "VISTOS", tmp_path / "vistos.json")
+        a, = (x for x in D.varrer()["achados"] if x["sinal"] == "ne_posterior_a_nf")
+        assert a["grau"] == grau and trecho in a["porque"]

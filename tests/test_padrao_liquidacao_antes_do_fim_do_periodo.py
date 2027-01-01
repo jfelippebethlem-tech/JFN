@@ -56,3 +56,45 @@ def test_mes_que_o_atesto_confere():
     assert L.meses_do_atesto("Atestamos os serviços do mês de Setembro/2026, nota 59, de 20/10/2026") == {(2026, 9)}
     assert L.meses_do_atesto("competência 09/2026 e período de março de 2026") == {(2026, 9), (2026, 3)}
     assert L.meses_do_atesto("Rio de Janeiro, 20 de outubro de 2026") == set()
+
+
+def test_natureza_inocente_volta_como_fraco_com_o_motivo():
+    """070002/024986/2026 (contrato de gestão) e as contas de consumo: a regra calava e a perícia dava grave sem saber por quê."""
+    from compliance_agent.sinais_regras import _RX_INOCENTE
+    for obs, motivo in (("Fornecimento de água, mês de dezembro/2026", "conta de consumo"), ("Vale transporte ref dezembro/26", "início do mês"),
+                        ("Bolsa de estágio, competência dezembro de 2026", "valor fixo"), ("Contrato de Gestão nº 69/2022, competência dezembro de 2026", "parcela")):
+        assert L.antecipada(_nl(obs)) is None
+        i = {**L.antecipada(_nl(obs), calado=True), "doc": "doc 1"}
+        a = L.achado("P", [i], [_ob("14/12/2026")])
+        assert a["grau"] == "fraco" and motivo in _RX_INOCENTE.search(a["porque"])[1], obs
+    i = {**L.antecipada(_nl("Contrato de Gestão nº 69/2022, competência dezembro de 2026", natureza="445051"), calado=True)}
+    assert i["inocente"], "a natureza da transferência não está na lista de serviço"
+
+
+def test_calada_so_aparece_sem_achado_de_verdade(monkeypatch):
+    docs = {"a": _nl("Limpeza, competência dezembro de 2026"), "b": _nl("Fornecimento de água, mês de dezembro/2026").replace("NL07259", "NL07260")}
+    monkeypatch.setattr(L.C, "ler", lambda pasta, man, d, teto=None: docs[d["i"]])
+    monkeypatch.setattr(L.C, "docs", lambda man: [])
+    monkeypatch.setattr(L.C, "numero_doc", lambda d: "doc " + d["i"])
+    pasta = type("P", (), {"name": "1_2_2026"})()
+    (b,), _ = L._do_processo(pasta, {}, [{"i": "a"}, {"i": "b"}])
+    assert [i["nl"] for i in b["itens"]] == ["2026NL07259"]
+    (b,), _ = L._do_processo(pasta, {}, [{"i": "b"}])
+    assert [i["nl"] for i in b["itens"]] == ["2026NL07260"] and b["itens"][0]["inocente"]
+
+
+def test_veiculo_sem_combustivel_nao_e_conta_de_consumo_e_iptu_e_valor_fixo():
+    """420001/007358/2026: a frota locada «sem combustível» calava por conter «combust». 150016/038096/2026: cota de IPTU do imóvel locado."""
+    frota = "locação de veículos, sem fornecimento de condutores e de combustíveis, tipo hatch, competência dezembro de 2026"
+    assert L.antecipada(_nl(frota)) and L.antecipada(_nl(frota), calado=True) is None
+    assert L.antecipada(_nl("locação de veículos sem motorista e sem combustível, competência dezembro de 2026"))
+    assert L.antecipada(_nl("fornecimento de combustível, competência dezembro de 2026")) is None
+    iptu = "COMP.: 12/2026 - REFERENTE A PGTO DE IPTU COTA 08/10 - LOCAÇÃO DO IMÓVEL"
+    assert L.antecipada(_nl(iptu)) is None and "valor fixo" in L.antecipada(_nl(iptu), calado=True)["inocente"]
+
+
+def test_adiantamento_a_servidor_tem_motivo_proprio():
+    """350002/018302/2026: «parcela» do adiantamento de numerário saía como parcela de contrato de gestão."""
+    i = L.antecipada(_nl("Concessão de adiantamento, 3ª parcela, mês de dezembro/2026"), calado=True)
+    assert "adiantamento a servidor" in i["inocente"] and "gestão" not in i["inocente"]
+    assert L.antecipada(_nl("Serviço de limpeza, adiantamento do mês de dezembro/2026")), "a palavra sozinha não inocenta"

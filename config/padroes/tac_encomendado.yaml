@@ -1,0 +1,20 @@
+id: tac_encomendado
+nome: Serviço encomendado sem contrato, com a indenização por termo de ajuste de contas prometida de antemão
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/019031/2024
+  caso: Fundação Saúde × IDESI (UPA Ricardo de Albuquerque), ofício 563 assinado em 30/07/2024, que pede o serviço de agosto e garante a indenização; 2024OB27725
+norma:
+  - Lei 14.133/2021 art. 95, § 2º (é nulo o contrato verbal) e art. 149 (indenização não afasta a apuração de quem deu causa)
+  - Lei 14.133/2021 art. 75, VIII (a urgência se resolve com contratação emergencial)
+  - Lei 4.320/1964 art. 60 (vedada a despesa sem prévio empenho)
+  - Decreto estadual 47.283/2020 e Enunciado 8 da PGE-RJ (rito do termo de ajuste de contas)
+sinal: >
+  Ofício do órgão requisita ou pede a continuidade do serviço e garante a indenização. Forte: assinado antes do começo do período, com OB paga no processo.
+  Médio: período em curso, sem OB na base, ou data só no texto, sem assinatura legível.
+explicacoes_inocentes:
+  - "Serviço essencial que não podia parar (explica a urgência, não a falta da contratação emergencial)"
+  - "Ofício de outro mês anexado por engano ao processo"
+  - "Pedido da própria empresa, ofício que narra outro e serviço com contrato em vigor (excluídos)"
+controle_positivo: SEI-080002/019031/2024 — ofício 81748043 × 2024OB27725
+controle_negativo: tests/test_padrao_tac_encomendado.py — contrato em vigor, pedido da empresa, narrativa e ofício posterior ao período

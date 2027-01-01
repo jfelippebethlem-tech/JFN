@@ -86,6 +86,25 @@ def test_tac_do_processo_vai_na_ficha_e_o_de_outro_processo_nao():
     assert "TAC DESTE PROCESSO" not in "\n".join(PF.bloco(PF.ficha(f, "080002/000001/2026")))     # sem extrato: nada se afirma
 
 
+def test_roteiro_do_tac_traz_os_outros_termos_da_mesma_empresa_na_mesma_unidade(monkeypatch):
+    f = sqlite3.connect(":memory:")
+    f.execute("CREATE TABLE ob_orcamentaria_siafe (numero_ob, ug_emitente, ug_liquidante, data_emissao, valor, credor, nl, pd, processo, "
+              "status, status_envio, gd, tipo_regularizacao)")
+    f.execute("CREATE TABLE doerj_tac (data_doe, numero_tac, fornecedor, valor, processo, objeto, data_assinatura)")
+    f.executemany("INSERT INTO doerj_tac VALUES (?, ?, ?, ?, ?, ?, '24/09/2026')", [
+        ("2026-09-28", "10/2026", "GAMA LTDA", 100.0, "SEI-080002/000010/2026", "apoio assistencial para a UPA QUEIMADOS no período de 01 a 30 de agosto de 2026"),
+        ("2026-08-28", "9/2026", "Gama Ltda.", 90.0, "SEI-080002/000009/2026", "apoio assistencial para a UPA QUEIMADOS no período de 01 a 30 de julho de 2026"),
+        ("2026-08-28", "8/2026", "GAMA LTDA", 80.0, "SEI-080002/000008/2026", "apoio assistencial para a UPA MESQUITA no período de 01 a 30 de julho de 2026"),
+        ("2026-08-28", "7/2026", "DELTA LTDA", 70.0, "SEI-080002/000007/2026", "apoio assistencial para a UPA QUEIMADOS no período de 01 a 30 de julho de 2026")])
+    ficha = PF.ficha(f, "080002/000010/2026")
+    monkeypatch.delenv(PF.ENV_TAC_ROTEIRO, raising=False)
+    assert "ROTEIRO DO TAC" not in "\n".join(PF.bloco(ficha))                       # desligado: o prompt de hoje
+    monkeypatch.setenv(PF.ENV_TAC_ROTEIRO, "1")
+    t = "\n".join(PF.bloco(ficha))
+    assert "ROTEIRO DO TAC" in t and "TAC 9/2026 | R$ 90,00" in t and "TAC 8/2026" not in t and "TAC 7/2026" not in t
+    assert "ROTEIRO DO TAC" not in "\n".join(PF.bloco(PF.ficha(f, "080002/000001/2026")))      # processo sem TAC
+
+
 def _fonte_incorporada(baixa=True):
     f = sqlite3.connect(":memory:")
     f.execute("CREATE TABLE contratos_siga (fornecedor, cnpj)")
