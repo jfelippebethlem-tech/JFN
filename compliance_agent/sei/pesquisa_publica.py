@@ -109,7 +109,8 @@ def pegar(baixar, url: str) -> bytes:
             time.sleep(PAUSA_DESAFIO_S * n)
         corpo = baixar(url)
         if not eh_desafio(corpo):
-            return corpo
+            # 01/01/2027: 11 anexos de 4 processos vieram como um .zip sem nada dentro (22 bytes) e entraram como documento lido
+            return b"" if corpo[:4] == b"PK\x05\x06" else corpo
     raise RuntimeError(f"o firewall do SEI respondeu no lugar do conteúdo {TENTATIVAS_DESAFIO} vezes")
 
 

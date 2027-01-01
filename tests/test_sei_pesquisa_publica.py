@@ -179,3 +179,9 @@ def test_processo_anexado_vira_relacionado_e_guarda_o_lugar():
     antes = [{"t": "Administrativo: Elaboração de Correspondência Interna (SEI-080002/003919/2025)", "id_documento": "pSEI-080002/003919/2025"},
              {"t": "Despacho (77359829)", "id_documento": "p77359829"}]
     assert E2.identidade(pg.docs) == E2.identidade(antes)
+
+
+def test_zip_sem_nada_dentro_conta_como_vazio():
+    """150016/004910/2024: a pública entregou 22 bytes, só o rodapé do .zip; o que tem conteúdo passa."""
+    assert PP.pegar(lambda u: b"PK\x05\x06" + b"\0" * 18, "u") == b""
+    assert PP.pegar(lambda u: b"PK\x03\x04resto", "u") == b"PK\x03\x04resto"
