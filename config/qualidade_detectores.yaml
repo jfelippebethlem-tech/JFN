@@ -8290,6 +8290,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.tac_encomendado:
+    modulo: compliance_agent/padroes/tac_encomendado.py
+    simbolo: varrer
+    afirma: Serviço pedido pelo órgão sem contrato, com a indenização por termo de ajuste de contas garantida em ofício antes do fim do período
+    fonte:
+    - data/sei_arquivo (ofício assinado)
+    - compliance.db/ob_orcamentaria_siafe (OB do processo)
+    grava: data/padroes/tac_encomendado.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_tac_encomendado.py::test_positivo_encomenda_antes_do_mes_e_ob_paga
+    controle_negativo: tests/test_padrao_tac_encomendado.py::test_negativo
+    hipoteses_inocentes:
+    - hipotese: Pedido da empresa ou despacho que só narra o ofício
+      excluida_por: compliance_agent/padroes/tac_encomendado.py:ler
+    - hipotese: Ofício assinado depois do período, só para regularizar
+      excluida_por: compliance_agent/padroes/tac_encomendado.py:grau
+    - hipotese: Serviço essencial que não podia parar
+      excluida_por: null
+    - hipotese: Ofício de outro mês anexado por engano
+      excluida_por: null
+    dominio: 'Processos com ofício no acervo do SEI (compliance_agent/padroes/tac_encomendado.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/tac_encomendado.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.tac_em_curso:
     modulo: compliance_agent/padroes/tac_em_curso.py
     simbolo: varrer
