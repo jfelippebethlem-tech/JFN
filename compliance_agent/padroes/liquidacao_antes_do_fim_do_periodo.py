@@ -8,10 +8,16 @@ período (R$ 105.994.424,35 nessas notas; 142 fortes); 143 deles sem sinal do pa
 
 SINAIS
   · `pago_antes_do_fim` (forte a partir de R$ 50 mil, senão medio): há OB paga desta NL (mesma UG) emitida antes do último dia do período; diz quantos dias faltavam.
+    Conferido na 1ª varredura (31/12/2026: 334 achados, 138 fortes) contra o mês do atesto dos mesmos autos, a força cai onde há explicação à vista:
+    dezembro, um grau a menos (250 dos 329: o Estado liquida antes por causa do fechamento do exercício; continua irregular, mas não distingue o caso);
+    fraco quando o atesto só fala de outro mês (30 casos: mês digitado errado) ou quando faltam mais de 45 dias para o fim; fraco quando os autos são de
+    repactuação ou reajuste e nenhum atesto confirma o mês (SEI-080002/009267/2026: «MES 04/2026» é o mês da nota fiscal, o valor é de 03/2025 a 03/2026).
+    Forte exige DUAS fontes: a nota de liquidação e o atesto do mesmo mês.
   · `liquidado_antes_do_fim` (medio): só a liquidação é antecipada (nenhuma OB anterior ao fim na base).
 
-FORA, por código: folga menor que 4 dias; compra de bem; conta de consumo, vale, benefício, bolsa, aluguel, seguro, licença e assinatura (o «mês» é de
-cobrança, não de serviço prestado); guia de tributo e INSS; parcela de termo de colaboração, de fomento ou de contrato de gestão, que se adianta; anulação.
+FORA, por código: folga menor que 4 dias; compra de bem; conta de consumo, vale, cartão-refeição, benefício, bolsa, aluguel, seguro, licença e assinatura (o «mês» é de
+cobrança, não de serviço prestado); guia de tributo e INSS; parcela de termo de colaboração, de fomento ou de contrato de gestão e repasse
+descentralizado (SIDES), que se adiantam; anulação.
 EXPLICAÇÕES INOCENTES que ficam para quem abre: medição parcial até a data da nota; mês digitado errado na NL; pagamento antecipado previsto no edital
 (Lei 14.133/2021, art. 145, §1º). Norma: Lei 4.320/1964, arts. 62 e 63, §2º, III.
 """
@@ -32,9 +38,9 @@ _NL = re.compile(r"Emiss[ãa]o (\d{6}) - .{0,200}?(20\d\dNL\d{5}) (\d{2})[/-](\d
 _NATUREZAS = {"339034", "339035", "339037", "339039", "339040", "449039", "449051"}
 _FORA = re.compile(
     r"energia|el[eé]tric|\bLIGHT\b|\bENEL\b|\bAMPLA\b|[aá]gua|esgoto|saneam|CEDAE|PROLAGOS|telef|telecom|\bCLARO\b|\bTIM\b|\bOI\b|\bVIVO\b|correios|\bg[aá]s\b|NATURGY|"
-    r"vale[- ]?(?:transporte|refei|aliment)|TRANSP\.?\s?PASS|PLUXEE|TRIVALE|TICKET|\bALELO\b|benef[ií]cio|est[aá]gi|\bbolsas?\b|aux[ií]lio|assist[eê]ncia m[eé]dica|"
+    r"vale[- ]?(?:transporte|refei|aliment)|TRANSP\.?\s?PASS|RIOPAR|PLUXEE|TRIVALE|GREEN CARD|LE CARD|VEROCHEQUE|refei[cç][oõ]es com|administradora de cart|TICKET|\bALELO\b|benef[ií]cio|est[aá]gi|\bbolsas?\b|aux[ií]lio|assist[eê]ncia m[eé]dica|"
     r"UNIMED|\bAMIL\b|alugue|loca[cç][aã]o de im[oó]vel|garagem|condom[ií]n|seguro|assinatura|anuidade|licen[cç]a|\bSaaS\b|di[aá]rias?\b|PRODERJ|imprensa oficial|combust|jeton|"
-    r"gratifica|\bDARF\b|MINIST[EÉ]RIO DA FAZENDA|INSTITUTO NACIONAL D[EO] (?:ASSIS|SEGUR)|parcelamento|termo de (?:colabora|fomento)|contrato de gest[aã]o|plano de sa[uú]de|\bparcela\b", re.I)
+    r"gratifica|\bDARF\b|MINIST[EÉ]RIO DA FAZENDA|INSTITUTO NACIONAL D[EO] (?:ASSIS|SEGUR)|parcelamento|termo de (?:colabora|fomento)|contrato de gest[aã]o|plano de sa[uú]de|\bparcela\b|descentraliz|\bSIDES\b", re.I)
 
 
 def antecipada(texto: str) -> dict | None:
@@ -56,13 +62,58 @@ def antecipada(texto: str) -> dict | None:
     return {"nl": m.group(2), "ug": m.group(1), "emissao": em, "fim": r[0], "trecho": r[1]}
 
 
+_ATESTO = re.compile(r"atesta|atesto|medi[çc][ãa]o|fiscaliza[çc][ãa]o", re.I)
+_DIFERENCA = re.compile(r"apostilament|repactua|reajust|reequil", re.I)
+_MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
+_FRASE = re.compile(r"(?:compet[êe]ncia|m[êe]s de|per[íi]odo|servi[çc]os? d[oe]|refer[êe]n)[^.]{0,60}", re.I)
+_MES = re.compile(rf"\b({'|'.join(_MESES)}|marco)\s*(?:/|de|-|\s)\s*(20\d\d)|(?<![\d/])(0[1-9]|1[0-2])/(20\d\d)\b", re.I)
+
+
+def meses_do_atesto(texto: str) -> set[tuple[int, int]]:
+    """(ano, mês) que o atesto ou a medição diz ter conferido. Função pura."""
+    fora = set()
+    for f in _FRASE.finditer(re.sub(r"\s+", " ", texto)):
+        for m in _MES.finditer(f.group(0)):
+            fora.add((int(m[2]), _MESES.index(m[1].lower().replace("marco", "março")) + 1) if m[1] else (int(m[4]), int(m[3])))
+    return fora
+
+
 def _do_processo(pasta, man, sel):
     cob, por = collections.Counter(), {}
     for d in sel:
         cob["nl_lidas"] += 1
         if a := antecipada(C.ler(pasta, man, d) or ""):
             por.setdefault((a["ug"], a["nl"]), {**a, "doc": C.numero_doc(d)})
+    if por:
+        meses, diferenca = set(), False
+        for d in C.docs(man):
+            diferenca = diferenca or bool(_DIFERENCA.search(str(d.get("titulo") or "")))
+            if _ATESTO.search(str(d.get("titulo") or "")):
+                meses |= meses_do_atesto(C.ler(pasta, man, d, 60_000) or "")
+        for i in por.values():
+            i["atestado"] = (i["fim"].year, i["fim"].month) in meses
+            i["outro_mes"] = sorted(meses)[-1] if meses and not i["atestado"] else None
+            i["diferenca"] = diferenca
     return ([{"processo": C.processo(pasta.name), "itens": sorted(por.values(), key=lambda x: x["nl"])}] if por else []), cob
+
+
+def forca(itens: list[dict], valor: float) -> tuple[str, str]:
+    """Grau do processo = o da nota mais forte, já descontada a explicação que os autos mostram."""
+    def nota(i):
+        if i.get("outro_mes"):
+            return 0, f". Os atestos destes autos falam de outro mês ({i['outro_mes'][1]:02d}/{i['outro_mes'][0]}), não do declarado na nota: provável erro de digitação"
+        if (i["fim"] - i["emissao"]).days > 45:
+            return 0, ". Faltavam mais de 45 dias para o fim: provável erro de digitação do período"
+        if i.get("diferenca") and not i.get("atestado"):
+            return 0, ". Há repactuação ou reajuste nestes autos e nenhum atesto do mês declarado: o valor pode ser diferença de período já prestado"
+        if not i.get("atestado"):
+            return int(i["fim"].month != 12), ". Nenhum atesto lido nestes autos confirma o mês: a nota pode trazer o mês da fatura, não o do serviço"
+        cheio = 2 if i["pago"] and valor >= FORTE else 1
+        if i["fim"].month == 12:
+            return cheio - 1, ". Nota de dezembro: o Estado costuma liquidar antes por causa do fechamento do exercício; conferir se o serviço foi prestado até o dia 31"
+        return cheio, ""
+    n, r = max((nota(i) for i in itens), key=lambda x: x[0])
+    return ("fraco", "medio", "forte")[n], r
 
 
 def achado(processo: str, itens: list[dict], obs: list[dict]) -> dict:
@@ -76,12 +127,13 @@ def achado(processo: str, itens: list[dict], obs: list[dict]) -> dict:
                       + (f"; paga em {min(e for e, _ in pagas):%d/%m/%Y} ({'; '.join(o['numero_ob'] for _, o in pagas[:3])}, R$ {C.fmt(i['pago'])}), "
                          f"{(i['fim'] - min(e for e, _ in pagas)).days} dias antes" if pagas else ""))
     itens.sort(key=lambda i: -i["pago"])
+    grau, ressalva = forca(itens, valor)
     partes = [i["frase"] for i in itens[:4]]
     return {"processo": processo, "fonte": "NL nos autos (data/sei_arquivo) e OB do SIAFE", "sinal": "pago_antes_do_fim" if valor else "liquidado_antes_do_fim",
-            "grau": "forte" if valor >= FORTE else "medio", "valor_pago_antes": round(valor, 2), "nls": [i["nl"] for i in itens], "docs": [i["doc"] for i in itens][:20],
+            "grau": grau, "valor_pago_antes": round(valor, 2), "nls": [i["nl"] for i in itens], "docs": [i["doc"] for i in itens][:20],
             "prova": "; ".join(partes) + (f"; e mais {len(itens) - 4} NL" if len(itens) > 4 else ""),
             "porque": ("liquidação exige serviço já prestado (Lei 4.320/1964, art. 63, §2º, III). Inocentes não excluídas: medição parcial até a data da nota; mês "
-                       "digitado errado; antecipação prevista no edital (Lei 14.133/2021, art. 145, §1º). O valor é o pago nessas notas, não o dano")}
+                       "digitado errado; antecipação prevista no edital (Lei 14.133/2021, art. 145, §1º). O valor é o pago nessas notas, não o dano" + ressalva)}
 
 
 def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
@@ -100,4 +152,5 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         por[o["nl"]][(o["numero_ob"], o["ug_emitente"])] = o
     achados = [achado(b["processo"], b["itens"], [o for i in b["itens"] for o in por[i["nl"]].values()]) for b in brutos]
     C.completar_com_ob(achados)
+    achados = [a for a in achados if not _FORA.search(a.get("credor") or "")]
     return C.resultado(ID, n, cob, achados, "data/sei_arquivo")
