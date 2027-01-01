@@ -18,13 +18,14 @@ def _proc(p, guias, planilhas):
 
 
 def test_le_a_guia_e_a_planilha():
-    assert E.guia(SO_SEGURADO) == {"cnpj": "35824741000171", "pa": "01/2026", "segurado": 4453.21, "patronal": False, "pis_folha": False}
+    assert E.guia(SO_SEGURADO) == {"cnpj": "35824741000171", "pa": "01/2026", "segurado": 4453.21, "patronal": False, "zerado": False, "simples": False, "pis_folha": False}
     assert E.guia(COMPLETA)["patronal"] and E.guia(RECIBO)["patronal"]
     assert not E.guia(SO_SEGURADO + " 1162 CP PATRONAL - RETENÇÃO LEI 9.711/98 219,31 219,31 01 CP PATRONAL - RETENÇÃO LEI 9.711/98")["patronal"]   # retida de fornecedor dela: 420001/003822/2025
     residual = SO_SEGURADO + " " + RECIBO.replace("607.345,15", "93.370,68").replace("1.510.085,96", "219,31").replace("400.506,49", "0,00")                          # recibo 106668522, SEI-420001/003822/2025
     assert not E.guia(residual)["patronal"]                                                              # patronal menor que metade da parte do empregado não é a cota de 20%
-    assert E.planilha(PLANILHA) == {"cnpjs": {"35824741000171"}, "inss": 430.66, "terceiros": True}
-    assert E.planilha(PLANILHA_ANDEF) == {"cnpjs": {"27763754000150"}, "inss": 431.20, "terceiros": False}
+    assert E.planilha(PLANILHA) == {"cnpjs": {"35824741000171"}, "inss": 430.66, "terceiros": True,
+                                     "postos": [{"preco": None, "quantidade": None, "encargos": 555.55}]}
+    assert E.planilha(PLANILHA_ANDEF) == {"cnpjs": {"27763754000150"}, "inss": 431.20, "terceiros": False, "postos": []}
 
 
 def test_positivo_cobra_vinte_por_cento_e_so_recolhe_a_parte_do_empregado():
@@ -45,3 +46,18 @@ def test_negativo_empresa_que_mostra_a_patronal_em_qualquer_processo():
 
 def test_planilha_de_pesquisa_de_precos_nao_entra():
     assert E._TIT_PLANILHA.search("Faturamento com Composição de Custo de Mão de Obra") and not E._e_planilha("Pesquisa de Preços do Processo SEI-080002/000408/2024 - 1")
+
+
+HEAL = ("PC PRODUÇÕES 21.072.857/0001-97 TÉCNICOS DE RADIOLOGIA 28 R$ 10.060,14 R$ 281.684,06 B SUPERVISOR 1 R$ 15.910,67 R$ 15.910,67 A INSS 20,00% R$ 960,33 B Salário Educação 2,50% "
+        "R$ 120,04 C SAT 3% R$ 144,05 D SESC ou SESI 1,50% R$ 72,02 E SENAI - SENAC 1,00% R$ 48,02 F SEBRAE 0,60% R$ 28,81 G INCRA 0,20% R$ 9,60 H FGTS 8,00% R$ 384,13 C Tributos SIMPLES "
+        "NACIONAL 8,65% R$ 870,20 Valor Total por Empregado R$ 10.060,14 A INSS 20,00% R$ 1.557,53 B Salário Educação 2,50% R$ 194,69 C SAT 3% R$ 233,63 D SESC ou SESI 1,50% R$ 116,81 "
+        "E SENAI - SENAC 1,00% R$ 77,88 F SEBRAE 0,60% R$ 46,73 G INCRA 0,20% R$ 15,58 H FGTS 8,00% R$ 623,01 Valor Total por Empregado R$ 15.910,67")
+DCTF_HEAL = ("RELATÓRIO DA DECLARAÇÃO COMPLETA - DCTFWeb CNPJ 21.072.857/0001-97 Período apuração 05/2024 Classificação Tributária 1-Empresa enquadrada no regime de tributação Simples com "
+             "tributação previdenciária substituída Código da Receita 1082-01 Descrição CP SEGURADOS Contribuição Previdenciária Segurados R$ 10.166,04 R$ 0,00 Contribuição Previdenciária "
+             "Patronal R$ 0,00 R$ 0,00 Contribuição para Outras Entidades e Fundos R$ 0,00 R$ 0,00")
+
+
+def test_positivo_recibo_zerado_e_valor_por_mes():
+    (a,) = E.montar([_proc("SEI-080002/015423/2024", [DCTF_HEAL], [HEAL + " " + HEAL])], {})
+    assert a["grau"] == "forte" and a["valor_mes"] == 40963.21 and a["postos"] == 29 and a["quantidade_conhecida"]
+    assert "outras entidades R$ 0,00" in a["prova"] and "Simples" in a["prova"]
