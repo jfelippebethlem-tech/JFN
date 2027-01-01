@@ -1357,14 +1357,29 @@ def validar_eixo(nome: str, bruto, originais: dict, mapa: dict, *, ob_paga: floa
 ILEGIVEL = "resposta do modelo inválida (JSON) nesta fatia"
 
 
+_RX_VIRGULA_SOBRANDO = re.compile(r'("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])', re.S)
+
+
+def json_da_resposta(resposta: str | None) -> dict | None:
+    """O objeto JSON da resposta. 01/01/2027: a fatia inteira era paga de novo por defeito só de forma. Conserta o que não muda
+    conteúdo (quebra de linha crua dentro do texto, vírgula sobrando, frase depois do objeto). Resposta cortada segue inválida."""
+    t = resposta or ""
+    i = t.find("{")
+    if i < 0:
+        return None
+    for x in (t[i:], _RX_VIRGULA_SOBRANDO.sub(lambda m: m[1] or "", t[i:])):
+        try:
+            d, _ = json.JSONDecoder(strict=False).raw_decode(x)
+        except ValueError:
+            continue
+        return d if isinstance(d, dict) else None
+    return None
+
+
 def interpretar(resposta: str | None, p: Preparo, fatia: Fatia, *, ob_paga: float | None) -> dict | None:
     """Resposta da fatia → {eixo: contribuição validada} ou {"_absteve": motivo}; JSON inválido ⇒ None."""
-    m = re.search(r"\{.*\}", resposta or "", re.S)
-    try:
-        d = json.loads(m[0]) if m else None
-    except ValueError:
-        d = None
-    if not isinstance(d, dict):
+    d = json_da_resposta(resposta)
+    if d is None:
         return None
     if d.get("absteve") is True:
         return {"_absteve": str(d.get("motivo") or "sem motivo declarado")[:300]}
@@ -1484,6 +1499,7 @@ def aplicar_schema(con, esquema: str | None = None) -> None:
     con.execute(SQL_SCHEMA.read_text(encoding="utf-8").replace(':"esquema"', f'"{esq}"'))
     con.execute(f'SET search_path TO "{esq}"')
     con.execute(DDL_TEXTOS_JULGADOS)
+    con.execute(DDL_ESPERA_REVISOR)
 
 
 # O8.5 B1 (leitura única por TEXTO no E11): o texto (sha256 normalizado) que a perícia JÁ julgou nesta versão — com o
@@ -1664,6 +1680,26 @@ def salvar_fatia(con, processo: str, laudo_chave: str, fatia: Fatia, contrib: di
                 "VALUES (%s,%s,%s,%s,%s::jsonb,%s, now()) ON CONFLICT (chave) DO UPDATE SET resposta = excluded.resposta, "
                 "motor = excluded.motor, em = excluded.em",
                 (fatia.chave, processo, laudo_chave, fatia.idx, json.dumps(contrib, ensure_ascii=False), motor))
+    con.execute("DELETE FROM laudo_fatias_espera WHERE chave = %s", (fatia.chave,))
+
+
+# 01/01/2027: sem cota no revisor, a leitura do Sonnet (válida e paga) era descartada e a fatia voltava a ser lida do zero.
+# Fica aqui, fora de `laudo_fatias` (não é resposta final), até o Opus responder.
+DDL_ESPERA_REVISOR = (
+    "CREATE TABLE IF NOT EXISTS laudo_fatias_espera(chave TEXT PRIMARY KEY, processo TEXT NOT NULL, resposta JSONB NOT NULL, "
+    "motor TEXT NOT NULL, em TIMESTAMPTZ NOT NULL DEFAULT now())")
+
+
+def leitura_em_espera(con, chave: str, depois_de: str | None = None) -> tuple[dict, str] | None:
+    r = con.execute("SELECT resposta, motor FROM laudo_fatias_espera WHERE chave = %s AND (%s::timestamptz IS NULL OR "
+                    "em > %s::timestamptz)", (chave, depois_de, depois_de)).fetchone()
+    return None if r is None else (r[0], r[1])
+
+
+def guardar_em_espera(con, processo: str, chave: str, contrib: dict, motor: str) -> None:
+    con.execute("INSERT INTO laudo_fatias_espera(chave, processo, resposta, motor) VALUES (%s,%s,%s::jsonb,%s) "
+                "ON CONFLICT (chave) DO UPDATE SET resposta = excluded.resposta, motor = excluded.motor, em = now()",
+                (chave, processo, json.dumps(contrib, ensure_ascii=False), motor))
 
 
 def gravar_laudo(con, laudo: dict) -> dict:
@@ -2074,19 +2110,21 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if salvo is not None:
             contribs.append(salvo)
             continue
+        guardada = None
         if pre is not None:
             r = juiz.do_lote(f.chave)
         else:
             sis, instr = montar_prompt(p, f, ob_paga=ob_paga, cerebro=cerebro, sinais=sinais, ficha=ficha,
                                        regras=regras, esgotados=esgotados(contribs), repetidos=pontos_repetidos(contribs))
-            r = juiz(sis, instr + regua, f.documentos)
+            guardada = leitura_em_espera(con, f.chave, refazer) if revisor is not None else None
+            r = Julgamento(texto="", motor=guardada[1]) if guardada else juiz(sis, instr + regua, f.documentos)
         if r is None:
             raise SemCota(f"{processo}: juiz sem cota na fatia {f.idx} de {len(p.fatias)} ({len(p.originais)} peça(s) "
                           f"com texto a julgar, {len(p.reusos)} reaproveitada(s), fonte {p.fonte_texto}) — "
                           f"{base['fatias_julgadas_agora']} fatia(s) salva(s); o processo NÃO foi periciado")
         base["fatias_julgadas_agora"] += 1
         motor = r.motor
-        c = interpretar(r.texto, p, f, ob_paga=ob_paga)
+        c = guardada[0] if guardada else interpretar(r.texto, p, f, ob_paga=ob_paga)
         if c is None and pre is None and (r2 := juiz(sis, instr + regua, f.documentos)) is not None:
             # 26/12/2026: 39 laudos vigentes fecharam com 46 partes sem resposta legível, e nada as perguntava de novo
             r, motor, c = r2, r2.motor, interpretar(r2.texto, p, f, ob_paga=ob_paga)
@@ -2097,8 +2135,9 @@ def periciar(con, processo: str, juiz: Juiz, *, fatos: list[dict], ob_paga: floa
         if revisor is not None and pre is None and (motivos := sobe_ao_revisor(c, revisar_por_tipo)):
             r2 = revisor(sis, instr, f.documentos)          # sem a régua do Sonnet: a mesma pergunta que o Opus sempre teve
             if r2 is None:
+                guardar_em_espera(con, processo, f.chave, c, r.motor)
                 raise SemCota(f"{processo}: a fatia {f.idx} tem fato de peso ({', '.join(motivos)}) e o revisor está sem "
-                              "cota — ela não foi salva; o processo NÃO foi periciado")
+                              "cota — a 1ª leitura ficou guardada para ele; o processo NÃO foi periciado")
             c2 = interpretar(r2.texto, p, f, ob_paga=ob_paga)
             if c2 is not None:                              # resposta ilegível do revisor não apaga a leitura válida
                 primeira = {"motor": r.motor, "motivos": motivos, "resposta": c}

@@ -899,6 +899,20 @@ def test_fatia_sobe_ao_opus_por_nota_ou_por_tipo_de_fato():
     assert P.sobe_ao_revisor(c(0)) == []
 
 
+class _SemChamar:
+    def __call__(self, *a):
+        raise AssertionError("leitura já paga não se repete")
+
+
+def test_json_com_defeito_de_forma_e_aproveitado_e_cortado_nao():
+    bom = {"absteve": False, "eixos": {"preco": {"x": "a, } b"}}}
+    t = json.dumps(bom)
+    assert P.json_da_resposta("Segue:\n" + t + "\nFim {nota}.") == bom
+    assert P.json_da_resposta(t[:-1] + ",\n}") == bom                                 # vírgula sobrando; a de dentro do texto fica
+    assert P.json_da_resposta('{"a": "linha 1\nlinha 2"}') == {"a": "linha 1\nlinha 2"}   # quebra crua
+    assert P.json_da_resposta(t[:-3]) is P.json_da_resposta("sem objeto") is P.json_da_resposta(None) is None
+
+
 @precisa_pg
 def test_revisor_opus_prevalece_so_na_fatia_que_sobe(pg, tmp_path, monkeypatch):
     _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
@@ -912,9 +926,17 @@ def test_revisor_opus_prevalece_so_na_fatia_que_sobe(pg, tmp_path, monkeypatch):
     with pytest.raises(P.SemCota):                 # sem cota no revisor: nada é salvo pela metade
         P.periciar(pg, PROC, _Juiz(), revisor=Opus(sem_cota_depois=0), **kw)
     assert pg.execute("SELECT count(*) FROM laudo_fatias").fetchone()[0] == 0
+    lida = _Juiz()                                 # a 1ª leitura já foi paga: a volta só pergunta ao revisor
+    with pytest.raises(P.SemCota):
+        P.periciar(pg, PROC, lida, revisor=Opus(sem_cota_depois=0), **kw)
+    assert lida.chamadas == [] and pg.execute("SELECT count(*) FROM laudo_fatias_espera").fetchone()[0] == 1
+    pg.execute("DELETE FROM laudo_fatias_espera")
     s, o = _Juiz(), Opus()
-    r = P.periciar(pg, PROC, s, revisor=o, **kw)
+    with pytest.raises(P.SemCota):
+        P.periciar(pg, PROC, s, revisor=Opus(sem_cota_depois=0), **kw)
+    r = P.periciar(pg, PROC, _SemChamar(), revisor=o, **kw)
     assert len(s.chamadas) == len(o.chamadas) == r["fatias_revistas"] == 1
+    assert pg.execute("SELECT count(*) FROM laudo_fatias_espera").fetchone()[0] == 0
     assert P.calibragem(P.MODELO_SIMPLES) in s.chamadas[0][1] and P.calibragem(P.MODELO_SIMPLES) not in o.chamadas[0][1]
     assert pg.execute("SELECT motor FROM laudo_fatias").fetchone()[0].startswith("claude-opus-5-6")
     laudo = json.dumps(P.laudo_vigente(pg, PROC)["laudo"], ensure_ascii=False)
