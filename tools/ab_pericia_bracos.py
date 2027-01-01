@@ -31,6 +31,10 @@ BRACOS = {
     "ruido": {},
     "sem_espacado": {"env": {"JFN_PERICIA_SEM_LETRA_ESPACADA": "1"}},
     "lacunas_enxutas": {"env": {"JFN_PERICIA_LACUNAS_ENXUTAS": "1"}},
+    # 01/01/2027: roteiro próprio do TAC; `tac_hoje` é a mesma fatia com a configuração que roda hoje
+    "tac_hoje": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
+    "tac_roteiro": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1",
+                    "JFN_PERICIA_TAC_ROTEIRO": "1"}, "esgotados": True},
     "ruido2": {},                                  # 2ª tiragem do mesmo modelo: a largura do ruído entre leituras
     "marca_curta2": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sonnet": {"modelo": SONNET},

@@ -106,6 +106,10 @@ CHAVES: dict[str, Chave] = {
                                     "da fatia) vai como marcador «[↑ repete a linha N]»; a repetição segue visível e a "
                                     "citação ancorada no original (A/B 17/12: −5% dos documentos, graus no ruído, 0 "
                                     "grave perdido) — estagios/periciar.sem_linha_repetida"),
+    "pericia_tac_roteiro": Chave("JFN_PERICIA_TAC_ROTEIRO", "bool", "0",
+                                 "1 = no processo de TAC a perícia recebe o roteiro próprio (preço, quantidade, cobrança repetida, origem, "
+                                 "pago, verba sem fato) e os outros termos da empresa na unidade (dono 01/01/2027: «pode periciar os TACs "
+                                 "melhor») — estagios/pericia_ficha.ROTEIRO_TAC"),
     "pericia_tac_regra": Chave("JFN_PERICIA_TAC_REGRA", "bool", "0",
                                "1 = serviço sem contrato pago por TAC é grave por regra (dono 24/12: «sempre é grave pagar "
                                "por tac») e não chama o Opus; ele relê só por fato diferente (24 de 35 releituras repetidas "
