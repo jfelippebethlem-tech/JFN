@@ -1491,6 +1491,9 @@ def conectar(dsn: str | None = None, esquema: str | None = None):
     esq = esquema_vigente(esquema)
     con = psycopg.connect(dsn, autocommit=True)
     con.execute(f'SET search_path TO "{esq}"')
+    # 01/01/2027: a tabela nova só nascia em `aplicar_schema`, que ninguém roda na publicação: 108 perícias em quarentena em 3h30
+    if con.execute("SELECT to_regclass('laudo_fatias') IS NOT NULL AND to_regclass('laudo_fatias_espera') IS NULL").fetchone()[0]:
+        con.execute(DDL_ESPERA_REVISOR)
     return con
 
 

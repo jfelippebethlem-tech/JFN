@@ -914,6 +914,15 @@ def test_json_com_defeito_de_forma_e_aproveitado_e_cortado_nao():
 
 
 @precisa_pg
+def test_conexao_cria_a_tabela_que_a_publicacao_nao_criou(pg):
+    """01/01/2027: 108 perícias em quarentena em 3h30 porque `laudo_fatias_espera` só nascia em `aplicar_schema`."""
+    esq = pg.execute("SELECT current_schema()").fetchone()[0]
+    pg.execute("DROP TABLE laudo_fatias_espera")
+    P.conectar(DSN, esq).close()
+    assert P.leitura_em_espera(pg, "x") is None
+
+
+@precisa_pg
 def test_revisor_opus_prevalece_so_na_fatia_que_sobe(pg, tmp_path, monkeypatch):
     _acervo(tmp_path, monkeypatch, [("Despacho (1000001)", DESPACHO), ("Atesto (1000002)", ATESTO)])
 
