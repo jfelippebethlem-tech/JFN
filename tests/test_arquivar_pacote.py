@@ -102,7 +102,7 @@ def test_tres_originais_saem_num_tar_so_e_um_volta_sozinho(lote, porta):
 @precisa_pg
 def test_fila_antiga_fecha_com_ja_na_porta_sem_trazer_nada_do_pacote(lote, porta, monkeypatch):
     p, sha, _ = lote.arqs[0]
-    BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
+    BO.registrar(lote.cap, sha, "itcampo", p, "teste", p.stat().st_size)
     lote.rodar()
     lote.pedir(p, sha, "sei:outro", arquivo=None)
     monkeypatch.setattr(AR, "obter", lambda *a, **k: pytest.fail("trouxe do pacote o que ia recusar"))
