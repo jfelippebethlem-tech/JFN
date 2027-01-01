@@ -6,11 +6,14 @@ fatura, conta que o código faz. Ex.: SEI-080004/002028/2026 (Enel, doc 14107768
 
 SINAL: a linha de encargo IMPRESSA na fatura, com valor, em formato conhecido:
   · Light ....... «Multa 2% + trib conta de 08/2026 : R$ 4.862,94 106,99» (o 1º valor é a conta atrasada, o 2º é a multa)
+                 «Multa 2% conta de 02/2026 sobre R$ 1.100,53 22,01» (idem; 1º/01/2027, faltava e perdia a SEEDUC)
   · Enel ........ «Multa 5.326,64 Correção Monetária 9.386,34 Juros Moratórios 16.645,98»
   · Oi, TIM ..... «MULTA POR ATRASO DE PAGAMENTO CONTA 07/2026 43,86»
   · água ........ «COBRANÇA DE JUROS DE FATURA (11/2025) 0,16»
   · dados ....... «ENCARGOS FINANCEIROS-CONTAS EM ATRASO … Valor (R$) 49,63»
   · condomínio .. «CORRECAO MONET/MULT/JRS 57,70»
+  · planilha .... coluna «Juros e Multa - MAR» com a linha «Subtotais: 2.271.182 34.918,54 R$ 25.850,19 R$ …» (SEEDUC,
+                 SEI-030001/004950/2026). Soma as mesmas faturas: vale a MAIOR das duas contas, nunca a soma.
   forte = R$ 10.000,00 ou mais no processo; medio = de R$ 500,00 até isso; fraco = menos. Linha idêntica conta uma vez (2ª via, boleto em duas
   vias): o total é piso.
 FORA: aviso de que HAVERÁ multa («após o vencimento, multa de 2%»), que não é cobrança; coluna de multa sem valor ligado a ela (só contada).
@@ -27,16 +30,18 @@ from compliance_agent.padroes import _pagamento_comum as C
 
 ID = "juros_de_conta_paga_em_atraso"
 FORTE, MEDIO = 10_000.0, 500.0
-_TIT = re.compile(r"fatura|\bconta\b|boleto|nota fiscal|\bnf|danf|anexo", re.I)
+_TIT = re.compile(r"fatura|planilha|\bconta\b|boleto|nota fiscal|\bnf|danf|anexo", re.I)
 _TIT_FORA = re.compile(r"extrato|conta corrente|presta[cç][aã]o de contas|contrato|edital|parecer|despacho|proposta|ajuste de contas", re.I)
 _V = r"(\d{1,3}(?:\.\d{3})*,\s?\d{2})(?![\d%])"
 _LINHAS = (
     re.compile(r"(?P<t>Multa 2%|Juros mora 1%\s?am) \+ trib(?: conta de (?P<ref>\d{2}/\d{4}))?[^R]{0,25}R\$ ?(?P<base>[\d.]+,\d{2}) " + _V, re.I),
+    re.compile(r"(?P<t>Multa 2%|Juros mora 1%\s?am) conta de (?P<ref>\d{2}/\d{4}) sobre R\$ ?(?P<base>[\d.]+,\d{2}) " + _V, re.I),
     re.compile(r"(?P<t>juros de mora|multa por atraso de pagamento) conta (?P<ref>\d{2}/\d{4}) " + _V, re.I),
     re.compile(r"(?P<t>cobran[cç]a de juros de fatura|multa atraso pagamento fatura) \((?P<ref>\d{2}/\d{4})\) " + _V, re.I),
     re.compile(r"servi[cç]o\(s\): \w+ - (?P<t>encargos financeiros)-contas em atraso .{0,120}?valor \(R\$\) " + _V, re.I),
     re.compile(r"(?P<t>correcao monet/mult/jrs) " + _V, re.I))
 _ENEL = re.compile(r"\bMulta " + _V + r" (?:Corre[cç][aã]o Monet[aá]ria " + _V + r" )?Juros Morat[oó]rios " + _V, re.I)
+_PLANILHA = re.compile(r"(?P<t>Juros e Multa) - (?P<ref>[A-Z]{3})\b.{0,120}?Subtotais: (?P<base>[\d.]+) [\d.]+,\d{2} R\$ " + _V + r" R\$")
 _SO_COLUNA = re.compile(r"juros[- ]atraso|multa atraso|mora atraso de pagamento|juros e multa", re.I)
 
 
@@ -44,7 +49,7 @@ def encargos(texto: str) -> list[dict]:
     """[{tipo, ref, base, valor, trecho}] das linhas de encargo por atraso impressas na conta. Função pura."""
     t = re.sub(r"\s+", " ", texto or "")
     out = []
-    for rx in _LINHAS:
+    for rx in (*_LINHAS, _PLANILHA):
         for m in rx.finditer(t):
             g = m.groupdict()
             out.append({"tipo": g["t"].lower(), "ref": g.get("ref") or "", "base": g.get("base") or "", "valor": C.num(m.groups()[-1].replace(" ", "")),
@@ -71,7 +76,8 @@ def _do_processo(pasta, man, sel):
             por.setdefault((e["tipo"], e["ref"], e["base"], e["valor"]), {**e, "doc": C.numero_doc(d)})
     if not por:
         return [], cob
-    itens = sorted(por.values(), key=lambda e: -e["valor"])
+    grupos = [[e for e in por.values() if (e["tipo"] == "juros e multa") is g] for g in (True, False)]
+    itens = sorted(max(grupos, key=lambda g: sum(e["valor"] for e in g)), key=lambda e: -e["valor"])      # planilha soma as faturas
     total = round(sum(e["valor"] for e in itens), 2)
     return [{
         "processo": C.processo(pasta.name), "grau": "forte" if total >= FORTE else "medio" if total >= MEDIO else "fraco", "valor_encargo": total,
