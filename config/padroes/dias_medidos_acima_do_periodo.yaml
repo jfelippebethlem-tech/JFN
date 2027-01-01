@@ -9,9 +9,10 @@ norma:
   - Lei 14.133/2021 arts. 117 e 140 (fiscalização e recebimento)
 sinal: >
   A planilha imprime início e fim do período e mede os itens mensais com mais dias do que o intervalo tem, com folga de um dia. Forte: atestado, nota fiscal ou
-  carta também traz período mais curto. Médio: só a planilha.
+  carta também traz período mais curto. Médio: só a planilha. Vale também para a memória de hora de máquina (dias × h/dia × quantidade), contra o período da mesma medição.
 explicacoes_inocentes:
   - "Período digitado errado, com serviço no mês todo"
   - "Dias do começo do mês que ficaram sem medir na medição anterior"
+  - "Coluna de dias que soma duas máquinas"
 controle_positivo: SEI-330003/000737/2026 — documento 128146324
 controle_negativo: SEI-330003/002469/2025 — período de 30 dias, 21 de 21 dias úteis

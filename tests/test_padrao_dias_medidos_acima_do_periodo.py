@@ -22,3 +22,24 @@ def test_negativo_mes_inteiro_rateio_e_data_impossivel():
     assert M.ler(PLAN.format("01/06/2025", "29/06/2025", 29, 30, 30, "100,00")) == [], "mês comercial de 30 dias"
     assert M.ler(PLAN.format("01/06/2025", "31/06/2025", 31, 40, 40, "100,00")) == []
     assert M.ler(PLAN.format("28/02/2026", "17/02/2026", 12, 17, 17, "100,00")) == []
+
+
+MAQ = "02.01 19.005.0012-2 H 254,80 DIAS X H/DIA X QNT X %  PRODUÇÃO X MÊS EPF QUANT. {0} X 8 X 1 X 65,00% X 1 = H 254,80 PBI QUANT. 0 X 8 X 1 X 65,00% X 1 = H - M QUANT. {0} x 8 X 2 X 35,00% X 1 = H - "
+PERIODO = "oriunda do Contrato nº 011/2023, referente ao período de {} a {}, foram executados"
+
+
+def test_positivo_maquina_medida_por_mais_dias_do_que_o_periodo():
+    """SEI-020001/000518/2026: 124231987 mede 49 dias de 8 h por máquina; planilha, nota e atestado dizem 05/01 a 30/01/2026, 26 dias."""
+    r = M.julgar_maquinas(MAQ.format(49), [PERIODO.format("05/01/2026", "30/01/2026")], [PERIODO.format("05/01/2026", "30/01/2026")])
+    assert (r["dias"], r["medidos"], r["horas_a_mais"], r["grau"]) == (26, 49, 248.4, "forte")
+    assert M.julgar_maquinas(MAQ.format(30), ["período de 04/05 a 031/05/2026"], [])["grau"] == "medio"          # só a planilha; 020001/001898/2026
+
+
+def test_negativo_maquina_dentro_do_periodo():
+    p = PERIODO.format("05/03/2026", "01/04/2026")
+    assert M.julgar_maquinas(MAQ.format(27), [p], [p]) is None                                                      # 020001/000464/2026
+    assert M.julgar_maquinas(MAQ.format(29), [p], [p]) is None                                                      # folga de um dia
+    assert M.julgar_maquinas(MAQ.format(45), ["11/08/2025 à 09/09/2025 10/09/2025 à 20/10/2025"], [p]) is None      # 020001/000957/2025: duas medições juntas
+    assert M.julgar_maquinas(MAQ.format(49), ["sem data"], []) is None
+    assert M.julgar_maquinas("QUANT. 49 X 8 X 1 X 65,00% X 1", [p], [p]) is None                                    # sem o título «DIAS X H/DIA»
+    assert M.julgar_maquinas(MAQ.format(49), ["Prazo 12/03/2024 a 12/03/2025", p], [p])["dias"] == 28               # o prazo do contrato não é a medição
