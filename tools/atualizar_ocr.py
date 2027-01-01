@@ -196,7 +196,7 @@ def candidatos(achados: list[dict], em_uso: str, linha: re.Pattern, agora: datet
 def atualizar_modelo(le: Leitor, simular: bool) -> dict:
     autor, busca, linha = LINHA[le.motor]
     elo = MODELOS / le.motor
-    em_uso = elo.resolve().name
+    em_uso = elo.resolve().name.removesuffix("-4bit")      # comprimido por nós (`ocr_gpu/comprimir.py`): a versão é a do autor
     novos = candidatos(_hf(f"?author={autor}&search={busca}&limit=100&full=true"), em_uso, linha, datetime.now(timezone.utc))
     if not novos:
         return {"em_uso": em_uso, "resultado": "em_dia"}

@@ -264,13 +264,16 @@ def partes(pixels: list[int], teto: int = LOTE_PX) -> list[tuple[int, int]]:
 
 
 def carregar(nome: str, pasta: str | None = None):
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")      # com `accelerate`, o transformers procura peças na rede e a carga falha
     import torch
     torch.cuda.set_per_process_memory_fraction(min(1.0, TETO_PLACA / torch.cuda.get_device_properties(0).total_memory))
     from PIL import Image
     from transformers import AutoModelForImageTextToText, AutoProcessor
     pasta = pasta or str((RAIZ / nome).resolve())
     proc = AutoProcessor.from_pretrained(pasta, local_files_only=True)
-    modelo = AutoModelForImageTextToText.from_pretrained(pasta, dtype=torch.bfloat16, local_files_only=True).to("cuda").eval()
+    # direto na placa (`accelerate`), sem a cópia inteira na memória do computador; o modelo em 4 bits só entra assim
+    modelo = AutoModelForImageTextToText.from_pretrained(pasta, dtype=torch.bfloat16, local_files_only=True, device_map={"": 0}).eval()
+    esvaziar_placa()                              # a sobra da carga não pode barrar o segundo modelo
 
     proc.tokenizer.padding_side = "left"          # em lote, o texto gerado começa no mesmo ponto para todos
 
