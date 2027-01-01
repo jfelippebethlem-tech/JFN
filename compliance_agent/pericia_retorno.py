@@ -94,7 +94,13 @@ def assunto(a: dict) -> tuple[str, tuple[str, ...]]:
     return str(a.get("ponto")), (*rs, *TAC) if empenho_tardio(a) else rs          # no TAC o empenho sai sempre depois: é o mesmo fato
 
 
-def cruzar(laudos: list[dict], acesos: dict[str, set[str]], fracos: set[tuple[str, str]] = frozenset()) -> dict:
+def sem_rodar() -> set[str]:
+    """Regras de arquivo sem resultado neste nó: a que não rodou não calou."""
+    from tools.padroes_varrer import ids
+    return {i for i in ids() if not (DATA / "padroes" / f"{i}.json").is_file()}
+
+
+def cruzar(laudos: list[dict], acesos: dict[str, set[str]], fracos: set[tuple[str, str]] = frozenset(), sem_rodar: set[str] = frozenset()) -> dict:
     """Achado × regra nos dois sentidos. Um por processo e assunto. `fracos` = (processo, regra) em que o sinal só pede conferência: serve de
     cobertura, mas a perícia não o confirmar não diz nada contra a regra. Puro."""
     graves = cobertos = 0
@@ -112,7 +118,7 @@ def cruzar(laudos: list[dict], acesos: dict[str, set[str]], fracos: set[tuple[st
                 cobertos += 1
                 continue
             por[nome] += 1
-            sem.append({"processo": x["processo"], "assunto": nome, "ponto": a.get("ponto"), "regra_existe": bool(rs), "em": x.get("em"),
+            sem.append({"processo": x["processo"], "assunto": nome, "ponto": a.get("ponto"), "regra_existe": bool(rs), "sem_rodar": sorted(sem_rodar & set(rs)), "em": x.get("em"),
                         "doc_id": a.get("doc_id"), "descricao": limpar(a.get("descricao"))[:300], "citacao": limpar(a.get("citacao"))[:200]})
         for r in sorted(r for r in ac & regras_do_mapa() if (x["processo"], r) not in fracos):
             c = regras.setdefault(r, {"confirmou": 0, "nao_viu": 0, "lido_em_parte": 0, "conferir": []})
@@ -189,8 +195,8 @@ def indice(r: dict) -> str:
          f"> GERADO por `compliance_agent/pericia_retorno.py` — não editar à mão. {AVISO}", "",
          f"{r['laudos']} laudos com leitura; {r['graves']} achados graves (um por processo e assunto); {r['cobertos']} já têm regra de código do mesmo assunto.", "",
          "## Achado grave que nenhuma regra do assunto pegou", "", "| Assunto | Processos | A regra existe? |", "|---|---:|---|"]
-    existe = {x["assunto"]: x["regra_existe"] for x in r["sem_regra"]}
-    L += [f"| {a} | {n} | {'sim, e calou' if existe[a] else 'não'} |" for a, n in r["por_assunto"].items()]
+    existe = {x["assunto"]: "não" if not x["regra_existe"] else f"sim; falta rodar: {', '.join(x['sem_rodar'])}" if x["sem_rodar"] else "sim, e calou" for x in r["sem_regra"]}
+    L += [f"| {a} | {n} | {existe[a]} |" for a, n in r["por_assunto"].items()]
     L += ["", "| Processo | Assunto | Achado |", "|---|---|---|"]
     L += [f"| [[jfn/pericias-motor/{x['processo'].replace('/', '_')}\\|{x['processo']}]] | {x['assunto']} | {' '.join(x['descricao'].split()).replace('|', '/')[:180]} |"
           for x in sorted(r["sem_regra"], key=lambda x: str(x["em"]), reverse=True) if x["assunto"] != "TAC"]
@@ -211,7 +217,7 @@ def rodar(con=None) -> dict:
             con.close()
     if not laudos:
         raise RuntimeError("nenhum laudo lido: o que estava gravado fica como está")
-    r = cruzar(laudos, acesos, fracos)
+    r = cruzar(laudos, acesos, fracos, sem_rodar())
     gravar_json(SAIDA, {"medido_em": datetime.now().isoformat(timespec="seconds"), **r})
     notas, fatos, reg = 0, Counter(), cerebro.conectar()
     try:

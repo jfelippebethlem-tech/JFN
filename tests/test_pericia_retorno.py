@@ -25,6 +25,15 @@ def test_grave_com_regra_do_mesmo_assunto_esta_coberto():
     assert r["sem_regra"] == [] and r["cobertos"] == 1
 
 
+def test_regra_que_ainda_nao_rodou_nao_e_dita_calada():
+    """01/01/2027: `ratificacao_depois_da_ob` saiu no índice como «sim, e calou» no processo que lhe deu origem (150013/000410/2025); faltava rodar."""
+    p = "150013/000410/2025"
+    r = R.cruzar([_l(p, _a("C3"))], {p: set()}, sem_rodar={"ratificacao_depois_da_ob", "placa_cobrada_em_dois_contratos"})
+    assert r["sem_regra"][0]["sem_rodar"] == ["ratificacao_depois_da_ob"]                     # só as do assunto
+    assert "| C3 | 1 | sim; falta rodar: ratificacao_depois_da_ob |" in R.indice(r)
+    assert "| C3 | 1 | sim, e calou |" in R.indice(R.cruzar([_l(p, _a("C3"))], {p: set()}))
+
+
 def test_fato_do_tac_e_coberto_pela_regra_do_tac_e_so_por_ela():
     a = _a("O2", desc="serviço sem cobertura contratual, pago por Termo de Ajuste de Contas")
     p = "080002/011172/2026"

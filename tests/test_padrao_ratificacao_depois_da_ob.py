@@ -22,6 +22,15 @@ def test_autorizacao_anterior_baixa_o_grau():
     assert R.julgar([{**R.ler(ATO), "doc": "1"}], [date(2026, 5, 6)], [OB])["grau"] == "forte"                       # autorização também posterior à OB
 
 
+def test_ato_que_autoriza_publicado_no_pncp_antes_da_ob_baixa_o_grau():
+    """SEI-150013/000410/2025, 131358683: a página do PNCP traz o «Ato que autoriza a Contratação Direta» divulgado em 19/09/2025, sete meses antes da OB."""
+    pncp = R.autorizacao("Ato que autoriza a Contratação Direta nº 07493/202/2025 Última atualização 19/09/2025 Modalidade da contratação: Inexigibilidade Tipo: Ato que autoriza a "
+                         "Contratação Direta Registro de preço: Não Data de divulgação no PNCP: 19/09/2025 Situação: Divulgada no PNCP")
+    assert pncp == date(2025, 9, 19)
+    assert R.julgar([{**R.ler(ATO), "doc": "1"}], [pncp], [OB])["grau"] == "medio"
+    assert R.autorizacao("Modalidade: Pregão - Eletrônico Tipo: Edital Data de divulgação no PNCP: 19/09/2025") is None
+
+
 def test_negativo_ordem_certa_outro_credor_republicacao_e_minuta():
     ato = {**R.ler(ATO), "doc": "1"}
     assert R.julgar([ato], [], [{**OB, "dia": date(2026, 5, 7)}]) is None                                            # um dia: tempo de assinar e enviar

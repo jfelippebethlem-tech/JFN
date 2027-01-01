@@ -5,8 +5,9 @@ ORIGEM (perícia, conferido em 1º/01/2027): LOTERJ, SEI-150013/000410/2025: 202
 LICITAÇÃO em favor da CIBELAE» (doc 131407620) é de 08/05/2026 e saiu no Diário Oficial em 21/05/2026 (doc 132414659).
 
 SINAL: a PRIMEIRA ratificação assinada do processo é 3 dias úteis ou mais posterior à primeira OB paga ao credor que ela nomeia (CNPJ, ou duas palavras do nome).
-  forte = sem autorização de contratação assinada antes da OB entre as peças lidas; medio = há essa autorização, ou a OB é de
-mais de 60 dias úteis antes (contrato que já corria).
+  forte = sem autorização de contratação assinada, nem divulgada no PNCP, antes da OB entre as peças lidas; medio = há essa autorização (no caso de
+origem, o ato divulgado no PNCP em 19/09/2025, doc 131358683), ou a OB é de mais de 60 dias úteis antes (contrato que já corria).
+MEDIDO em 01/01/2027 nas 16.594 pastas da VM-1: 99 processos com ratificação assinada, 19 com OB, nenhum aceso; o de origem só está no acervo inteiro, que falta rodar.
 Irmã de `autorizo_depois_da_ob`, que olha a ordem de PAGAMENTO; aqui é o ato que permite CONTRATAR sem licitação.
 Ato sem a linha da assinatura, ou só no Diário Oficial, conta pela data escrita nele: serve para achar a primeira ratificação (SEI-050002/000102/2025).
 FORA (por código): minuta; processo com ato anterior que o texto não deixa datar (SEI-180001/000032/2026);
@@ -26,12 +27,13 @@ from compliance_agent.padroes.autorizo_depois_da_ob import uteis
 ID = "ratificacao_depois_da_ob"
 MINIMO_DIAS = 3              # dias úteis: abaixo disso é o tempo de emitir, assinar e enviar a OB
 MAXIMO_FORTE = 60            # dias úteis: acima disso a OB costuma ser de contrato que já corria
-_TIT = re.compile(r"ratific|inexigib|dispensa|contrata[cç][aã]o direta|autoriz|^\s*\d{7,9}\s*$", re.I)
+_TIT = re.compile(r"ratific|inexigib|dispensa|contrata[cç][aã]o direta|autoriz|\bpncp\b|^\s*\d{7,9}\s*$", re.I)
 _TIT_ATO = re.compile(r"ratific|\bato de (?:inexig|dispensa)", re.I)
 _FORA = re.compile(r"minuta|parecer|checklist|nota de autoriza", re.I)
 _RATIFICO = re.compile(r"\bratifico\b[^.]{0,80}(?:dispensa|inexigib|contratac)")
 _REFEITO = re.compile(r"\bretific|sem efeito|republica|convalid")
 _AUTORIZO = re.compile(r"\bautorizo\b[^.]{0,120}(?:contratac|dispensa|inexigib|despesa|aquisic)")
+_PNCP = re.compile(r"ato que autoriza a contratacao direta\b.{0,900}?\bdata de divulgacao no pncp:? (\d{2}/\d{2}/\d{4})")
 _ASS = re.compile(r"assinado eletronicamente por .{3,160}?,?\s*em\s+(\d{2}/\d{2}/\d{4})")
 _FECHO = re.compile(r"(?:rio de janeiro|niteroi)\s*,\s*(\d{1,2})\s+(?:de\s+)?" + C.MES + r"\s+(?:de\s+)?(20\d{2})")
 _DESPACHO_DE = re.compile(r"\bde (\d{2}/\d{2}/20\d{2})\b")
@@ -62,8 +64,10 @@ def ler(texto: str, processo: str = "") -> dict | None:
 
 
 def autorizacao(texto: str):
-    """Data da assinatura de quem autoriza a contratação ou a despesa, ou None."""
+    """Data da assinatura de quem autoriza a contratação ou a despesa, ou em que o PNCP divulgou o ato que autoriza a contratação direta; ou None."""
     t = C.norm(texto)
+    if m := _PNCP.search(t):
+        return C.data_br(m[1])
     return _assinatura(t) if _AUTORIZO.search(t) else None
 
 
