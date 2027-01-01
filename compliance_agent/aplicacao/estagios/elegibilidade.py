@@ -232,6 +232,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.emergencia_para_data_marcada": {"ob_siafe": "execucao"},
     "padrao.contrato_acima_do_ato": {"ob_siafe": "execucao"},
     "padrao.aditivo_antes_do_parecer": {"ob_siafe": "execucao"},
+    "padrao.mesma_conta_bancaria": {"ob_siafe": "execucao"},
     "padrao.mesma_equipe_em_dois_contratos": {"ob_siafe": "execucao"},
     "padrao.autorizo_depois_da_ob": {"ob_siafe": "execucao"},
     "padrao.errata_sem_reabrir_prazo": {"ob_siafe": "execucao"},
