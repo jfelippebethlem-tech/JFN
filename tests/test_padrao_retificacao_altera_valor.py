@@ -67,3 +67,28 @@ def test_apostila_que_fixa_novo_valor_sem_onde_se_le():
                 "O valor permanece inalterado em R$ 1.792.250,00",
                 "Retificação do valor da nota fiscal presente na cláusula primeira, que passa a ser: R$ 377.576,44"):
         assert not fixa_novo_valor(nao), nao
+
+
+def test_negativo_retificacao_que_mantem_o_valor_e_so_o_detalha():
+    """01/01/2027, lido no original: IVB × NTSEC (SEI-080004/002339/2026, 143839236) e GSI × CS Brasil (430002/002573/2026, 146327895)."""
+    assert onde_le_leia_se("Onde se lê: o CONTRATANTE deverá pagar o montante anual atualizado do contrato de R$ 316.379,61. Leia-se: o valor total do "
+                           "Contrato passará para R$ 316.379,61, devendo pagar o montante anual de R$ 41.949,72.") == []
+    assert onde_le_leia_se("Termo de Apostilamento. Onde se Lê: o valor mensal do Contrato nº 020/2023 passa para R$ 135.499,00. Leia-se: passando o valor "
+                           "mensal de R$ 130.368,00 para R$ 135.499,00. Totalizando o reajuste em R$ 61.572,00.") == []
+    r = onde_le_leia_se("Onde se lê: valor total do contrato R$ 29.344,44. Leia-se: valor total do contrato R$ 95.898,84, com parcela de R$ 29.344,44.")
+    assert r and r[0]["aumenta"]                                                   # valor maior aparece: continua achado
+
+
+def test_negativo_numero_mal_digitado_que_so_ganha_o_algarismo():
+    """INEA (070002/017278/2026, 137017613): «R$ 71.443.87,35» → «R$ 71.443.387,35»; SEIOP (330001/000562/2024, 82474100): «R$ 1.00.358,32»."""
+    assert onde_le_leia_se("Onde lê-se: Dá-se ao termo aditivo o valor de R$ 18.207.938,16, totalizando o contrato o valor de R$ 71.443.87,35. Leia-se: Dá-se "
+                           "ao termo aditivo o valor de R$ 18.207.938,16, totalizando o contrato o valor de R$ 71.443.387,35.") == []
+    assert onde_le_leia_se("Onde lê-se: 19ª medição do Contrato nº 060/2022, valor de R$ 1.00.358,32. Leia-se: 19ª medição, valor de R$ 1.000.358,32.") == []
+
+
+def test_negativo_errata_de_edital_na_pagina_do_diario():
+    """IVB × Brasvip (080004/002452/2026, 145047739): a página do Diário Oficial traz, ao lado do aditivo, a errata do edital dos Bombeiros."""
+    edital = ("FICA ALTERADO O ANEXO II (Minuta contratual) DO EDITAL ONDE SE LÊ: 5.1 O preço total do Contrato é de R$ 3.432.030,00. LEIA-SE: 5.1 O preço "
+              "total do Contrato é de R$ 3.876.469,21.")
+    assert onde_le_leia_se(edital) == []
+    assert onde_le_leia_se(edital.replace("DO EDITAL", "DO CONTRATO"))
