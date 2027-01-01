@@ -277,6 +277,24 @@ def test_sensores_de_fila_e_tendencia_no_pg(con):
     assert t.valor is not None and t.rotulos["pontos"] == 3
 
 
+def test_a_fila_elegivel_e_lida_uma_vez_por_ciclo(con):
+    """01/01/2027: contagem, idade e percentis saíam de duas leituras da mesma fila de 1,3 milhão; a primeira levou 22 s sob carga."""
+    con.execute("INSERT INTO jobs(tipo, chave, estado, disponivel_em) VALUES ('x', 'x:1', 'fila', now() - interval '2 hours'), "
+                "('y', 'y:1', 'fila', now() - interval '1 hour'), ('y', 'y:2', 'fila', now() + interval '1 hour')")
+    lidas = []
+
+    class Espia:
+        def execute(self, sql, *a):
+            lidas.append(sql)
+            return con.execute(sql, *a)
+    v = {x.nome: x for x in S.g_fila(S.Ctx(no="vm1", con=Espia(), agora=datetime.now(timezone.utc))) if "por_tipo" not in x.nome}
+    assert sum("disponivel_em <= now()" in q and "'fila'" in q for q in lidas) == 1
+    assert v["fila.elegiveis"].valor == 2 == v["fila.espera_p95_s"].rotulos["jobs"] and 7100 <= v["fila.idade_max_s"].valor <= 7300
+    con.execute("DELETE FROM jobs")
+    v = {x.nome: x for x in S.g_fila(S.Ctx(no="vm1", con=con, agora=datetime.now(timezone.utc)))}
+    assert v["fila.elegiveis"].valor == 0 == v["fila.idade_max_s"].valor and v["fila.idade_max_s"].rotulos == {"fila_vazia": True}
+
+
 def test_passo_que_quebra_dentro_do_script_aparece(tmp_path):
     h = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     raiz, tmp_path = tmp_path, tmp_path / "data"
