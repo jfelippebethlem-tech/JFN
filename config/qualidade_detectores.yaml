@@ -5699,6 +5699,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.inss_da_nota_nao_retido:
+    modulo: compliance_agent/padroes/inss_da_nota_nao_retido.py
+    simbolo: varrer
+    afirma: INSS declarado na nota fiscal, ausente das retenções da liquidação e pago junto na Ordem Bancária
+    fonte:
+    - data/sei_arquivo (notas de liquidação e notas fiscais)
+    - compliance.db/ob_orcamentaria_siafe (valor pago por NL)
+    grava: data/padroes/inss_da_nota_nao_retido.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_inss_da_nota_nao_retido.py::test_positivo_inss_declarado_e_nao_retido
+    controle_negativo: tests/test_padrao_inss_da_nota_nao_retido.py::test_negativo_retido_base_de_calculo_e_outro_tributo_na_linha
+    hipoteses_inocentes:
+    - hipotese: INSS retido por outra base ou em outra NL do processo
+      excluida_por: compliance_agent/padroes/inss_da_nota_nao_retido.py:falta
+    - hipotese: Desconto feito na Ordem Bancária
+      excluida_por: compliance_agent/padroes/ir_da_nota_nao_retido.py:pela_ob
+    - hipotese: Base de cálculo, COFINS ou IR lidos como INSS
+      excluida_por: compliance_agent/padroes/inss_da_nota_nao_retido.py:inss_da_nota
+    - hipotese: Recolhimento por outra via, compensação em nota seguinte ou decisão judicial
+      excluida_por: null
+    dominio: 'Processo com NL do SIAFE e nota fiscal com INSS legíveis (compliance_agent/padroes/inss_da_nota_nao_retido.py:_do_processo)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/inss_da_nota_nao_retido.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.ir_da_nota_nao_retido:
     modulo: compliance_agent/padroes/ir_da_nota_nao_retido.py
     simbolo: varrer

@@ -1,0 +1,19 @@
+id: inss_da_nota_nao_retido
+nome: INSS declarado na nota e não retido no pagamento
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-260005/008221/2024
+  caso: Nota de R$ 5.983.878,53 declara R$ 329.113,32 de INSS; a liquidação só reteve o IR e a Ordem Bancária saiu com o INSS dentro
+norma:
+  - Lei 8.212/1991, art. 31 (retenção de 11% por quem contrata)
+  - IN RFB 2.110/2022, arts. 110 a 130
+  - Lei 14.133/2021, art. 121, § 2º
+sinal: >
+  Nota de Liquidação com INSS a reter nas notas, sem esse valor entre as retenções. Forte: a Ordem Bancária daquela NL saiu sem o desconto, ao centavo, e a
+  soma é de R$ 1.000 ou mais. Médio: valor menor, prestadora do Simples ou Ordem Bancária que não fecha. Fraco: ainda não paga.
+explicacoes_inocentes:
+  - "Recolhimento por outra via ou compensação em nota seguinte"
+  - "Decisão judicial que afasta a retenção"
+  - "Base de cálculo lida como imposto, COFINS ou IR na linha do INSS, INSS retido em outra NL (excluídos por código)"
+controle_positivo: SEI-260005/008221/2024 — 2024NL02856, 2024OB05391 de R$ 5.912.071,99
+controle_negativo: SEI-330001/001611/2024 — base de R$ 1.155.554,60, com R$ 127.111,01 retidos
