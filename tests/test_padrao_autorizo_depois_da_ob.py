@@ -79,3 +79,43 @@ def test_despacho_datado_antes_da_ob_baixa_um_degrau():
 
 def test_negativo_data_de_assinatura_impossivel_nao_conta():
     assert M.ler(FES.format("2024NL09917", "6.000.000,00") + ASS.format("27/01/2222")) is None
+
+
+TED = ("Aviso de lançamento G3350904460011901 {} Agência 2234-9 Conta corrente 292237-1INSTITUTO P M E R JANEIRO Data {} Valor R$ {} D Importe referente a TED "
+       "Transf.Eletr.Disponiv, 403 0001, documento 110.603, lote 13105, lançado a débito em sua conta corrente, na data acima.")
+IPEM = "À DIRAF, com base no posicionamento favorável pela Auditoria Interna, AUTORIZO dar prosseguimento ao pagamento em objeto. " + \
+       "Documento assinado eletronicamente por Fulano de Tal, Presidente, em {}, às {}, conforme horário oficial de Brasília"
+
+
+def _debito(emitido, dia, valor):
+    return {**M.ler_debito(TED.format(emitido, dia, valor)), "doc": "aviso"}
+
+
+def test_debito_no_banco_antes_do_autorizo_e_forte_mesmo_com_um_dia():
+    """IPEM (SEI-150014/001110/2026, 135964135 × 135833472): TED em 03/07/2026, autorizo em 06/07. A OB só estaria a um dia útil; o dinheiro já tinha saído."""
+    d = _d(IPEM.format("06/07/2026", "12:17"))
+    deb = _debito("06/07/2026 07:50:58", "03/07/2026", "47.000,00")
+    assert deb["dia"] == date(2026, 7, 3) and deb["valor"] == 47000.0
+    ob = [_ob("2026NL00530", date(2026, 7, 3), 47000.0)]
+    assert M.julgar([d], ob) == []
+    (r,) = M.julgar([d], ob, [deb])
+    assert r["grau"] == "forte" and r["debito"]["doc"] == "aviso"
+
+
+def test_debito_no_mesmo_dia_so_com_a_hora_do_aviso_antes_da_assinatura():
+    """SEI-150014/000921/2026: aviso impresso às 10:42, autorizo assinado às 14:43 do mesmo 02/06/2026."""
+    d = _d(IPEM.format("02/06/2026", "14:43"))
+    ob = [_ob("2026NL00414", date(2026, 6, 2), 61001.0)]
+    (r,) = M.julgar([d], ob, [_debito("02/06/2026 10:42:02", "02/06/2026", "61.900,00")])
+    assert r["grau"] == "forte"
+    assert M.julgar([d], ob, [_debito("02/06/2026 16:05:00", "02/06/2026", "61.900,00")]) == [], "impresso depois: não prova a ordem"
+    assert M.julgar([d], ob, [_debito("03/06/2026 08:00:00", "02/06/2026", "61.900,00")]) == []
+
+
+def test_debito_de_outro_valor_ou_com_autorizo_anterior_nao_conta():
+    d = _d(IPEM.format("06/07/2026", "12:17"))
+    ob = [_ob("2026NL00530", date(2026, 7, 3), 47000.0)]
+    assert M.julgar([d], ob, [_debito("06/07/2026 07:50:58", "03/07/2026", "899,00")]) == []
+    cedo = _d(IPEM.format("02/07/2026", "12:17"))
+    assert M.julgar([d, cedo], ob, [_debito("06/07/2026 07:50:58", "03/07/2026", "47.000,00")]) == []
+    assert M.ler_debito("Comprovante de entrega. Data 03/07/2026 Valor R$ 47.000,00") is None
