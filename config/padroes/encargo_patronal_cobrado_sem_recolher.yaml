@@ -1,0 +1,22 @@
+id: encargo_patronal_cobrado_sem_recolher
+nome: INSS patronal cobrado no preço e sem recolhimento nos autos
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-420001/004990/2025
+  caso: associação que se declara imune à cota patronal cobra INSS de 20% por posto; a guia de 08/2025 traz só a parte do empregado
+norma:
+  - Lei 8.212/1991 arts. 22 e 31 (cota patronal e retenção de 11%)
+  - Lei Complementar 187/2021 (imunidade) e Lei Complementar 123/2006 art. 13 (Simples)
+  - Lei 14.133/2021 art. 11, III (evitar sobrepreço)
+  - Lei 4.320/1964 art. 63 (liquidação pelo que é devido)
+sinal: >
+  No mesmo processo, composição de custo da contratada com INSS a 20% e guia federal dela com o código 1082 e sem a cota patronal (1138, 1646) nem terceiros.
+  Forte: a composição também cobra terceiros, que não se abatem da retenção de 11%. Médio: só os 20%.
+explicacoes_inocentes:
+  - "Outra guia do mesmo mês que não foi juntada"
+  - "Crédito da retenção de 11% que zera a patronal"
+  - "Desoneração da folha, com contribuição sobre a receita em guia à parte"
+  - "Empresa que mostra a patronal em outro processo do acervo (excluído)"
+  - "Pesquisa de preços ou planilha de outra empresa (excluído)"
+controle_positivo: SEI-420001/004990/2025 — proposta 116679409 × guia 116679419
+controle_negativo: SEI-080002/007288/2025 — recibo da DCTFWeb 99287900 com R$ 1.510.085,96 de patronal

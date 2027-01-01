@@ -1,0 +1,21 @@
+id: marcacao_de_quadra_pela_area_cheia
+nome: Pintura das linhas da quadra medida pela área do piso inteiro
+familia: obra_execucao_medicao
+origem:
+  processo: SEI-260005/002605/2026
+  caso: FAETEC Nova Friburgo, 39ª medição, 37,80 m × 25,20 m = 952,56 m² de «marcação de quadra», R$ 68.889,13
+norma:
+  - Lei 4.320/1964 art. 63 (liquidação pelo serviço prestado)
+  - Lei 14.133/2021 arts. 117 e 140 (fiscalização e recebimento); Lei 8.666/1993 arts. 67 e 73 nos contratos do regime antigo
+  - Catálogo EMOP, itens 17.040.0020 e 17.040.0021 («medida pela área real de pintura»)
+sinal: >
+  Memória de cálculo dos itens 17.040.0020 ou 17.040.0021 com comprimento e largura de 5 m ou mais na mesma linha. Forte: 100% dessa área. Médio:
+  percentual redondo arbitrado sobre ela.
+explicacoes_inocentes:
+  - "Pintura colorida das áreas internas da quadra lançada neste item por falta de outro"
+  - "Percentual tirado de levantamento das linhas que não está nos autos"
+  - "Estorno em medição posterior"
+  - "Item previsto na planilha e não medido no mês (excluído)"
+  - "Pintura do piso inteiro em item próprio, 17.040.0024 (excluído)"
+controle_positivo: SEI-260005/002605/2026 — anexo da 39ª medição, documento 128108826
+controle_negativo: tests/test_padrao_marcacao_de_quadra_pela_area_cheia.py — linha de 260 m × 5 cm
