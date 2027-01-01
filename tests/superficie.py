@@ -45,6 +45,7 @@ PAINEL_V2_ROTAS = {
     "/api/universidades/bolsas": "jfn-site src/painel/vistas/universidades.js (Órgãos › Universidades)",
     "/api/credor_sem_beneficiario": "jfn-site src/painel/vistas/recebedor.js (Órgãos › Quem recebeu?)",
     "/api/materia/credor": "jfn-site src/painel/ui/materia.js (cena de todas as abas: siga o dinheiro)",
+    "/api/fluxo/motores": "jfn-site src/painel/vistas/motores.js (Sistema › Esteira: barra de metal, em dia e atrasados)",
     "/api/fluxo/evolucao": "jfn-site src/painel/vistas/esteira.js (Sistema › Esteira: evolução dos motores e filas)",
     "/api/fluxo/estagio/{eid}": "jfn-site src/painel/ui/estagio.js (Sistema › Esteira e Coletas: o toque no estágio)",
     "/api/fornecedores/explorador": "jfn-site src/painel/vistas/explorar.js (Fornecedores: a lista com todos os filtros)",

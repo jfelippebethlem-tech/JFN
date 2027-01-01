@@ -179,7 +179,7 @@ def _prazo(a, agora: datetime) -> datetime:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--exercicio", type=int, default=datetime.now().year - 1)
-    ap.add_argument("--exercicios", default="", help="vários anos (ex.: 2026,2025,2024): fila única por valor")
+    ap.add_argument("--exercicios", default="", help="vários anos (ex.: 2026,2025,2024), ou «todos» (do corrente até 2024): fila única por valor")
     ap.add_argument("--ate", default="04:40", help="não começa coleta nova depois deste horário (HH:MM)")
     ap.add_argument("--minutos", type=int, default=0, help="orçamento da passada (para entre UGs e entre fatias)")
     ap.add_argument("--max-ugs", type=int, default=3)
@@ -190,7 +190,8 @@ def main() -> int:
     a = ap.parse_args()
     tipos = [t.strip().upper() for t in a.tipos.split(",") if t.strip()]
     if a.exercicios:
-        exs = tuple(int(x) for x in a.exercicios.split(",") if x.strip())
+        from compliance_agent.siafe_agenda import exercicios_siafe2
+        exs = tuple(int(x) for x in (exercicios_siafe2() if a.exercicios == "todos" else a.exercicios).split(",") if x.strip())
         trabalho = fila_varios(exs, max_itens=a.max_ugs * len(tipos), tipos=tuple(tipos))
         if bj_vencido():
             trabalho.insert(0, {"ug": "TODAS", "tipo": "BJ", "exercicio": max(exs), "a_partir": None,

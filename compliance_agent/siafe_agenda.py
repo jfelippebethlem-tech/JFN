@@ -20,19 +20,27 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[1]
 JANELA_LIVRE = ("06:40", "22:40")
 FIM_DO_DIA = "23:15"
+
+
+def exercicios_siafe2(hoje: date | None = None) -> str:
+    """Os anos do SIAFE-Rio 2, do corrente até 2024 (2023 é bloqueado para a conta). 31/12/2026: a lista era fixa em 2026,2025,2024, e
+    nenhuma nota de 2027 seria colhida."""
+    return ",".join(str(a) for a in range((hoje or date.today()).year, 2023, -1))
+
+
 TAREFAS = {
     "gd": {"minutos": 45, "argv": ["-m", "compliance_agent.siafe_runner", "gd"]},
     "status": {"minutos": 80,
-               "argv": ["-m", "compliance_agent.siafe_status_ob", "--exercicios", "2026,2025,2024",
+               "argv": ["-m", "compliance_agent.siafe_status_ob", "--exercicios", exercicios_siafe2(),
                         "--max-dias", "14"]},
     "documentos": {"minutos": 100,
-                   "argv": ["tools/siafe_documento_sweep.py", "--exercicios", "2026,2025,2024", "--max-ugs", "12",
+                   "argv": ["tools/siafe_documento_sweep.py", "--exercicios", exercicios_siafe2(), "--max-ugs", "12",
                             "--tipos", "NE,NL,OBR,CT", "--ate", "23:15"]},   # OBR/CT: dono 19/11/2026, todas as UGs
 }
 

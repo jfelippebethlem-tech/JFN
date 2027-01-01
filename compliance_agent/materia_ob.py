@@ -130,6 +130,18 @@ def montar(con: sqlite3.Connection, ano: int) -> tuple[dict, bytes, bytes, list]
 
 
 
+PRIMEIRO_ANO = 2021                                # antes disso a base tem só 2 mil OB por ano, de poucos órgãos: não é o ano inteiro
+
+
+def anos_com_ob(con: sqlite3.Connection, hoje: date | None = None) -> list[int]:
+    """Os anos que têm cena, do mais novo ao mais velho. O corrente entra na 1ª OB paga (dono 31/12/2026: uma galáxia por ano)."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    paga = _ob_paga(con)
+    return [a for a in range((hoje or date.today()).year, PRIMEIRO_ANO - 1, -1) if con.execute(
+        f"SELECT 1 FROM ob_orcamentaria_siafe WHERE {paga} AND exercicio = ? AND data_emissao_iso BETWEEN ? AND ? AND valor > 0 LIMIT 1",
+        (a, f"{a}-01-01", f"{a}-12-31")).fetchone()]
+
+
 VERSOES = 6    # 22/12/2026: com 2, três trocas seguidas davam 404 a quem ainda carregava a cena (3,4 MB por versão)
 
 
@@ -261,7 +273,7 @@ def main(argv: list[str]) -> int:
     from compliance_agent.reporting.intel_base import moeda
     base = Path(__file__).resolve().parent.parent / "data" / "compliance.db"
     con = sqlite3.connect(f"file:{base}?mode=ro", uri=True)
-    ano = int(argv[0]) if argv else date.today().year
+    ano = int(argv[0]) if argv else anos_com_ob(con)[0]
     m = gerar(con, ano)
     print(f"materia {ano}: {m['n']} OB, R$ {moeda(m['total'])}, versão {m['versao']}")
     return 0 if m["n"] else 1

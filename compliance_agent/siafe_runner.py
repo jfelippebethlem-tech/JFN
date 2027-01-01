@@ -126,7 +126,7 @@ LOCK_TTL = 1800  # lock vence em 30min SEM heartbeat (recuperação de crash). P
 
 
 def _ano_corrente() -> int:
-    return datetime.now(timezone.utc).year
+    return datetime.now().year                 # hora local: em UTC o ano virava às 21h de 31/12
 
 
 logger = logging.getLogger(__name__)
@@ -201,6 +201,11 @@ def refresh_lock(quem: str | None = None) -> None:
         logger.warning("heartbeat do lock não atualizado (lock pode parecer órfão e ser roubado): %s", exc)
 
 
+def ano_ainda_fechado(res: dict) -> bool:
+    """O SIAFE ainda não abriu o exercício novo, ou abriu sem nenhuma OB: não é falha, é janeiro."""
+    return res.get("erro") in ("exercicio_indisponivel", "exercicio_bloqueado") or bool(res.get("ok")) and not res.get("n")
+
+
 @numa_sessao
 async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> dict:
     """Coleta incremental: pega as OBs mais novas da aba (sem filtro) do ano corrente e ingere.
@@ -214,7 +219,7 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
         _log(f"diário {ano}: iniciando (maxn={maxn})")
         ok_anterior = ultimo_ok_iso()      # lido ANTES de gravar este resultado — é a régua da lacuna
 
-        async def _coletar():
+        async def _coletar(ano):
             # BROWSER OCUPADO NÃO PODE MATAR O DIÁRIO CALADO. 21→24/10/2026: o dreno das 04:50 segurava o
             # browser do SIAFE até ~05:45, o `browser_lock_async` estourava aos 15 min e a exceção subia
             # crua — sem `gravar_ultimo`, sem Telegram. Quatro madrugadas sem OB e só o SLO (123 h) notou.
@@ -224,13 +229,24 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
                 return {"ok": False, "etapa": "browser_lock", "erro": "navegador_ocupado",
                         "detail": f"{e} — outra coleta SIAFE segurava o navegador"}
 
-        res = await _coletar()
+        res = await _coletar(ano)
+        virada = exercicio is None and datetime.now().month == 1
+        fechamento = None                      # em janeiro ainda entram OB do ano que acabou
+        if virada and ano_ainda_fechado(res):
+            _log(f"diário {ano}: exercício sem OB ou fechado ({res.get('erro') or 'vazio'}): colho {ano - 1}")
+            ano -= 1
+            res = await _coletar(ano)
+        elif virada and res.get("ok"):
+            fechamento = await _coletar(ano - 1)
+            if fechamento.get("ok"):
+                fechamento = M.ingerir(ano - 1, fechamento.get("header", []), fechamento.get("linhas", []))
+            _log(f"diário {ano}: fechamento de {ano - 1}: {fechamento.get('ingeridas', fechamento.get('erro'))}")
         if not res.get("ok") and res.get("etapa") == "navegacao":
             # 11/09/2026 05:00: 'tabela tblOBOrcamentaria não apareceu' com login OK — transitório do SIAFE
             # às 5 h (às 16 h a mesma navegação colheu 971). Uma 2ª tentativa custa 3 min; o alarme, um dia.
             _log(f"diário {ano}: navegação falhou ({res.get('detail')}) — 2ª tentativa em 90 s")
             await asyncio.sleep(90)
-            res = await _coletar()
+            res = await _coletar(ano)
         if not res.get("ok"):
             _log(f"diário {ano}: coleta falhou: {res}")
             gravar_ultimo(res)
@@ -256,7 +272,7 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
         for delta in dias_a_verificar(ok_anterior):   # ontem e anteontem — ou toda a lacuna desde o último OK
             d = (datetime.now(timezone.utc) - timedelta(days=delta)).strftime("%d/%m/%Y")
             try:
-                r = await M.coletar_por_data(ano, d)
+                r = await M.coletar_por_data(int(d[-4:]), d)       # em 1º de janeiro, ontem é do outro exercício
                 verif[d] = {"estouro": r.get("estouro"), "ingeridas": r.get("ingeridas")}
                 if r.get("estouro"):
                     _log(f"diário {ano}: ⚠️ dia {d} teve >1000 OBs — completado por subdivisão (+{r.get('ingeridas')})")
@@ -288,6 +304,7 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
         pos = await pos_coleta(ano, minutos) if minutos >= 5 else {"ok": True, "pulado": "sem tempo: o status e a GD têm rotina própria"}
         return {"ok": True, "exercicio": ano, "colhidas": res.get("n"),
                 "ingeridas": ing.get("ingeridas"), "total_tabela": ing.get("total_tabela"),
+                **({"fechamento_ano_anterior": fechamento} if fechamento is not None else {}),
                 "verificador_dias": verif, "correlacao_sei": corr, "favorecido_resumo": resumo_fav,
                 "pos_coleta": pos}
     finally:

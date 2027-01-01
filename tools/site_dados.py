@@ -265,6 +265,81 @@ def detalhe_estagio(eid: str) -> dict:
             "fora_do_alcance": sum(soma["restrito"].values()), "fonte": FONTE_MOTOR}
 
 
+_FEITOS_SEMPRE: dict = {"ate": None, "por_tipo": Counter()}              # soma guardada no processo: a conta inteira lê 2,7 mi de linhas (8 s)
+
+
+def _feitos_desde_o_inicio(con) -> Counter:
+    """Trabalhos concluídos por tipo desde que o motor nasceu (26/11/2026). A 1ª chamada conta tudo; as outras, só o que entrou depois."""
+    ate = con.execute("SELECT now() - interval '2 minutes'").fetchone()[0]             # quem fecha agora ainda pode gravar com hora anterior
+    desde = _FEITOS_SEMPRE["ate"]
+    linhas = con.execute("SELECT tipo, count(*) FROM jobs WHERE estado = 'feito' AND concluido_em <= %s AND concluido_em > "
+                         "coalesce(%s::timestamptz, '-infinity') GROUP BY tipo", (ate, desde)).fetchall()
+    soma = Counter(_FEITOS_SEMPRE["por_tipo"])
+    soma.update(dict(linhas))
+    _FEITOS_SEMPRE.update(ate=ate, por_tipo=soma)
+    return soma
+
+
+def prazo_do_motor(feitos_24h: int, esperando: int, trabalhando: bool, so_ia: bool, ia_fechada: bool) -> tuple[str, float | None]:
+    """(prazo, dias para zerar no ritmo das últimas 24 h). `esperando` = só o que já podia ter sido feito (o agendado para depois não atrasa).
+    em_dia: a espera cabe em um dia de trabalho. atrasado: não cabe. pausado: trabalho de IA com a cota fechada por ordem do dono."""
+    if not esperando:
+        return "em_dia", 0.0
+    if not feitos_24h:
+        return ("pausado" if so_ia and ia_fechada and not trabalhando else "atrasado"), None
+    dias = esperando / feitos_24h
+    return ("em_dia" if dias <= 1 else "atrasado"), round(dias, 1)
+
+
+def motores() -> dict:
+    """Quem trabalha agora, quem está em dia, quem está atrasado, e quantas tarefas existem, foram feitas e faltam, por estágio (dono
+    31/12/2026). total = feitas + faltam; faltam = na fila + em execução + falhas a consertar. Só SQL; sem PG = INDISPONÍVEL, nunca zero."""
+    try:
+        import psycopg
+
+        from compliance_agent.fluxo import fila, grafo
+        g = grafo.carregar()
+        con = fila.conectar()
+    except (ImportError, OSError, RuntimeError, psycopg.Error) as e:
+        return {"erro": f"motor inacessível ({type(e).__name__})", "motores": []}
+    try:
+        sempre = _feitos_desde_o_inicio(con)
+        recentes = {t: (d, q) for t, d, q in con.execute(
+            "SELECT tipo, count(*), count(*) FILTER (WHERE concluido_em > now() - interval '15 minutes') FROM jobs WHERE estado = 'feito' "
+            "AND concluido_em > now() - interval '24 hours' GROUP BY tipo")}
+        espera = {t: (n, d, r) for t, n, d, r in con.execute(
+            "SELECT tipo, count(*), count(*) FILTER (WHERE estado = 'fila' AND disponivel_em <= now()), count(*) FILTER (WHERE estado = "
+            "'reservado') FROM jobs WHERE estado IN ('fila', 'reservado') GROUP BY tipo")}
+        falhas = dict(con.execute("SELECT tipo, count(*) FROM jobs WHERE estado = 'quarentena' AND (erro_resumo IS NULL OR erro_resumo NOT "
+                                  "LIKE '[fora_de_alcance]%%') GROUP BY tipo").fetchall())
+        fechada = con.execute("SELECT EXISTS (SELECT 1 FROM interruptores WHERE chave = 'sem_assinatura' AND no IS NULL AND valor = '1')"
+                              ).fetchone()[0]
+        de_ia = {t for t, (_, d, _r) in espera.items() if d and t not in recentes and con.execute(
+            "SELECT 'llm' = ANY(recursos) FROM jobs WHERE estado = 'fila' AND tipo = %s AND disponivel_em <= now() LIMIT 1", (t,)).fetchone() == (True,)}
+    finally:
+        con.close()
+    tipos = {eid: [e.tipo] for eid, e in g.estagios.items()}
+    for nome, r in g.rotinas.items():
+        if r.estagio in tipos:
+            tipos[r.estagio].append(f"legado:{nome}")
+    out = []
+    for eid in sorted(tipos, key=lambda e: int(e[1:])):
+        ts = tipos[eid]
+        feitas, f24, f15 = sum(sempre[t] for t in ts), sum(recentes.get(t, (0, 0))[0] for t in ts), sum(recentes.get(t, (0, 0))[1] for t in ts)
+        fila_, vencidas, agora = (sum(espera.get(t, (0, 0, 0))[k] for t in ts) for k in range(3))
+        quebradas = sum(falhas.get(t, 0) for t in ts)
+        com_espera = [t for t in ts if espera.get(t, (0, 0, 0))[1]]
+        trabalhando = bool(agora or f15)
+        prazo, dias = prazo_do_motor(f24, vencidas, trabalhando, ts[0] in de_ia or bool(com_espera) and all(t in de_ia for t in com_espera), fechada)
+        out.append({"id": eid, "nome": g.estagios[eid].nome, "feitas": feitas, "faltam": fila_ + quebradas, "total": feitas + fila_ + quebradas,
+                    "falhas": quebradas, "feitos_24h": f24, "agora": agora, "trabalhando": trabalhando, "prazo": prazo, "dias": dias})
+    soma = {k: sum(m[k] for m in out) for k in ("feitas", "faltam", "total", "falhas", "feitos_24h")}
+    return {"motores": out, "geral": soma, "fonte": FONTE_MOTOR,
+            "recorte": "tarefas dos 18 motores desde 26/11/2026, quando o sistema atual começou. Trabalhando = com tarefa em execução ou concluída "
+                       "nos últimos 15 minutos. Em dia = o que espera cabe em um dia, no ritmo das últimas 24 horas. Entram tarefas novas todo dia, "
+                       "então a porcentagem pode descer"}
+
+
 def evolucao_motores(horas: int = 168) -> dict:
     """Evolução dos motores por hora (dono 19/12/2026: «coloque no painel a evolucao dos motores e medicao das filas
     deles»): por estágio nativo, jobs concluídos por hora (`fluxo.jobs`) e tamanho da fila (a série que o sensor E18

@@ -370,6 +370,24 @@ def api_fluxo_esteira():
     return JSONResponse(_cache_calc("fluxo_esteira:v1", 60, lambda: {**sistema(), "medido_em": _agora_iso()}))
 
 
+@router.get("/api/fluxo/motores")
+def api_fluxo_motores():
+    """Quem trabalha agora, quem está em dia ou atrasado, e tarefas no total, feitas e por fazer (`tools.site_dados.motores`). Só leitura;
+    120 s de cache. Banco fora do ar não vai ao cache."""
+    from rotas.investigacao import _cache_calc
+    from tools.site_dados import motores
+
+    def _medir():
+        d = motores()
+        if d.get("erro"):
+            raise RuntimeError(d["erro"])
+        return {**d, "medido_em": _agora_iso()}
+    try:
+        return JSONResponse(_cache_calc("fluxo_motores:v1", 120, _medir))
+    except RuntimeError as e:
+        return JSONResponse({"erro": str(e), "motores": []}, status_code=503)
+
+
 @router.get("/api/fluxo/estagio/{eid}")
 def api_fluxo_estagio(eid: str):
     """O que há por trás do número de um estágio da esteira (`tools.site_dados.detalhe_estagio`). Só leitura; 60 s de cache."""

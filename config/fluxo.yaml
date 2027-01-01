@@ -468,7 +468,7 @@ rotinas:
     timeout_s: 14400
     agenda:
     - cron: 10 3 * * *       # 31/12/2026: pedia só 2025, com 2026 inteiro sem NL em UG grande (180100: 23 mil citadas, 0 na base)
-      args: [--exercicios, '2026,2025,2024', --ate, '04:40', --max-ugs, '4']
+      args: [--exercicios, todos, --ate, '04:40', --max-ugs, '4']
     origem: [vm1-cron-siafe-documento-sweep-py, vm1-cron-siafe-documento-sweep-py-2]   # a -2 lia 2023, que o SIAFE 2 bloqueia para a conta (limites_de_fonte)
     recursos: [navegador]
     nos: [vm1]

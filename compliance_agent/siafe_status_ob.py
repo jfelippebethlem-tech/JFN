@@ -329,7 +329,7 @@ def rodar(exercicios=(2026, 2025, 2024), minutos: int = 80, max_dias: int = 12, 
     agora = agora or datetime.now()
     hoje, antigos_em = agora.date().isoformat(), _antigos_ja_foram()
     if antigos_em == hoje:
-        exercicios = [ex for ex in exercicios if int(ex) == agora.year]
+        exercicios = [ex for ex in exercicios if int(ex) == agora.year - (agora.month == 1)]      # em janeiro, o que está a caminho do banco é do ano que acabou
     res: dict
     if _na_janela(agora):
         res = {"ok": True, "pulado": f"janela do diário {JANELA_DIARIO[0]}–{JANELA_DIARIO[1]}"}
@@ -357,7 +357,8 @@ def main() -> None:
     import argparse
     import json
     ap = argparse.ArgumentParser(description="releitura de status das OBs não finais (vários exercícios)")
-    ap.add_argument("--exercicios", default="2026,2025,2024")
+    from compliance_agent.siafe_agenda import exercicios_siafe2
+    ap.add_argument("--exercicios", default=exercicios_siafe2())
     ap.add_argument("--minutos", type=int, default=80, help="orçamento da passada (para entre dias)")
     ap.add_argument("--max-dias", type=int, default=12)
     ap.add_argument("--fila", action="store_true", help="só mostra a fila (não abre o SIAFE)")
