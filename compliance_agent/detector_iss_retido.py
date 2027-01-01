@@ -397,7 +397,7 @@ _ROTULOS = (
     ("PIS", r"(?<!/)\bPIS(?:/PASEP)?\b(?!\s*/)"), ("COFINS", r"(?<!/)\bCOFINS\b(?!\s*/)"), ("CSLL", r"(?<!/)\bCSLL\b|CONTRIBUI[ÇC][ÕO]ES\s+SOCIAIS\s*-\s*RETID[AO]S"),
     ("INSS", r"\bINSS\b|RETIDO\s+CP\b|\bCP\s+RETIDO|CONTRIB(?:UI[ÇC][ÃA]O|\.)\s+PREVIDENCI[ÁA]RIA\s*-\s*RETIDA"), ("IRRF", r"\bIRRF\b|\bIR\b"),
     ("OUTRAS", r"OUTRAS\s+RETEN[ÇC][ÕO]ES(?!\s*:?\s*\n\s*PIS)"),
-    ("bruto", r"(?:VALOR|VL\.?)\s+(?:TOTAL\s+)?D[AEO]S?\s+(?:OPERA[ÇC][ÃA]O\s*/\s*)?SERVI[ÇC]OS?|(?:VALOR|VL\.?)\s*SERVI[ÇC]OS|VALOR\s+(?:TOTAL|BRUTO)\s+DA\s+NOTA(?:\s+FISCAL)?|VALOR\s+DA\s+OPERA[ÇC][ÃA]O\s*/\s*SERVI[ÇC]O"),
+    ("bruto", r"(?:VALOR|VL\.?)\s+(?:TOTAL\s+)?D[AEO]'?S?\s*(?:OPERA[ÇC][ÃA]O\s*/\s*)?SERVI[ÇC]OS?|(?:VALOR|VL\.?)\s*SERVI[ÇC]OS|VALOR\s+(?:TOTAL|BRUTO)\s+DA\s+NOTA(?:\s+FISCAL)?|VALOR\s+DA\s+OPERA[ÇC][ÃA]O\s*/\s*SERVI[ÇC]O"),
     ("liquido", r"(?:VALOR|VL\.?)\s+L[ÍI]QUIDO(?:\s+DA\s+N(?:FS-?E|OTA(?:\s+FISCAL)?))?"),
     ("iss", r"(?:VALOR|VL\.?)\s+(?:DO\s+)?ISS(?:QN)?\b|ISSQN\s+APURADO|(?<!AL[ÍI]QUOTA )(?<!C[ÁA]LCULO )\bISS\b(?=\s*\(R)"),
     ("x", r"DEDU[ÇC][ÕO]ES(?:\s+DA\s+BASE)?|DESC(?:ONTO|\.)\s*(?:IN)?COND(?:ICIONA(?:DO|L)|\.)|(?:BASE\s+DE\s+C[ÁA]LCULO|BC)(?:\s+(?:DO\s+)?ISS(?:QN)?)?|AL[ÍI]QUOTA(?:\s+(?:ISS|APLICADA))?"
@@ -412,17 +412,21 @@ _FEDERAIS = ("PIS", "COFINS", "CSLL", "INSS", "IRRF", "OUTRAS")
 
 def _casar_rotulos(seg: str) -> dict[str, list[float | None]]:
     """{rótulo: [valores]}: cada fila de k rótulos casa com os k primeiros valores seguintes; «*****» e «-» são None."""
-    out, fila, vals = defaultdict(list), [], []
-    fichas = [(m.lastgroup, m.group()) for m in _RE_FICHA.finditer(seg)] + [("fim", "")]
-    for tipo, s in fichas:
+    out, fila, vals, fim = defaultdict(list), [], [], 0
+    fichas = [(m.lastgroup, m.group(), m.start(), m.end()) for m in _RE_FICHA.finditer(seg)] + [("fim", "", 0, 0)]
+    for tipo, s, ini, pos in fichas:
         if tipo == "valor":
-            vals.append(_num(s) if s[0].isdigit() else None)
+            if not (vals and len(vals) >= len(fila) and re.search(r"[A-Za-zÀ-ú]{3}", seg[fim:ini])):        # depois de texto corrido, já não é coluna
+                vals.append(_num(s) if s[0].isdigit() else None)
+                fim = pos
             continue
         if vals:
             if len(vals) == 1:
                 fila = fila[-1:]                                            # valor solto é do rótulo que está colado nele
             if fila and len(vals) >= len(fila):
-                for r, v in zip(fila, vals):
+                for r, v, w in zip(fila, vals, vals[len(vals) - len(fila):]):
+                    if r == "iss_ret" and bool(v) != bool(w):               # sobra valor: um rótulo se perdeu no OCR e a coluna pode ser outra
+                        continue
                     out[r].append(v)
             fila, vals = [], []
         fila.append(tipo)

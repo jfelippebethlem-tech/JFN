@@ -629,3 +629,24 @@ def test_mesma_nota_em_duas_vias_conta_uma_vez(tmp_path):
             docs.append({"i": i, "titulo": f"Nota Fiscal - NF ({i})", "texto": f"texto/{i}.txt"})
         (tmp_path / "manifest.json").write_text(json.dumps({"docs": docs}), encoding="utf-8")
         assert len(D.ler_nfs_do_processo(tmp_path)[0]) == esperado
+
+
+_GESTAOISS_COLADA = """RETENÇÕES FEDERAIS PIS (R$) COFINS (R$) INSS (R$) IR (R$) CSLL (R$) Outras Retenções (R$) 0,00 0,00 0,00 0,00 0,00 0,00
+VALORES Valor dosServiços(R$) Deduções (R$) Desc. Cond. (R$) Desc. Incond. (R$) B.C. do ISS (R$) Aliquota ISS (%) ISS (R$) ISS Retido (R$)
+1.070.416,71 0,00 0,00 0,00 1.070.416,71 3,00 32.112,50 *****
+B.C. do IBS/CBS (R$) Aliquota IBS/CBS (%) Redução IBS/CBS (%) IBS (R$) CBS (R$) Valor Líquido (R$) Valor Total (R$)
+1.038.304,21 0,10/0,90 60,00/60,00 415,32 3.737,90 1.070.416,71 1.070.416,71"""
+
+
+@pytest.mark.parametrize("rotulo", ["Valor dosServiços(R$)", "Valor do's Serviços (R$)", "Va1or d0s Serviç0s (R$)"])
+def test_rotulo_estragado_pelo_ocr_nao_empurra_o_iss_para_iss_retido(rotulo):
+    """SEI-080002/018535/2026 (135938671) e 012906/2026 (136203529): «ISS Retido *****» e líquido igual ao bruto; não houve retenção."""
+    from compliance_agent.detector_iss_retido import extrair_nfs
+    assert not any(n["iss_retido_tomador"] for n in extrair_nfs(_GESTAOISS_COLADA.replace("Valor dosServiços(R$)", rotulo)))
+
+
+def test_valor_de_outro_texto_depois_da_fila_nao_derruba_a_leitura():
+    """SEI-050001/000337/2026, documento 139: o «Trib. aprox.» vem depois da fila e não é coluna dela."""
+    nota = """VALORES Valor dos Serviços (R$) ISS (R$) ISS Retido (R$) Valor Líquido (R$) Valor Total da Nota (R$)
+160.000,00 ***** ***** 160.000,00 160.000,00 OUTRAS INFORMAÇÕES Trib. aprox. R$ 21.520,00 Federal e R$ 3.568,00 Municipal."""
+    assert [(n["bruto"], n["iss_retido_tomador"]) for n in D.extrair_nfs(nota)] == [(160000.0, False)]
