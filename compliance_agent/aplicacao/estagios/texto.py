@@ -52,6 +52,7 @@ from pathlib import Path
 
 from compliance_agent.aplicacao.estagios import Contexto, ErroPermanente, Estagio, ForaDeAlcance
 from compliance_agent.aplicacao.estagios import arvore as A
+from compliance_agent.aplicacao.estagios import canal_espelho as CE
 from compliance_agent.dominio import documento_id as DI
 from compliance_agent.dominio import processo_id as PI
 from compliance_agent.fluxo.fila import Adiado, Resultado
@@ -251,17 +252,27 @@ def espelhar_varios(arquivos: list[Path], trazer: bool = False) -> bool:
     return True
 
 
+_CANAL: CE.Canal | None = None
+_RSYNC_DE_REDE = frozenset({10, 12, 30, 35, 255})      # conexão recusada, cortada ou no tempo; o resto é defeito (disco, permissão)
+
+
+def manter_canal_aberto() -> None:
+    """Neste processo os laterais seguem por um canal só. Para quem atende muitos documentos seguidos (`fluxo.corrente`)."""
+    global _CANAL
+    _CANAL = _CANAL or CE.Canal()
+
+
 def gravar_lateral(p: Path, dados: dict) -> str:
     """Grava aqui e, fora da VM-2 (JFN_NO), espelha o lateral nela — o estágio seguinte pode rodar lá; sem espelho
-    conferido (rsync falhou) não conta (RuntimeError)."""
+    conferido não conta: rede fora devolve o job à fila (`TextoIndisponivel`), outra falha é RuntimeError."""
     sha = gravar_local(p, dados)
     alvo = _espelho_texto(p) if os.environ.get("JFN_NO") not in (None, NO_CANONICO) else None
-    if alvo:
+    if alvo and not (_CANAL and _CANAL.enviar(*alvo, p.read_bytes())):
         r = subprocess.run(["rsync", "--checksum", "--mkpath", "--timeout=60", str(p), f"{alvo[0]}:{alvo[1]}"],
                            capture_output=True, text=True, timeout=180)
         if r.returncode != 0:
-            raise RuntimeError(f"lateral {p.name} não espelhado em {alvo[0]} (rsync rc={r.returncode}): "
-                               f"{r.stderr[-200:]}")
+            raise (TextoIndisponivel if r.returncode in _RSYNC_DE_REDE else RuntimeError)(
+                f"lateral {p.name} não espelhado em {alvo[0]} (rsync rc={r.returncode}): {r.stderr[-200:]}")
     return sha
 
 
