@@ -148,3 +148,15 @@ def test_falta_de_memoria_espera_em_vez_de_perder_a_janela(monkeypatch):
     monkeypatch.setattr(W, "_agora", lambda: datetime(2027, 1, 1, 4, 41))
     assert W._esperar_memoria(10.0, prazo, medir=lambda: 4.0, dorme=dormidas.append) is False
     assert W._esperar_memoria(0.01, prazo) is True                                               # lê o /proc desta máquina
+
+
+def test_ob_de_retencao_espera_todas_as_notas(tmp_path):
+    """01/01/2027: quase metade das horas ia para a OB de retenção, que nenhuma regra lê, com 518 mil notas de liquidação por coletar."""
+    p = tmp_path / "obr.db"
+    c = sqlite3.connect(p)
+    c.execute("CREATE TABLE ob_orcamentaria_siafe(ug_emitente,exercicio,status,valor,credor)")
+    c.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,2026,'Contabilizado',?,'11111111000101')", [("A", 900.0), ("B", 10.0)])
+    c.commit()
+    c.close()
+    f = W.fila_varios((2026,), db=p, max_itens=5, agora=datetime(2026, 12, 31, 10, 0), tipos=("NE", "NL", "OBR"))
+    assert [(x["ug"], x["tipo"]) for x in f] == [("A", "NE"), ("A", "NL"), ("B", "NE"), ("B", "NL"), ("A", "OBR")]
