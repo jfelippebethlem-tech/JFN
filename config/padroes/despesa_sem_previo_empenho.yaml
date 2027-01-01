@@ -11,9 +11,12 @@ sinal: >
   (a) Forte: a administração declara a despesa feita sem prévio empenho (justificativa / "efetuado sem seu prévio
   empenho" / "não existia o prévio empenho"); texto normativo ("é vedada a realização de despesa sem prévio empenho",
   "o art. 60 veda") excluído. (b) Médio: toda NE ORIGINAL do exercício juntada é posterior à NF mais antiga do
-  exercício (reforço posterior sozinho não acende).
+  exercício (reforço posterior sozinho não acende). (c) Médio: a própria NE original declara um período já encerrado, no todo ou em parte (até seis
+  meses, e há dez dias ou mais), quando foi emitida. (d) Médio: a NE original de diária é posterior ao fim da viagem que o formulário ou o relatório declara (01/01/2027).
 explicacoes_inocentes:
   - "NE global/estimativa no processo do contrato — (b) exige NE original juntada e nunca usa ausência como prova"
+  - "NE de anulação e nota fiscal cancelada, sem efeito ou substituída (01/01/2027: SEI-260002/000960/2026 e SEI-070002/005231/2026) — excluídas por código"
+  - "Viagem urgente, com pedido a posteriori justificado — não excluída"
   - "Reconhecimento de dívida (L4.320 art. 37) — rito próprio"
-controle_positivo: SEI-070002/004385/2024 (sei_cache 220); SEI-070002/004386/2024 doc 264
+controle_positivo: "SEI-070002/004385/2024 (sei_cache 220); SEI-070002/004386/2024 doc 264; SEI-050001/001570/2026 (diária: NE de 17/11, viagem de 02 a 16/11/2026); SEI-420001/002097/2026 (NE de 19/02 para janeiro e fevereiro)"
 controle_negativo: "Parecer jurídico 'é vedada a realização de despesa sem prévio empenho' (270131/000506/2023 doc 4); Cesgranrio 030001/047970/2026 tem NE original de 30/03/2026 anterior à NF de 04/05/2026 — não acende (b)"

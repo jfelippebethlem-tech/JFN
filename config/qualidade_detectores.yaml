@@ -5103,6 +5103,12 @@ detectores:
       excluida_por: null
     - hipotese: Reconhecimento de dívida (L4.320 art. 37) — rito próprio
       excluida_por: null
+    - hipotese: NE de anulação lida como original
+      excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:nes_dos_autos
+    - hipotese: Nota fiscal cancelada, sem efeito ou substituída
+      excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:nfs_dos_autos
+    - hipotese: Viagem urgente, com pedido de diária a posteriori justificado
+      excluida_por: null
     dominio: null
     fp_medida: null
     estado: ativo
