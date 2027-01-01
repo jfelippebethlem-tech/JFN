@@ -1,0 +1,19 @@
+id: cobertura_cobrada_sem_data
+nome: Plantão de cobertura cobrado a mais que as datas anotadas, ou mais plantões que dias no ciclo
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/016419/2024
+  caso: UPA Bangu, julho de 2024, planilha de medição 79688009 — 19 coberturas cobradas de um empregado, com 4 datas anotadas
+norma:
+  - "Lei 4.320/1964 art. 63, §1º, II, e §2º, III"
+  - "Lei 14.133/2021 art. 149"
+sinal: >
+  Na planilha de medição por pessoa, escala de 12 x 36, o empregado tem mais plantões de cobertura cobrados que datas anotadas, ou mais plantões que dias no ciclo.
+  Forte: 10 plantões sem data, ou 5 com alguém acima do ciclo. Médio: 5 sem data, ou alguém acima do ciclo. Fraco: 2 a 4 sem data.
+explicacoes_inocentes:
+  - "Anotação incompleta: a cobertura existiu e a data não foi escrita"
+  - "Dois turnos no mesmo dia"
+  - "Acerto de mês anterior"
+  - "Diarista, cujo plantão de fim de semana vale vários dias (excluído)"
+controle_positivo: SEI-080002/016419/2024 — planilha 79688009
+controle_negativo: tests/test_padrao_cobertura_cobrada_sem_data.py — datas bastantes, diarista, intervalo de datas, homônimo e ciclo de 21 a 20
