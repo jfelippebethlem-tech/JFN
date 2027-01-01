@@ -7,7 +7,9 @@ ninguém notava a falta. A triagem (R6) só pede a recaptura do que chega à qua
 
   medir     conta e grava data/originais_sem_lugar.json, lido pela automelhoria. Só leitura no banco.
   procurar  no it-campo, que tem o HD2: abre os pacotes guardados de cada processo e registra o que achar, pelo sha256. Só o que uma procura
-            COMPLETA não achou vira pedido de recaptura; guarda fora do ar não prova falta. Nada é apagado.
+            COMPLETA não achou vira pedido de recaptura; guarda fora do ar não prova falta. O achado vai ao E7, que grava o lugar definitivo
+            (`arquivamento`): a cópia do cache é passageira. 01/01/2027: a procura encheu o C: do it-campo e derrubou o Linux. Por isso para com menos
+            de 40 GB livres e tira do cache o que ela mesma trouxe (cópia do que está na guarda) ao fim de cada processo.
 
     python -m tools.originais_sem_lugar medir | procurar [--segundos 3000]
 """
@@ -22,6 +24,7 @@ import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
+LIVRE_MIN_GB = 40.0
 DIAS_SEM_RESPOSTA = 3          # pedido que o SEI não atendeu nesse prazo volta a ser cobrado
 SAIDA = RAIZ / "data" / "originais_sem_lugar.json"
 
@@ -46,6 +49,23 @@ def resumo(linhas) -> dict:
             "pedida_sem_resposta": sum(x[3] is not None and x[3] > DIAS_SEM_RESPOSTA for x in linhas)}
 
 
+def livre_gb() -> float:
+    """No it-campo o disco do Linux cresce dentro do C: do Windows: é o C: que acaba."""
+    import shutil
+    return min(shutil.disk_usage(d).free for d in (RAIZ, Path("/mnt/c")) if d.exists()) / 1e9
+
+
+def _arquivar(con, processo: str, doc_id: str, sha: str) -> None:
+    from compliance_agent.fluxo import grafo as G
+    from compliance_agent.fluxo.fila import enfileirar
+    g = G.carregar_grafo_cache()
+    c = g.contrato_do_estagio("E7")
+    enfileirar(con, "arquivar", f"arquivar:{processo}|{doc_id}|{sha[:16]}",
+               {**g.payload_do_estagio("E7"), "processo": processo, "doc_id": doc_id, "sha256": sha, "origem": "original_sem_lugar"},
+               prioridade=c["prioridade"], recursos=c["recursos"], volta=c["volta"], no_preferido=c["no_preferido"],
+               correlation_id="original_sem_lugar", reabrir=True)
+
+
 def _pedir(con, processo: str, docs: list[str]) -> None:
     from compliance_agent.aplicacao.estagios.arvore import MOTIVO_PERDIDO
     from compliance_agent.fluxo.triagem_quarentena import _reabrir_arvore
@@ -56,8 +76,9 @@ def _pedir(con, processo: str, docs: list[str]) -> None:
         _reabrir_arvore(con, processo)
 
 
-def procurar(con, linhas, guardados=None, pedir=_pedir, segundos: float = 3000, relogio=time.monotonic) -> dict:
-    """{achados, pedidos, incompletos, sem_tempo}, em documentos. O que já foi pedido não se procura de novo."""
+def procurar(con, linhas, guardados=None, pedir=_pedir, arquivar=_arquivar, segundos: float = 3000, relogio=time.monotonic,
+             livre=livre_gb) -> dict:
+    """{achados, pedidos, incompletos, sem_tempo, sem_espaco}, em documentos. O que já foi pedido não se procura de novo."""
     from compliance_agent.aplicacao.estagios import binario_onde as BO
     from compliance_agent.sinal_de_vida import pulsar
     if guardados is None:
@@ -66,23 +87,40 @@ def procurar(con, linhas, guardados=None, pedir=_pedir, segundos: float = 3000, 
     for p, d, sha, pedida in linhas:
         if pedida is None:
             por[p][sha].append(d)
-    r, fim = {"achados": 0, "pedidos": 0, "incompletos": 0, "sem_tempo": 0}, relogio() + segundos
+    r, fim = {"achados": 0, "pedidos": 0, "incompletos": 0, "sem_tempo": 0, "sem_espaco": 0}, relogio() + segundos
     for p, faltam in por.items():
         if relogio() > fim:
             r["sem_tempo"] += sum(map(len, faltam.values()))
             continue
+        if livre() < LIVRE_MIN_GB:
+            r["sem_espaco"] += sum(map(len, faltam.values()))
+            continue
+        comeco, trazidos, cheio = time.time(), [], False
         try:
             for f in guardados(p):
                 pulsar()
+                if Path(f).stat().st_ctime >= comeco and "/jfn-frio/conteudo/" in str(f):
+                    trazidos.append(Path(f))
+                if cheio := livre() < LIVRE_MIN_GB:
+                    break
                 sha = BO.sha256_arquivo(f)
                 if sha in faltam:
                     BO.registrar(con, sha, BO.no_atual(), f, "nuvem", Path(f).stat().st_size)
-                    r["achados"] += len(faltam.pop(sha))
+                    for d in (docs := faltam.pop(sha)):
+                        arquivar(con, p, d, sha)
+                    r["achados"] += len(docs)
+                    trazidos = [x for x in trazidos if x != Path(f)]        # o E7 ainda vai conferir esta cópia
                 if not faltam:
                     break
         except (OSError, RuntimeError, ValueError, LookupError) as e:      # a guarda não respondeu inteira: não prova falta
             print(f"{p}: procura incompleta: {type(e).__name__}: {str(e)[:160]}", file=sys.stderr)
             r["incompletos"] += sum(map(len, faltam.values()))
+            continue
+        finally:
+            for x in trazidos:
+                x.unlink(missing_ok=True)
+        if cheio:
+            r["sem_espaco"] += sum(map(len, faltam.values()))
             continue
         if docs := [d for ds in faltam.values() for d in ds]:
             pedir(con, p, docs)
