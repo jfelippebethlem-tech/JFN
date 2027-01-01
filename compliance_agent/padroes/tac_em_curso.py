@@ -135,8 +135,9 @@ def ja_apontados(con) -> set[str]:
 
 
 def _ultima_ob(con) -> date | None:
+    from compliance_agent.cruzamentos_intel import _ob_paga
     d = con.execute("SELECT max(substr(data_emissao, 7, 4) || substr(data_emissao, 4, 2) || substr(data_emissao, 1, 2)) FROM ob_orcamentaria_siafe "
-                    "WHERE data_emissao LIKE '__/__/____'").fetchone()[0]
+                    f"WHERE data_emissao LIKE '__/__/____' AND {_ob_paga(con)}").fetchone()[0]
     return C.data_ymd(d[:4], d[4:6], d[6:]) if d else None
 
 
