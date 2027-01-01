@@ -77,8 +77,25 @@ def test_achado_leve_no_mesmo_assunto_nao_desmente_a_regra():
     assert r["regras"]["despesa_sem_previo_empenho"]["confirmou"] == 1
 
 
-def test_toda_regra_do_mapa_existe():
-    assert R.regras_do_mapa() - {"pago_por_tac", "tac_em_curso"} <= {p.stem for p in (R.RAIZ / "config" / "padroes").glob("*.yaml")}
+def _de_arquivo():
+    return {p.stem for p in (R.RAIZ / "config" / "padroes").glob("*.yaml")}
+
+
+def test_toda_regra_de_codigo_tem_assunto_ou_e_da_unidade():
+    """Regra nova sem assunto ficaria fora da calibração sem ninguém saber (dono, 01/01/2027: «os detectores todos»)."""
+    from compliance_agent.sinais_regras import _PESSOAS
+    todas = _de_arquivo() | {r for d in _PESSOAS.values() for r in d}
+    assert sorted(todas - R.regras_do_mapa() - R.DA_UNIDADE) == []
+
+
+def test_regra_do_mapa_existe():
+    from compliance_agent.sinais_regras import _PESSOAS
+    conhecidas = _de_arquivo() | {r for d in _PESSOAS.values() for r in d} | set(R.TAC)
+    assert sorted(r for r in R.regras_do_mapa() - conhecidas if r.islower() and not r.startswith("e10.")) == []
+
+
+def test_regra_acesa_sem_assunto_e_dita():
+    assert R.cruzar([_l("1/2/2026")], {"1/2/2026": {"regra_nova_qualquer", "e10.c_sede_fachada"}})["sem_assunto"] == ["regra_nova_qualquer"]
 
 
 def test_nota_tem_processo_citacao_e_aviso_e_mascara_cpf():

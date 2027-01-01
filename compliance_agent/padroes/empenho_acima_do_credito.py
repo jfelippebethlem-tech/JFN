@@ -9,8 +9,8 @@ NORMA: Lei 4.320/1964 art. 59 (o empenho não pode exceder o limite dos crédito
 SINAL: o quadro atual do SIAFE-Rio traz seis números em ordem fixa (indisponível antes, disponível, pré-empenhado,
 bloqueado, valor da NE, saldo após), conferida no PDF da nota de origem. O saldo soma o indisponível, que pode ter
 qualquer sinal (positivo em 1/3 das notas). Só vale quadro em que disponível + indisponível − NE = saldo ao centavo.
-GRAU: medio = a NE, sozinha, passa do crédito disponível impresso; fraco = só o crédito indisponível deixa o saldo
-negativo. Nunca forte.
+GRAU: medio = a NE, sozinha, passa do crédito disponível impresso e o saldo fica abaixo de −R$ 1.000,00; fraco = só o crédito
+indisponível deixa o saldo negativo, ou o estouro é menor que isso. Nunca forte.
 EXPLICAÇÕES INOCENTES: contingenciamento posterior à dotação (por isso fraco); quadro calculado na impressão, depois de
 remanejamento; descentralização de crédito pendente. Anulação (a conta fecha somando) não entra.
 MEDIDO em 5.000 notas do acervo: o quadro atual fecha em 3.682 de 3.687; negativas, 67 (1,8%). O quadro antigo (até 2023) não
@@ -23,6 +23,7 @@ import re
 from compliance_agent.padroes import _aditivos_comum as C
 
 ID = "empenho_acima_do_credito"
+PISO = 1_000_00          # centavos. Saldo de −R$ 2,00 numa nota de R$ 1,00 (SEI-260006/053876/2026) é ajuste, não estouro: a perícia leu e nada viu
 _RE_TIT_NE = re.compile(r"nota\s+de\s+empenho|\bNE\b", re.I)
 _RE_VALOR = re.compile(r"-?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}(?!\d)")
 _RE_ANTIGO = re.compile(r"C\s?r\s?[ée]\s?d\s?i\s?t\s?o\s+d\s?i\s?s\s?p\s?o\s?n")
@@ -53,7 +54,7 @@ def quadro(texto: str) -> dict | None:
 def avaliar(q: dict | None) -> str | None:
     if not q or q["saldo"] >= 0:
         return None
-    return "medio" if q["valor"] > q["disponivel"] else "fraco"
+    return "medio" if q["valor"] > q["disponivel"] and q["saldo"] <= -PISO else "fraco"
 
 
 def _reais(c: int) -> str:

@@ -32,3 +32,10 @@ def test_negativo_conta_que_nao_fecha_anulacao_e_quadro_antigo_nao_sao_lidos():
     antigo = ("Saldo Dotação\nCrédito disponível Antes NE\nCrédito indisponível Antes NE\nValor do Empenho\nSaldo Após "
               "Empenho\n30.521,75\n0,00\n0,00\n27.431,75")
     assert quadro(antigo) is None and avaliar(None) is None
+
+
+def test_estouro_de_centavos_ou_de_poucos_reais_e_fraco():
+    """SEI-260006/053876/2026: nota de R$ 1,00, saldo de −R$ 2,00."""
+    from compliance_agent.padroes.empenho_acima_do_credito import avaliar
+    assert avaliar({"disponivel": -100, "indisponivel": 0, "valor": 100, "saldo": -200}) == "fraco"
+    assert avaliar({"disponivel": 0, "indisponivel": 0, "valor": 1_000_000, "saldo": -1_000_000}) == "medio"

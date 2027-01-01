@@ -29,27 +29,49 @@ RAIZ = Path(__file__).resolve().parents[1]
 SAIDA = DATA / "pericia_retorno.json"
 LIDO_INTEIRO = 0.9
 TAC = ("pago_por_tac", "tac_em_curso")
-_TEMPO = ("atesto_antes_do_periodo", "liquidacao_antes_do_fim_do_periodo", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
+_TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "liquidacao_antes_do_fim_do_periodo", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
           "ratificacao_depois_da_ob")
 _ENCARGO = ("darf_recolhido_com_multa_e_juros", "multa_de_tributo_recolhido_tarde", "juros_de_conta_paga_em_atraso")
 # ponto da rubrica (`periciar.EIXOS`) → regras que tratam do mesmo assunto. Ponto fora daqui ainda não tem regra.
 ASSUNTO = {
-    "O2": ("despesa_sem_previo_empenho", "empenho_depois_da_medicao", "obra_iniciada_antes_do_empenho", "valor_empenhado_antes_de_medir", "empenho_acima_do_credito"),
-    "O3": _TEMPO, "O5": _TEMPO, "X6": _TEMPO,
-    "O6": ("nota_paga_em_dois_processos", "memoria_de_calculo_nao_fecha", "mesmo_link_cobrado_duas_vezes", *_ENCARGO),
-    "O8": ("inss_da_nota_nao_retido", "ir_da_nota_nao_retido", "iss_declarado_retido_nao_retido", "encargo_patronal_cobrado_sem_recolher", *_ENCARGO),
-    "P1": ("preco_de_fonte_unica_interessada", "cotantes_ligados", "cotacoes_diferenca_fixa", "cobrado_igual_a_propria_cotacao"),
-    "P2": ("item_acima_de_todas_as_cotacoes", "kit_acima_do_estimado_etp", "item_medido_acima_do_contratado"),
-    "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "execucao_acima_do_valor_antes_do_aditivo", "aditivo_absorve_outro_lote"),
-    "P5": ("repactuacao_acima_da_convencao", "reajuste_pedido_fora_do_prazo"),
-    "X2": ("medicao_acima_do_ritmo", "memoria_de_calculo_nao_fecha", "item_medido_acima_do_contratado", "memoria_de_outra_medicao", "municipio_medido_fora_do_diario"),
-    "X5": ("diario_de_obra_copiado", "diario_gerado_antes_do_dia", "local_medido_sem_foto_nem_diario", "medicao_sem_verificacao_em_campo",
-           "mesma_medicao_em_duas_unidades", "abastecimento_valor_repetido", "parceria_parcela_sem_prova_de_execucao"),
-    "X7": ("desconto_do_imr_nao_aplicado",),
-    "S5": ("propostas_gemeas", "concorrentes_mesma_autoria", "concorrentes_mesmo_contato", "cotantes_ligados", "cotacoes_diferenca_fixa"),
-    "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc"),
+    "C3": ("ratificacao_depois_da_ob", "compra_fora_do_siafe", "contrato_acima_do_ato", "errata_sem_reabrir_prazo"),
+    "C4": ("errata_sem_reabrir_prazo", "EDITAL-PRAZO", "e10.prazo_edital"),
+    "C5": ("CLAUSULA-JULGADO", "fianca_de_quem_nao_e_banco"),
+    "C6": ("e10.p4_fracionamento_objeto",),
+    "J1": ("inexigibilidade_bem_comum", "obra_dentro_da_manutencao", "carona_aderente_vedado", "carona_acima_do_limite", "contrato_acima_do_ato"),
+    "J2": ("inexigibilidade_bem_comum",),
+    "J3": ("EMG-ESPEROU", "EMG-RECONTRATADA", "emergencia_para_data_marcada", "e10.emergencia_esperou", "e10.emergencia_recontratada",
+           "e10.tg_emergencial_incumbente"),
     "J4": ("aditivo_antes_do_parecer",),
+    "J5": ("obra_renovada_como_continuo", "acrescimo_colado_no_teto", "aditivo_absorve_outro_lote", "retificacao_altera_valor", "fianca_de_quem_nao_e_banco"),
+    "J7": ("conta_glosada_sem_devolucao", "tac_irregularidade"),
+    "O1": ("empenho_acima_do_credito",),
+    "O2": ("despesa_sem_previo_empenho", "empenho_depois_da_medicao", "obra_iniciada_antes_do_empenho", "valor_empenhado_antes_de_medir",
+           "empenho_acima_do_credito", "compra_fora_do_siafe"),
+    "O3": (*_TEMPO, "credor_sem_beneficiario", "e10.ob_paga_acima_liquidado"), "O4": ("tac_irregularidade",), "O5": _TEMPO, "X6": _TEMPO,
+    "O6": ("nota_paga_em_dois_processos", "memoria_de_calculo_nao_fecha", "mesmo_link_cobrado_duas_vezes", "consorcio_reparte_diferente",
+           "retificacao_altera_valor", "placa_cobrada_em_dois_contratos", "beneficio_para_conta_do_orgao", "e10.ob_paga_acima_liquidado", *_ENCARGO),
+    "O8": ("inss_da_nota_nao_retido", "ir_da_nota_nao_retido", "iss_declarado_retido_nao_retido", "encargo_patronal_cobrado_sem_recolher", "inss_socios", *_ENCARGO),
+    "P1": ("preco_de_fonte_unica_interessada", "cotantes_ligados", "cotacoes_diferenca_fixa", "cobrado_igual_a_propria_cotacao"),
+    "P2": ("item_acima_de_todas_as_cotacoes", "kit_acima_do_estimado_etp", "item_medido_acima_do_contratado", "reserva_tecnica_multiplicada"),
+    "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "execucao_acima_do_valor_antes_do_aditivo", "aditivo_absorve_outro_lote",
+           "faixa_de_volume_estendida"),
+    "P5": ("repactuacao_acima_da_convencao", "reajuste_pedido_fora_do_prazo"),
+    "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc", "diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "diretor_na_escala", "inss_socios"),
+    "S5": ("propostas_gemeas", "concorrentes_mesma_autoria", "concorrentes_mesmo_contato", "cotantes_ligados", "cotacoes_diferenca_fixa"),
+    "X2": ("medicao_acima_do_ritmo", "memoria_de_calculo_nao_fecha", "item_medido_acima_do_contratado", "memoria_de_outra_medicao",
+           "municipio_medido_fora_do_diario", "boletim_rateado_por_igual", "reserva_tecnica_multiplicada", "mesma_equipe_em_dois_contratos",
+           "marcacao_de_quadra_pela_area_cheia", "faixa_de_volume_estendida"),
+    "X3": ("despesa_estranha_ao_objeto", "compra_fora_do_siafe"),
+    "X4": ("atesta_e_recebe", "atesto_sem_cargo", "assina_pela_empresa", "diretor_na_escala"),
+    "X5": ("diario_de_obra_copiado", "diario_gerado_antes_do_dia", "local_medido_sem_foto_nem_diario", "medicao_sem_verificacao_em_campo",
+           "mesma_medicao_em_duas_unidades", "abastecimento_valor_repetido", "parceria_parcela_sem_prova_de_execucao", "mrosc_atesto_contra_relatorio",
+           "mrosc_execucao_igual_limiar", "boletim_rateado_por_igual", "despesa_estranha_ao_objeto"),
+    "X7": ("desconto_do_imr_nao_aplicado",),
 }
+# sinal da unidade ou do fornecedor, não do processo: o laudo de um processo não o confirma nem desmente
+DA_UNIDADE = {"conta_da_parceria_para_a_propria_osc", "e10.c_concentracao_nicho", "e10.c_sede_fachada", "e10.p5_emergencia_recorrente", "e10.r052_pe_na_porta",
+              "e10.tg_concentracao", "e10.tg_credor_estreante", "e10.tg_direta_salto", "e10.tg_ob_anulada", "e10.tg_pico_vespera", "e10.tg_tac_aceleracao"}
 
 
 def regras_do_mapa() -> set[str]:
@@ -98,7 +120,8 @@ def cruzar(laudos: list[dict], acesos: dict[str, set[str]], fracos: set[tuple[st
             else:
                 c["nao_viu"] += 1
                 c["conferir"].append(x["processo"])
-    return {"laudos": len(laudos), "graves": graves, "cobertos": cobertos, "por_assunto": dict(por.most_common()), "sem_regra": sem, "regras": regras}
+    vistas = {r for ac in acesos.values() for r in ac}
+    return {"sem_assunto": sorted(vistas - regras_do_mapa() - DA_UNIDADE), "laudos": len(laudos), "graves": graves, "cobertos": cobertos, "por_assunto": dict(por.most_common()), "sem_regra": sem, "regras": regras}
 
 
 def _graves(x: dict) -> list[dict]:
@@ -145,6 +168,15 @@ def ler(con) -> tuple[list[dict], dict[str, set[str]], set[tuple[str, str]]]:
                                (list(dig),)).fetchall():
         acesos.setdefault(dig[d], set()).add(r)
         if f < 2:
+            fracos.add((dig[d], r))
+    # os detectores do E10 têm tabela própria; ligam-se pelo processo único ou pelo vínculo com vários
+    for d, r, forte in con.execute(
+            f'SELECT p.d, e.regra_id, bool_or(a.estado = \'INDICIO\') FROM "{esq}".execucao_regra e JOIN "{esq}".achado a ON a.execucao_regra_id = e.id '
+            "CROSS JOIN LATERAL (SELECT regexp_replace(coalesce(e.processo, ''), '\\D', '', 'g') AS d UNION SELECT regexp_replace(coalesce(x->>'processo', ''), "
+            "'\\D', '', 'g') FROM jsonb_array_elements(coalesce(e.resultado->'vinculo_processo'->'processos', '[]'::jsonb)) x) p "
+            "WHERE a.status <> 'arquivado' AND a.estado IN ('INDICIO', 'INCERTO') AND p.d = ANY(%s) GROUP BY 1, 2", (list(dig),)).fetchall():
+        acesos.setdefault(dig[d], set()).add(r)
+        if not forte:
             fracos.add((dig[d], r))
     return laudos, acesos, fracos
 

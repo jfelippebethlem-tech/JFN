@@ -2602,6 +2602,29 @@ rotinas:
     - {cron: '35 4,16 * * *'}
     origem: [novo-20261224-assina-pela-empresa]
     efeito: {descricao: 'data/assina_pela_empresa.json regravado', log_contem: 'assina_pela_empresa: \{"itens"'}
+  originais_sem_lugar_medir:
+    estagio: E17
+    descricao: Documentos capturados cujo original nenhum índice sabe onde está (só conta; a automelhoria cobra)
+    comando: ['{py}', -m, tools.originais_sem_lugar, medir]
+    timeout_s: 900
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: 50 1,9,17 * * *}
+    origem: [dono-01-01-originais]
+    nos: [vm1]
+    efeito: {descricao: 'a contagem foi gravada', log_contem: 'originais_sem_lugar medir: \{"em": "[^"]+", "documentos": [0-9]+'}
+  originais_sem_lugar_procurar:
+    estagio: E17
+    descricao: 'Procura na guarda (HD2) o original sem lugar registrado, registra o que achar e pede ao SEI só o que não existe'
+    comando: ['{py}', -m, tools.originais_sem_lugar, procurar, --segundos, '5400']
+    nota: 'dono 01/01/2027: 1.447 documentos sem lugar; guarda fora do ar não conta como falta, e nada é apagado'
+    timeout_s: 7200
+    recursos: [disco]
+    agenda:
+    - {cron: 40 2,10,18 * * *}
+    origem: [dono-01-01-originais]
+    nos: [itcampo]
+    efeito: {descricao: 'a procura terminou e disse quantos achou e quantos pediu', log_contem: 'originais_sem_lugar procurar: .*"achados": [0-9]+, "pedidos": [0-9]+'}
   indice_binarios_vm2:
     estagio: E17
     descricao: 'Índice de onde está cada binário (vm2): registra arquivo novo e corrige o que mudou de conteúdo no mesmo caminho (23/12/2026: na VM-3, 8.874 linhas erradas e 10.055 arquivos fora do índice — «não está no disco» falso)'
