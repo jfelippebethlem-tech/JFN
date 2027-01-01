@@ -1733,6 +1733,18 @@ rotinas:
     origem: [nova-20261231]
     nos: [vm1]
     efeito: {descricao: 'as regras lidas foram publicadas em sinal_regra, com processo e prova', log_contem: 'sinais_regras: publicado \{"regras": [0-9]+, "processos": [1-9][0-9]*'}
+  pericia_retorno:
+    estagio: E14
+    descricao: Perícia → regras, vault e segundo cérebro (laudo grave vira nota e fato; achado × regra do mesmo assunto; sem IA)
+    comando: ['{py}', -m, compliance_agent.pericia_retorno, rodar]
+    timeout_s: 900
+    prioridade: 12
+    recursos: [cpu_leve]
+    agenda:
+    - {cron: 20 * * * *}
+    origem: [nova-20270101]
+    nos: [vm1]
+    efeito: {descricao: 'os laudos vigentes foram cruzados com as regras e gravados', log_contem: 'pericia_retorno: \{"laudos": [1-9][0-9]*, "graves": [0-9]+'}
   detector_clausula_julgado:
     estagio: E10
     descricao: Cláusula de edital do Estado contrária a julgado do TCU que já existia na publicação (regras por código, sem IA)
