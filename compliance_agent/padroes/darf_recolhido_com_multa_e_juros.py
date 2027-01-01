@@ -34,7 +34,7 @@ _CNPJ = re.compile(r"\b(\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})\b")
 _NUMERO = re.compile(r"\b(\d{2}\.?\d{2}\.?\d{5}\.?\d{7}-?\d)\b")
 _V = r"(?:" + C.MOEDA + r"|-)"
 _TOTAIS = re.compile(r"\bTotais ((?:" + _V + r" ){1,3}" + C.MOEDA + r")")
-_DECLARACAO = re.compile(r"\b\d{4} (MULTA (?:POR )?ATRASO (?:NA )?ENTREGA [\w/ -]{3,40}?) ((?:" + _V + r" ){0,3}" + C.MOEDA + r")", re.I)
+_DECLARACAO = re.compile(r"\b\d{4} (MULTA (?:POR )?ATRASO (?:NA )?ENTREGA [\w/() -]{3,40}?) ((?:" + _V + r" ){0,3}" + C.MOEDA + r")", re.I)
 _VENC = re.compile(r"Vencimento:? ?(\d{2}/\d{2}/\d{4})")
 
 

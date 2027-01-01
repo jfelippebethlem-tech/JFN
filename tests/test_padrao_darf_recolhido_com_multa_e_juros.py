@@ -47,3 +47,10 @@ def test_negativo_guia_em_dia_de_empresa_e_ja_medida_pela_irma():
     assert D.montar([{"processo": "SEI-1", "guias": [emp]}], NAT, set(), cob) == [] and cob["guia_de_empresa_ou_de_outro_ente"] == 1
     org = {**D.guia(VENCIDA), "doc": "doc 1"}
     assert D.montar([{"processo": "SEI-1", "guias": [org]}], NAT, {"SEI-1"}, cob) == [] and cob["ja_medido_pela_irma"] == 1
+
+
+def test_guia_so_da_multa_por_declaracao_em_atraso():
+    """Modelo SENDA 5.1: «5440 Multa por Atraso na Entrega (Maed) da DCTFWeb 483,22 483,22» — a guia inteira é multa."""
+    g = D.guia("Documento de Arrecadação de Receitas Federais 33.540.014/0001-57 UERJ Número do Documento 07.16.24051.6602086-6 "
+               "5440 Multa por Atraso na Entrega (Maed) da DCTFWeb 483,22 483,22 01 MAED Totais 483,22 483,22")
+    assert g["encargo"] == g["multa_declaracao"] == 483.22 and g["fecha"]
