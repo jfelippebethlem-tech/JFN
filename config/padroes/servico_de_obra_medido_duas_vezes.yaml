@@ -1,0 +1,22 @@
+id: servico_de_obra_medido_duas_vezes
+nome: Serviço de obra medido à parte e de novo dentro de outro item
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-260005/005464/2026
+  caso: Preparo da parede (selador e massa) medido com a mesma área da pintura cuja composição já traz selador e massa
+norma:
+  - Lei 4.320/1964 art. 63 (liquidação pelo que foi executado)
+  - Lei 14.133/2021 arts. 117 e 140 (fiscalização e recebimento)
+  - Catálogo de composições EMOP (descrição do que cada item inclui)
+sinal: >
+  Dois itens com quantidade, preço e total no mesmo boletim, um já incluído na descrição do outro: preparo da superfície e pintura com selador e massa;
+  caçamba com transporte e o mesmo entulho em t x km; andaime com a área total multiplicada de novo pelas peças. Forte: quantidades ou volumes iguais e inclusão
+  por inteiro, a partir de R$ 1.000,00. Médio: inclusão em parte, ou as mesmas paredes nas duas memórias com quantidades diferentes.
+explicacoes_inocentes:
+  - "Preparo de outra parede com a mesma área"
+  - "Caminhão com outro material do mesmo volume (terra, fresado)"
+  - "Andaime que fez várias viagens"
+  - "Estorno em medição seguinte"
+  - "Pintura sobre superfície já preparada, sem o preparo (excluída pela descrição do item)"
+controle_positivo: SEI-260005/001122/2026 — documento 125057074, entulho de 13,00 m³ e andaime de 27,00 m²
+controle_negativo: SEI-260005/012010/2025 — 15 boletins lidos, nenhum item repetido

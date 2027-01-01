@@ -5352,6 +5352,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.servico_de_obra_medido_duas_vezes:
+    modulo: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py
+    simbolo: varrer
+    afirma: Serviço de obra medido à parte e de novo dentro da composição de outro item do mesmo boletim
+    fonte:
+    - data/sei_arquivo (boletins e memórias de cálculo de medição)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/servico_de_obra_medido_duas_vezes.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_servico_de_obra_medido_duas_vezes.py::test_positivo_preparo_inteiro_ja_esta_na_pintura
+    controle_negativo: tests/test_padrao_servico_de_obra_medido_duas_vezes.py::test_negativo_preparo_e_pintura_que_nao_se_repetem
+    hipoteses_inocentes:
+    - hipotese: Pintura sobre superfície já preparada, sem o preparo
+      excluida_por: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:_preparo
+    - hipotese: Parte do entulho na caçamba e parte no caminhão
+      excluida_por: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:_entulho
+    - hipotese: Ida e volta do andaime
+      excluida_por: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:_andaime
+    - hipotese: Preparo de outra parede com a mesma área
+      excluida_por: null
+    - hipotese: Caminhão com outro material do mesmo volume
+      excluida_por: null
+    - hipotese: Estorno em medição seguinte
+      excluida_por: null
+    dominio: 'Boletim com preço, quantidade e total por item da EMOP, sem colunas de contrato e acumulado (compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:itens)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/servico_de_obra_medido_duas_vezes.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mesmo_link_cobrado_duas_vezes:
     modulo: compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py
     simbolo: varrer
