@@ -453,7 +453,7 @@ rotinas:
     concorrencia: [siafe_sessao]
     timeout_s: 5400
     agenda:
-    - {cron: '50 0,2,6-22/2 * * *'}      # sem a das 4h50: tomaria o navegador da diária das 5h
+    - {cron: '50 0,6-22/2 * * *'}      # sem a das 2h50 (1º/01/2027: tomava a janela da varredura das 3h10) nem a das 4h50 (a da diária)
     origem: [vm1-cron-siafe-drenar-capados-sh]
     recursos: [navegador]
     nos: [vm1]
@@ -1587,7 +1587,7 @@ rotinas:
     timeout_s: 3300
     concorrencia: [sei_rj_ip]
     agenda:
-    - {cron: '45 0-3,5-23 * * *'}        # sem a das 4h45: tomaria o navegador da diária das 5h
+    - {cron: '45 0-1,5-23 * * *'}        # das 3h10 às 5h o navegador é do SIAFE (1º/01/2027: a varredura esperou 20 min por esta)
     origem: [vm1-cron-sei-busca-credor-py]
     recursos: [navegador]
     nos: [vm1]
