@@ -86,3 +86,23 @@ def test_tesseract_roda_com_um_fio(monkeypatch):
     monkeypatch.delenv("OMP_THREAD_LIMIT")
     ocr_docs._tesseract_ok()
     assert os.environ.get("OMP_THREAD_LIMIT") == "1"
+
+
+def test_foto_de_celular_em_mpo_nao_derruba_a_captura():
+    """1º/01/2027: o tesseract recusa pelo rótulo do formato («MPO», foto de celular) e a captura do processo inteiro caía."""
+    import io
+
+    import pytesseract
+    from PIL import Image
+
+    from compliance_agent.sei import ocr_docs as O
+    buf = io.BytesIO()
+    Image.new("RGB", (60, 40), "white").save(buf, "MPO", save_all=True, append_images=[Image.new("RGB", (60, 40), "white")])
+    foto = Image.open(io.BytesIO(buf.getvalue()))
+    assert foto.format == "MPO"
+    with pytest.raises(TypeError):
+        pytesseract.pytesseract.prepare(foto)
+    assert pytesseract.pytesseract.prepare(O._para_tesseract(foto))[1] == "PNG"
+    jpg = Image.new("RGB", (4, 4))
+    jpg.format = "JPEG"
+    assert O._para_tesseract(jpg) is jpg

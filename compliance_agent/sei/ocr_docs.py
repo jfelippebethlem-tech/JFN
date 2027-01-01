@@ -192,12 +192,22 @@ def _ocr_tesseract(img, lang: str) -> str:
     return _ocr_tesseract_lido(img, lang)[0]
 
 
+def _para_tesseract(img):
+    """A imagem sem o rótulo de formato que o pytesseract recusa. 1º/01/2027: foto de celular («MPO», um JPEG com duas imagens) dava
+    TypeError e derrubava a captura do processo inteiro."""
+    import pytesseract
+    if (getattr(img, "format", None) or "PNG") in pytesseract.pytesseract.SUPPORTED_FORMATS:
+        return img
+    return img.convert("RGB").copy()          # a cópia não leva o rótulo: vai como PNG
+
+
 def _ocr_tesseract_lido(img, lang: str) -> tuple:
     """(texto, imagem que deu o texto, idioma) — o `_ocr_tesseract` dizendo QUAL das duas imagens (a pré-processada ou
     a crua) venceu, para a bbox sair da MESMA imagem do texto (E5, O8.5: o texto vinha da pré-processada e a bbox da
     crua, vazia ⇒ página com texto e sem bbox). Mesmo resultado de texto do `_ocr_tesseract`."""
     import pytesseract
 
+    img = _para_tesseract(img)
     alvo = _preprocess_para_ocr(img)
     try:
         saida = pytesseract.image_to_string(alvo, lang=lang) or ""
