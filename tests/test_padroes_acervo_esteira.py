@@ -169,3 +169,22 @@ def test_so_remonta_o_processo_que_mudou(tmp_path, monkeypatch, capsys):
     assert rodar() == (0, 1) and "1000005" in (arq / TAG / "manifest.json").read_text()
     (arq / TAG / "manifest.json").unlink()
     assert rodar() == (0, 1), "sem manifesto na réplica, monta"
+
+
+def test_pasta_vazia_ou_pela_metade_da_vm1_nao_esconde_o_processo_lido(tmp_path, capsys):
+    """1º/01/2027: 1.662 processos lidos pela esteira ficavam atrás de pasta vazia ou incompleta da VM-1."""
+    args, _, arq = _mundo(tmp_path)
+    (arq / TAG).mkdir()
+
+    def vm1(n):
+        (arq / TAG / "manifest.json").write_text(json.dumps({"captura_vazia": not n, "docs": [{"titulo": f"d{i}", "texto": f"texto/{i}"} for i in range(n)]}))
+    vm1(9)                                                                     # a VM-1 tem mais: fica a dela
+    assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["trocados_da_vm1"] == 0
+    assert len(json.loads((arq / TAG / "manifest.json").read_text())["docs"]) == 9
+    for n in (0, 1):
+        vm1(n)
+        (tmp_path / "lista").write_text("")
+        assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["trocados_da_vm1"] == 1
+        man = json.loads((arq / TAG / "manifest.json").read_text())
+        assert man["origem"] == "esteira" and len(man["docs"]) == 2 and (tmp_path / "lista").read_text().split() == [TAG]
+    assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["trocados_da_vm1"] == 0      # e continua sendo da esteira

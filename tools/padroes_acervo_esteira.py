@@ -4,7 +4,7 @@
 Os detectores de `compliance_agent/padroes` leem `data/sei_arquivo`, que não recebe processo novo desde o começo de
 dezembro: 3.965 dos 10.008 processos com texto da esteira (E4/E5) ficavam fora. Aqui cada um ganha, no formato que eles
 já leem, um manifesto e `texto/NNN_titulo.e4.json.txt`, que é LIGAÇÃO FÍSICA para o lateral (`sei/acervo_texto.bruto` o
-decodifica): nenhum texto é copiado. Processo que a VM-1 arquivou fica como está. Documento lido por OCR leva
+decodifica): nenhum texto é copiado. Processo que a VM-1 arquivou fica como está, se ela tiver ao menos tantos documentos com texto. Documento lido por OCR leva
 `ocr_motor`, e o número dele que ainda não foi conferido rebaixa o achado (`padroes/_comum.travar_ocr_ia`).
 
 Cada máquina guarda só o texto que ela leu. 31/12/2026: 194.292 documentos de 16.752 processos estavam na VM-2 ou na VM-3 e não no
@@ -111,6 +111,22 @@ def montar(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> i
     return len(novos)
 
 
+def esteira_tem_mais(tag: str, textos: list[Path], caches: list[Path], arquivo: Path) -> bool:
+    """A esteira leu mais documentos do processo do que a pasta da VM-1 tem. 1º/01/2027: 3.521 pastas de lá estão vazias desde
+    novembro («nada foi capturado») e tomavam o lugar do processo já lido: 1.662 processos e 115.194 documentos que regra nenhuma via."""
+    lidos = {m[1] for t in textos if (t / tag).is_dir() for f in os.listdir(t / tag)
+             if (m := re.fullmatch(r"sei_(\d+)\.[0-9a-f]+\.e[45]\.json", f))}
+    if not lidos:
+        return False
+    dela = sum((re.findall(r"\d{6,}", str(d.get("titulo") or "")) or [""])[-1] in lidos for d in documentos(tag, caches) or [])
+    try:
+        man = json.loads((arquivo / tag / "manifest.json").read_text(encoding="utf-8"))
+        da_vm1 = sum(bool(d.get("texto")) for d in (man.get("docs") if isinstance(man, dict) else man) or [])
+    except (OSError, ValueError):
+        da_vm1 = 0
+    return dela > da_vm1
+
+
 def em_dia(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> bool:
     """Nada do processo mudou desde que foi montado. 31/12/2026: a rodada relia os 25.516 (26 GB) e gastava 50 min antes da 1ª regra.
     Pelo `ctime`: o rsync preserva o mtime e esconderia o texto recém-chegado."""
@@ -130,13 +146,15 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     antes = set(a.lista.read_text(encoding="utf-8").split()) if a.lista.exists() else set()
     da_vm1 = {p.name for p in a.arquivo.iterdir()} - antes
+    da_vm1 -= (melhores := {t for t in da_vm1 if _TAG.fullmatch(t) and esteira_tem_mais(t, a.texto, a.cache, a.arquivo)})
     alvos = sorted({p.name for t in a.texto if t.is_dir() for p in t.iterdir() if _TAG.fullmatch(p.name)} - da_vm1)
     # a lista vai ANTES de montar: o que está nela o rsync da réplica não apaga (replica_sync.sh), e o que sai dela, sim
     a.lista.write_text("\n".join(alvos) + "\n", encoding="utf-8")
-    mudou = [t for t in alvos if not em_dia(t, a.texto, a.cache, a.arquivo)]
+    mudou = [t for t in alvos if t in melhores or not em_dia(t, a.texto, a.cache, a.arquivo)]
     n = [montar(t, a.texto, a.cache, a.arquivo) for t in mudou]
     print(json.dumps({"ev": "acervo_esteira", "iguais": len(alvos) - len(mudou), "processos": sum(bool(x) for x in n), "docs": sum(x or 0 for x in n),
-                      "sem_manifesto": n.count(None), "sem_texto": n.count(0), "da_vm1": len(da_vm1)}))
+                      "sem_manifesto": n.count(None), "sem_texto": n.count(0), "da_vm1": len(da_vm1),
+                      "trocados_da_vm1": len(melhores)}))
     return 0
 
 
