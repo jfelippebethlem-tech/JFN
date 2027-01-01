@@ -3,6 +3,7 @@
 # boas-vindas do Ubuntu — 190 processos por segundo em 2 núcleos, e o banco da fila mora lá. É um serviço à parte porque o
 # supervisor mata tudo que sobra no escopo do trabalho: uma conexão-mestra nascida dentro dele levaria as outras junto.
 # ~/.ssh/config do it-campo, em `Host vm2-ts`:  ControlMaster no  +  ControlPath ~/.ssh/cm-vm2
+# 1º/01/2027: a VM-3 usa a mesma unidade e o mesmo bloco; ela abria 164 conexões por minuto.
 # (sem o soquete, cada ssh abre a própria conexão, como antes). Na VM-2: deploy/vm2/ssh/60-jfn-sessoes.conf.
 [Unit]
 Description=JFN — conexão SSH compartilhada com a VM-2

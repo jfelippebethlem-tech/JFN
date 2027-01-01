@@ -1,0 +1,18 @@
+# Conexão única VM-3 → it-campo, como a jfn-ssh-vm2. 1º/01/2027, medido: cada cópia abria a sua, 3,2 s; pela mesma, 1,1 s. O Windows
+# aceita 10 sessões por conexão; da 11ª em diante o ssh abre a própria, sozinho.
+# ~/.ssh/config da VM-3 (com a pausa do it-campo ligada, não passa por aqui e o bloqueio de lá continua valendo):
+#   Match host it-campo,itcampo,100.75.118.110 exec "test ! -e ~/.it-campo-pausado"
+#     ControlMaster no
+#     ControlPath ~/.ssh/cm-itcampo
+[Unit]
+Description=JFN — conexão SSH compartilhada com o it-campo
+After=network-online.target
+
+[Service]
+ExecStartPre=/bin/rm -f %h/.ssh/cm-itcampo
+ExecStart=/usr/bin/ssh -N -o ControlMaster=yes -o ControlPath=%h/.ssh/cm-itcampo -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 it-campo
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
