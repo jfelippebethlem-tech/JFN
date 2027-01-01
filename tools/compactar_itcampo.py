@@ -26,6 +26,8 @@ from tools import itcampo_saude as I
 RAIZ = Path(__file__).resolve().parent.parent
 LIMITE_C_PCT = 80.0            # o mesmo limite de pressão do zelador
 FOLGA_MIN_GB = 60.0            # menos que isto não paga a parada do OCR
+FOLGA_MIN_CRITICO_GB = 20.0    # C: a 95% ou mais: 1º/01/2027 caiu de 51 para 28 GB livres em 6 h, com a rotina recusando 54 GB por serem menos de 60
+C_QUASE_CHEIO_PCT = 95.0
 C_CRITICO_PCT = 90.0           # daqui para cima, cheio e sem nada a devolver é falha: alguém tem de ver
 INTERVALO_H = 20.0             # no máximo uma parada por dia
 PRAZO_S = 2 * 3600
@@ -64,8 +66,9 @@ def decidir(m: dict, ultima: float, agora: float, sobra_gb: float = 0.0) -> str 
     29/12/2026, 187 dos 265 GB): sem descontar, o OCR pararia todo dia para devolver quase nada."""
     if m["c_pct"] < LIMITE_C_PCT:
         return f"C: em {m['c_pct']}% < {LIMITE_C_PCT:.0f}%"
-    if (novo := m["folga_gb"] - sobra_gb) < FOLGA_MIN_GB:
-        return f"só {novo:.1f} GB novos a devolver (mínimo {FOLGA_MIN_GB:.0f})"
+    minimo = FOLGA_MIN_CRITICO_GB if m["c_pct"] >= C_QUASE_CHEIO_PCT else FOLGA_MIN_GB
+    if (novo := m["folga_gb"] - sobra_gb) < minimo:
+        return f"só {novo:.1f} GB novos a devolver (mínimo {minimo:.0f})"
     if agora - ultima < INTERVALO_H * 3600:
         return f"compactado há menos de {INTERVALO_H:.0f} h"
     return None

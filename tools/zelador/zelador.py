@@ -135,6 +135,8 @@ LIMITE_VMS_PCT = 60.0
 PRESSAO_PCT = 80.0
 IDADE_PRESSAO_DIAS = 0.5
 CACHE_FRIO_PISO_DIAS = 3 / 24           # o job que pediu a cópia lê em minutos; antes disto ela não sai por tamanho
+# 1º/01/2027: com 17 GB por hora de entrada, 3 h de piso mantinham 60 GB no cache e o C: foi a 98%. Quase cheio, vale a carência do `alivio_disco`
+CACHE_FRIO_PISO_CHEIO_DIAS, QUASE_CHEIO_PCT = 4500 / 86400, 95.0
 RECONFERIR_ATE = 3                      # reenviar o repetido custa ~3 leituras dele (origem, gravação, conferência)
 RECONFERIR_PISO = 20_000_000            # pacote até aqui se relê num instante: sempre compensa não duplicar
 
@@ -824,6 +826,8 @@ def cache_do_frio(c: Ciclo, executar: bool) -> None:
         return
     if disco_pct(c.perfil.disco_alvo) >= pressao(c.perfil):
         dias = min(dias, IDADE_PRESSAO_DIAS)
+    cheio = disco_pct(c.perfil.disco_alvo) >= QUASE_CHEIO_PCT
+    piso = CACHE_FRIO_PISO_CHEIO_DIAS if cheio else CACHE_FRIO_PISO_DIAS
     renovar_abertos()
     n = total = 0
     ficam: list[tuple[float, int, Path]] = []
@@ -849,9 +853,9 @@ def cache_do_frio(c: Ciclo, executar: bool) -> None:
                 tirar(p, tam)
             else:
                 ficam.append((idade, tam, p))
-    sobra = sum(t for _, t, _ in ficam) - c.perfil.cache_frio_gb * 1e9 if c.perfil.cache_frio_gb else 0
+    sobra = sum(t for _, t, _ in ficam) - c.perfil.cache_frio_gb * (0.25 if cheio else 1) * 1e9 if c.perfil.cache_frio_gb else 0
     for idade, tam, p in sorted(ficam, key=lambda x: -x[0]):
-        if sobra <= 0 or idade <= CACHE_FRIO_PISO_DIAS:
+        if sobra <= 0 or idade <= piso:
             break
         if not aberto(p):
             tirar(p, tam)

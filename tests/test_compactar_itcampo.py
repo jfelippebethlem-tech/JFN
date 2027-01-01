@@ -17,6 +17,8 @@ def test_so_compacta_cheio_com_folga_e_uma_vez_por_dia():
     assert "a devolver" in C.decidir({**CHEIO, "folga_gb": 20.0}, 0, agora)
     assert "há menos de" in C.decidir(CHEIO, agora - 3600, agora)
     assert "novos a devolver" in C.decidir({**CHEIO, "folga_gb": 200.0}, 0, agora, sobra_gb=187.0)
+    assert C.decidir({**CHEIO, "c_pct": 97.2, "folga_gb": 241.0}, 0, agora, sobra_gb=208.0) is None          # quase cheio: 33 GB já pagam a parada
+    assert "mínimo 20" in C.decidir({**CHEIO, "c_pct": 97.2, "folga_gb": 220.0}, 0, agora, sobra_gb=208.0)
 
 
 def test_rotina_em_curso_adia_e_livre_segura_as_tres(tmp_path):

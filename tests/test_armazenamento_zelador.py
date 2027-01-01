@@ -2383,6 +2383,12 @@ def test_cache_do_frio_respeita_o_teto_e_poupa_o_que_acabou_de_chegar(amb, monke
     assert ficam(0) == set(idades)
     assert ficam(2.5e-6) == {"c.pdf", "d.pdf"}
     assert ficam(1e-9) == {"d.pdf"}
+    idades["d.pdf"] = 0.06                                                  # 86 min: com o C: quase cheio a carência cai de 3 h para 75 min
+    assert ficam(1e-9) == {"d.pdf"}
+    monkeypatch.setattr(Z, "disco_pct", lambda *_: 97.0)
+    idades["e.pdf"] = 0.04
+    (base / "e.pdf").write_bytes(b"x")
+    assert ficam(1e-9) == {"e.pdf"}
 
 
 def test_folga_do_vhdx_e_o_que_o_arquivo_ocupa_alem_do_conteudo(tmp_path):

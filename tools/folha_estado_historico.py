@@ -160,11 +160,16 @@ def main(argv=None) -> int:
             res = list(ex.map(lambda c: competencia(a.dir, c, mapa), pendentes))
     finally:
         salvar_mapa(a.dir, mapa)              # o CPF consultado não se pede de novo, nem se o mês falhou
+    # na virada do mês a competência nova ainda não foi publicada: não é falha, e o job volta no dia seguinte (1º/01/2027: 12/2026 deu 5 falhas e
+    # quarentena). No mês seguinte ela deixa de ser a última e volta a ser erro
+    espera = [r["competencia"] for r in res if r["competencia"] == passado and r.get("erro", "").startswith("partições")]
+    res = [r for r in res if r["competencia"] not in espera]
     ok = [r for r in res if "erro" not in r]
     feitas = sum(1 for c in todas if (a.dir / f"ok_{c}").exists())
     estado = "ok" if len(ok) == len(res) else "INCOMPLETO"
     print(f"folha_estado_historico: {estado} — nesta execução {len(ok)}/{len(res)} completas, {sum(r['linhas'] for r in ok)} linhas; "
-          f"histórico {feitas}/{len(todas)} competências; incompletas={[r['competencia'] for r in res if 'erro' in r]}")
+          f"histórico {feitas}/{len(todas)} competências; incompletas={[r['competencia'] for r in res if 'erro' in r]}"
+          + (f"; aguarda publicação={espera}" if espera else ""))
     with open(a.dir / "resumo.json", "w") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     return 0 if len(ok) == len(res) else 1           # incompleta = efeito falha, o job volta e refaz

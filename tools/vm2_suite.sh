@@ -39,7 +39,7 @@ for l in 1 2 3 4; do
   # o golden de rotas e do ambiente da VM-1, entao a falha delas e de CONTEXTO. Excluir e honesto;
   # coloca-las na base de falhas toleradas seria desliga-las, e a casa apertou essa regra em 06/08.
   # Elas continuam obrigatorias na VM-1, que e onde o contexto existe.
-  $PRIO timeout -k 60 1800 $PY -m pytest -q -rf -p no:randomly \
+  $PRIO timeout -k 60 3000 $PY -m pytest -q -rf -p no:randomly \
         --deselect tests/test_catraca_nao_pode_ser_tolerada.py \
         --deselect tests/test_lex_snapshot.py \
         --deselect tests/test_server_snapshot.py \

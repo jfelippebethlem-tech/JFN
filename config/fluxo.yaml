@@ -3328,7 +3328,7 @@ rotinas:
     descricao: Suíte de testes na VM-2 (3 em 3 h)
     comando: [bash, tools/vm2_suite.sh]
     nos: [vm2]
-    timeout_s: 3600
+    timeout_s: 12600      # 4 lotes de até 50 min; com 3600 nunca terminava e recomeçava (20 rodadas perdidas até 1º/01/2027)
     nota: timer OnUnitActiveSec=3h → 20 */3
     agenda:
     - {cron: 20 */3 * * *}

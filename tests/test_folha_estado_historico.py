@@ -92,3 +92,13 @@ def test_uma_pessoa_sem_resposta_com_a_api_no_ar_nao_descarta_o_mes(tmp_path, mo
     assert [x["cpf"] for x in linhas if x["nome"] == "P1-1"] == [""]
     monkeypatch.setattr(H, "MAX_SEM_RESPOSTA", 0)                        # muita gente muda = API doente: não marca
     assert "erro" in H.competencia(tmp_path, "2020-02", {}) and not (tmp_path / "ok_2020-02").exists()
+
+
+def test_so_a_ultima_competencia_pode_esperar_a_publicacao(tmp_path, monkeypatch, capsys):
+    """1º/01/2027: 12/2026 ainda não publicada deu cinco falhas e foi à quarentena."""
+    from datetime import date
+    h = date.today()
+    ultima = f"{h.year - 1:04d}-12" if h.month == 1 else f"{h.year:04d}-{h.month - 1:02d}"
+    _api(monkeypatch, soma_bate=False)
+    assert H.main([str(tmp_path), "--de", ultima]) == 0 and f"aguarda publicação=['{ultima}']" in capsys.readouterr().out
+    assert H.main([str(tmp_path), "--de", "2020-01", "--ate", "2020-01"]) == 1
