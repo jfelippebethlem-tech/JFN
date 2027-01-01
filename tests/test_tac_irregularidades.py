@@ -606,3 +606,135 @@ def test_dois_lotes_e_duas_unidades_o_extrato_diz_de_qual_e(con, monkeypatch):
     monkeypatch.setattr(T, "objeto_publicado", lambda *a: "APOIO ADMINISTRATIVO A SEREM PRESTADOS NA UPA DE CAMPOS DOS GOYTACAZES")
     a = T.contrato_vigente(con, T.termos(con))
     assert {t["processo"] for x in a for t in x["termos"]} == {"080002/000001/2026", "080002/000002/2026"}
+
+
+def test_o_nome_do_servico_varia_de_um_extrato_para_outro(con):
+    """Eco Rio, Hospital da Mulher: «apoio assistencial» até 04/2026 e «apoio técnico assistencial» desde 05/2026, R$ 4,39 mi → R$ 5,23 mi."""
+    for i, v in enumerate([1000.0, 1000.0, 1000.0, 1600.0, 1600.0, 1600.0], 1):
+        tac(con, i, v, m=f"{i:02d}", s="apoio assistencial" if i < 4 else "apoio técnico assistencial")
+    assert [a["regra"] for a in T.valor_saltou(T.termos(con))] == ["valor_saltou"]
+
+
+def test_apoio_assistencial_e_apoio_operacional_sao_servicos_diferentes(con):
+    for i, s in enumerate(("apoio assistencial", "apoio administrativo e operacional"), 1):
+        tac(con, i, 1000.0 * i, s=s)
+    assert T.repetidos(T.termos(con), {}) == []
+    tac(con, 3, 700.0, s="apoio técnico assistenciais")
+    (a,) = T.repetidos(T.termos(con), {})
+    assert {t["processo"] for t in a["termos"]} == {"080002/000001/2026", "080002/000003/2026"}
+
+
+def test_equipes_separadas_no_mesmo_mes_nao_sao_salto(con):
+    """Eco Rio, HECC: o CTI (R$ 1,0 mi) e o resto do hospital (R$ 1,5 mi) têm termos próprios; faltando um deles no mês, a série parecia subir 46%."""
+    for i, v in enumerate([1000.0, 1000.0, 1000.0, 1500.0, 1500.0, 1500.0], 1):
+        tac(con, i, v, m=f"{i:02d}", s="apoio assistencial")
+    tac(con, 9, 1500.0, m="02", s="apoio técnico assistencial")
+    tac(con, 10, 1000.0, m="07", s="apoio assistencial")
+    assert T.valor_saltou(T.termos(con)) == []
+
+
+def _meses(con, valores, s="apoio assistencial", n0=0, **k):
+    """Um termo por mês cheio, a partir de 01/2026; None pula o mês."""
+    import calendar
+    for i, v in enumerate(valores):
+        a, m = 2026 + i // 12, i % 12 + 1
+        if v:
+            tac(con, n0 + i + 1, v, obj=f"Tem por objeto a indenização pela prestação de serviços de {s}, para o Hospital Estadual Getúlio Vargas - HEGV, "
+                f"no período de 01/{m:02d}/{a} a {calendar.monthrange(a, m)[1]}/{m:02d}/{a}, conforme solicitado", **k)
+    return T.termos(con)
+
+
+def test_servico_que_cresce_mais_de_25_por_cento_sem_contrato(con):
+    """Eco Rio, HEER: R$ 993 mil em 07/2025 e R$ 1,73 mi em 06/2026, subindo mês a mês."""
+    (a,) = T.cresceu_sem_contrato(_meses(con, [1000.0, 1040.0, 1060.0, 1110.0, 1200.0, 1590.0, 1720.0, 1730.0]))
+    assert a["nivel"] == "medio" and "03/2026" in a["texto"] and "62%" in a["texto"]
+    assert a["valor"] == (1590 + 1720 + 1730) - 3 * 1060 * 1.25        # só o que passa do limite de 25%
+
+
+@pytest.mark.parametrize("valores", [
+    [1000.0, 1040.0, 1060.0, 1110.0, 1200.0, 1240.0, 1250.0, 1260.0],                    # cresceu menos que o limite
+    [1000.0, 1040.0, 1700.0, 1110.0, 1000.0, 1590.0, 1000.0, 1730.0],                    # varia, não cresce
+    [1000.0, 1040.0, 1060.0, *[None] * 12, 1590.0, 1720.0, 1730.0],                      # mais de um ano entre as duas pontas
+    [1730.0, 1720.0, 1590.0, 1100.0, 1060.0, 1000.0]])
+def test_servico_que_nao_passou_do_limite(con, valores):
+    assert T.cresceu_sem_contrato(_meses(con, valores)) == []
+
+
+def test_termo_de_outra_equipe_no_mes_nao_e_crescimento(con):
+    _meses(con, [1000.0, 1040.0, 1060.0, 1010.0, 1020.0, 1030.0])
+    ts = _meses(con, [None, None, None, 800.0, 800.0, 800.0], n0=50)
+    assert T.cresceu_sem_contrato(ts) == []
+
+
+def test_crescimento_em_servico_por_demanda_fica_a_conferir(con):
+    (a,) = T.cresceu_sem_contrato(_meses(con, [1000.0, 1040.0, 1060.0, 1590.0, 1720.0, 1730.0], s="manutenção predial preventiva"))
+    assert a["nivel"] == "a_conferir"
+
+
+def test_salto_de_patamar_ja_apontado_nao_sai_de_novo_como_crescimento(con):
+    ts = _meses(con, [1000.0, 1000.0, 1010.0, 1600.0, 1600.0, 1600.0])
+    assert len(T.valor_saltou(ts)) == 1 and T.cresceu_sem_contrato(ts) == []
+
+
+REFEICAO = "fornecimento de alimentação preparada"
+
+
+def test_consumo_encostado_no_mesmo_valor_em_meses_de_tamanhos_diferentes(con):
+    """Nova Rodovia, HEAL: R$ 1.111.663,00 (30 dias), R$ 1.111.663,75 (28 dias) e R$ 1.111.662,59 (31 dias) de refeições servidas."""
+    (a,) = T.consumo_no_teto(_meses(con, [1111662.59, 1111663.75, 1098322.64, 1111663.00, 1040000.0], s=REFEICAO))
+    assert a["nivel"] == "medio" and a["valor"] == round(1111662.59 + 1111663.75 + 1111663.00, 2) and len(a["termos"]) == 3
+
+
+@pytest.mark.parametrize("valores,servico", [
+    ([1000.0, 1000.0, 1000.0, 1000.0], REFEICAO),                                   # preço mensal fixo
+    ([100000.0, 100000.1, 100000.2, 100000.3], "apoio assistencial"),                # posto de trabalho: o valor não depende do consumo
+    ([100000.0, 104000.0, 98000.0, 101000.0], REFEICAO),                            # consumo que varia
+    ([100000.0, None, 100010.0, None, 100020.0], REFEICAO),                        # três meses de 31 dias
+    ([100000.0, 100010.0, 100020.0, *[90000.0 + 900 * i for i in range(10)]], REFEICAO)])    # três meses em treze: acaso
+def test_consumo_que_nao_encosta_no_teto(con, valores, servico):
+    assert T.consumo_no_teto(_meses(con, valores, s=servico)) == []
+
+
+def _contrato_da_upa(con, valor, ini, fim, num="2025003201", obj="Apoio técnico assistencial para a UPA 24h Santa Cruz", forn="OUTRA LTDA", cnpj="99888777000166"):
+    con.execute("INSERT INTO contratos_tcerj (cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo, fornecedor, valor_contrato) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)", (cnpj, "FUNDACAO SAUDE DO ESTADO DO RIO DE JANEIRO", obj, ini, fim, "Ativo", num, "SEI-080002/000001/2025", forn, valor))
+
+
+def _apoio_na_upa(con, valores, uni="UPA 24h Santa Cruz", s="apoio técnico assistencial"):
+    import calendar
+    for i, v in enumerate(valores, 1):
+        tac(con, 300 + i, v, obj=f"Tem por objeto a indenização pela prestação de serviços de {s}, para a {uni}, no período de 01/{i:02d}/2026 a "
+            f"{calendar.monthrange(2026, i)[1]}/{i:02d}/2026, conforme solicitado")
+    return T.termos(con)
+
+
+def test_termo_mais_caro_que_o_contrato_da_mesma_upa(con):
+    """Conserv Iguaçu, UPA Santa Cruz: por termo, 1,40 vez a mensalidade do contrato 2025003201, da mesma unidade e do mesmo serviço."""
+    _contrato_da_upa(con, 1200000.0, "01/05/2026", "30/04/2027")
+    (a,) = T.preco_acima_do_contrato(con, _apoio_na_upa(con, [140000.0, 140000.0, 101000.0]))
+    assert a["nivel"] == "medio" and len(a["termos"]) == 2 and 79000 < a["valor"] < 81000 and "2025003201" in a["texto"]
+
+
+@pytest.mark.parametrize("valores,contrato,uni", [
+    ([105000.0, 104000.0], {}, "UPA 24h Santa Cruz"),                                                              # mesmo preço
+    ([140000.0, 100000.0], {}, "UPA 24h Santa Cruz"),                                                              # um mês só
+    ([140000.0, 140000.0], {}, "UPA 24h Mesquita"),                                                                # outra unidade
+    ([140000.0, 140000.0], {"obj": "Apoio técnico assistencial nas UPAs 24h Santa Cruz e Mesquita"}, "UPA 24h Santa Cruz"),    # contrato de duas
+    ([140000.0, 140000.0], {"obj": "Serviços médicos para a UPA 24h Santa Cruz"}, "UPA 24h Santa Cruz"),            # outro serviço
+    ([140000.0, 140000.0], {"ini": "01/05/2027", "fim": "30/04/2028"}, "UPA 24h Santa Cruz")])                      # contrato de um ano depois
+def test_contrato_que_nao_serve_de_comparacao(con, valores, contrato, uni):
+    _contrato_da_upa(con, 1200000.0, **{"ini": "01/05/2026", "fim": "30/04/2027"} | contrato)
+    for n in (1, 2):                                    # o nome da outra UPA só é conhecido se algum termo a citar
+        tac(con, n, 90000.0, s="limpeza", u="UPA 24h Mesquita", m=f"{n:02d}")
+    assert T.preco_acima_do_contrato(con, _apoio_na_upa(con, valores, uni=uni)) == []
+
+
+def test_volta_ao_patamar_que_ja_existia_nao_e_crescimento(con):
+    """Eco Rio, HECC: R$ 1,59 mi em 06/2024, R$ 1,25 mi no começo de 2026 e R$ 1,91 mi em 06/2026: 20% acima do que já se pagava, não 53%."""
+    assert T.cresceu_sem_contrato(_meses(con, [1590.0, 1580.0, 1560.0, 1250.0, 1240.0, 1220.0, 1820.0, 1910.0, 1970.0])) == []
+
+
+def test_excesso_conta_do_maior_mes_anterior_e_nao_do_vale(con):
+    """Eco Rio, HEER: R$ 682 mil em 06/2024, queda para R$ 310 mil e R$ 1,03 mi em 2025."""
+    (a,) = T.cresceu_sem_contrato(_meses(con, [680.0, 680.0, 310.0, 460.0, 420.0, 990.0, 1030.0, 1060.0]))
+    assert a["valor"] == (990 + 1030 + 1060) - 3 * 680 * 1.25
