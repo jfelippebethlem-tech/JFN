@@ -1104,7 +1104,8 @@ detectores:
     modulo: compliance_agent/tac_irregularidades.py
     simbolo: apurar
     afirma: Indício de irregularidade em cada Termo de Ajuste de Contas (pago duas vezes, empresa já punida ao servir, dívida
-      de mais de cinco anos, contrato em vigor na mesma unidade, mês pago sem termo publicado, serviço que cresceu mais de 25% e outras cinco regras)
+      de mais de cinco anos, contrato em vigor na mesma unidade, mês pago sem termo publicado, serviço que cresceu mais de 25%, consumo
+      que não varia e outras cinco regras)
     fonte:
     - doerj_tac
     - ob_orcamentaria_siafe
@@ -1129,6 +1130,8 @@ detectores:
     - hipotese: serviço dividido entre equipes ou setores no mesmo mês
       excluida_por: null
     - hipotese: o serviço cresceu porque a unidade abriu setor ou leito novo, com ordem escrita
+      excluida_por: null
+    - hipotese: serviu mais que o limite do contrato e cobrou só até ele
       excluida_por: null
     dominio: Termos de Ajuste de Contas publicados no DOERJ
     fp_medida: null

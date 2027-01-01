@@ -17,6 +17,7 @@ Dono: «se debruçar bem em destrinchar os tacs e verificar diversas irregularid
   divida_antiga        o termo reconhece serviço terminado há mais de cinco anos (Decreto 20.910/1932: prescrição em cinco anos)
   valor_saltou         o valor mensal do mesmo serviço na mesma unidade mudou de patamar para cima, estável antes e depois
   cresceu_sem_contrato o mesmo serviço na mesma unidade passou de 125% do valor inicial em até doze meses: num contrato, seria o limite do aditivo
+  consumo_no_teto      refeição, roupa lavada ou exame cobrado quase pelo mesmo valor em meses de tamanhos diferentes: a conta segue um teto, não o consumo
   pago_com_atraso      mais de um ano entre o fim do serviço e o primeiro pagamento
 
 Cuidados aprendidos no ensaio: ordens iguais no mesmo dia costumam ser MESES diferentes (olhar a competência); ordem devolvida
@@ -28,6 +29,7 @@ o credor do termo). Indício não é acusação: `nivel` diz o que falta conferi
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import re
 import sqlite3
@@ -47,13 +49,14 @@ from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
-         "divida_antiga": "medio", "valor_saltou": "medio", "cresceu_sem_contrato": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
+         "divida_antiga": "medio", "valor_saltou": "medio", "cresceu_sem_contrato": "medio", "consumo_no_teto": "medio",
+         "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
          "contrato_de_outra": "a_conferir"}
 ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida durante o serviço", "sancionada_depois": "Empresa punida só na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
           "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
           "empresa_nova": "Empresa com menos de um ano", "valor_saltou": "Mensalidade subiu de patamar", "cresceu_sem_contrato": "Cresceu além do limite de aditivo",
-          "pago_com_atraso": "Pago mais de um ano depois",
+          "consumo_no_teto": "Consumo sempre no mesmo valor", "pago_com_atraso": "Pago mais de um ano depois",
           "contrato_de_outra": "Outra empresa tinha o contrato"}
 FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
 FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
@@ -352,6 +355,32 @@ def cresceu_sem_contrato(ts: list[dict]) -> list[dict]:
                     "Em contrato, o acréscimo não passa de 25% (art. 125 da Lei 14.133/2021).",
                     "Ver quem autorizou o aumento e com que justificativa: novo setor ou leito aberto explica a quantidade, mas não a falta de contrato.")
         out.append(a if _RX_POSTO.search(" ".join(serv)) else a | {"nivel": "a_conferir"})
+    return out
+
+
+_RX_CONSUMO = re.compile(r"ALIMENTAC|REFEIC|DIETA|LAVANDERIA|ROUPA|RESIDUO|GASES|EXAME|LABORATORIA|HEMODIALISE|ESTERILIZ")
+
+
+def consumo_no_teto(ts: list[dict]) -> list[dict]:
+    """01/01/2027, Nova Rodovia no HEAL: R$ 1.111.663,00 em 11/2025, R$ 1.111.663,75 em 02/2026 e R$ 1.111.662,59 em 03/2026, meses de 30, 28 e 31 dias,
+    em serviço pago por refeição servida. Três ou mais meses a menos de 0,05% um do outro, com valores diferentes entre si, são conta feita para caber
+    num limite. Valor idêntico todo mês é preço mensal e não entra. Os meses encostados têm de ser ao menos um quarto da série.
+    Lido (080002/010765/2026): a planilha que dá o preço ao termo traz a coluna «estimativa de consumo mensal», e não o que foi servido.
+    Medido na VM-1 sobre `doerj_tac` (646 séries de consumo): 2 acesas, e 33 a menos de 0,2% ficaram fora, 27 delas de preço mensal fixo. Falta o acervo."""
+    out = []
+    for (_, uni, serv), meses in _series(ts).items():
+        if not _RX_CONSUMO.search(" ".join(serv)):
+            continue
+        s = sorted(((t["valor"], m, t) for m, g in meses.items() for t in [max(g, key=lambda t: t["valor"])]), key=lambda x: x[:2])
+        faixa = max(([x for x in s if v <= x[0] <= v * 1.0005] for v, _, _ in s), key=len)
+        if (len(faixa) < max(3, len(s) / 4) or len({v for v, _, _ in faixa}) < 3
+                or len({calendar.monthrange(m // 12, m % 12 + 1)[1] for _, m, _ in faixa}) < 2):
+            continue
+        faixa.sort(key=lambda x: x[1])
+        out.append(_achado("consumo_no_teto", [t for _, _, t in faixa], sum(v for v, _, _ in faixa),
+                           f"Serviço cobrado por consumo em {uni} custou quase o mesmo em {len(faixa)} meses de tamanhos diferentes: "
+                           + ", ".join(f"{_moeda(v)} em {TP._mes(m)}" for v, m, _ in faixa[:6]) + ". O valor parece seguir um limite, não o que foi servido.",
+                           "Conferir a medição diária contra o censo de pacientes e o valor mensal do último contrato: cobrar só até o limite explica o valor, mas a quantidade medida tem de mostrar o excedente."))
     return out
 
 
@@ -686,7 +715,7 @@ def apurar(con: sqlite3.Connection, lidos: list[dict] | None = None) -> dict:
     ts = termos(con)
     com_cnpj(con, ts)
     pagos = pagamentos(con, {t["processo"] for t in ts})
-    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + cresceu_sem_contrato(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
+    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + cresceu_sem_contrato(ts) + consumo_no_teto(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
     lidos = yaml.safe_load((RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")) if lidos is None else lidos
     achados, explicados = conferidos(achados, lidos)
     ordem = {"forte": 0, "medio": 1, "a_conferir": 2}

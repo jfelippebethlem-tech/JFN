@@ -674,3 +674,22 @@ def test_crescimento_em_servico_por_demanda_fica_a_conferir(con):
 def test_salto_de_patamar_ja_apontado_nao_sai_de_novo_como_crescimento(con):
     ts = _meses(con, [1000.0, 1000.0, 1010.0, 1600.0, 1600.0, 1600.0])
     assert len(T.valor_saltou(ts)) == 1 and T.cresceu_sem_contrato(ts) == []
+
+
+REFEICAO = "fornecimento de alimentação preparada"
+
+
+def test_consumo_encostado_no_mesmo_valor_em_meses_de_tamanhos_diferentes(con):
+    """Nova Rodovia, HEAL: R$ 1.111.663,00 (30 dias), R$ 1.111.663,75 (28 dias) e R$ 1.111.662,59 (31 dias) de refeições servidas."""
+    (a,) = T.consumo_no_teto(_meses(con, [1111662.59, 1111663.75, 1098322.64, 1111663.00, 1040000.0], s=REFEICAO))
+    assert a["nivel"] == "medio" and a["valor"] == round(1111662.59 + 1111663.75 + 1111663.00, 2) and len(a["termos"]) == 3
+
+
+@pytest.mark.parametrize("valores,servico", [
+    ([1000.0, 1000.0, 1000.0, 1000.0], REFEICAO),                                   # preço mensal fixo
+    ([100000.0, 100000.1, 100000.2, 100000.3], "apoio assistencial"),                # posto de trabalho: o valor não depende do consumo
+    ([100000.0, 104000.0, 98000.0, 101000.0], REFEICAO),                            # consumo que varia
+    ([100000.0, None, 100010.0, None, 100020.0], REFEICAO),                        # três meses de 31 dias
+    ([100000.0, 100010.0, 100020.0, *[90000.0 + 900 * i for i in range(10)]], REFEICAO)])    # três meses em treze: acaso
+def test_consumo_que_nao_encosta_no_teto(con, valores, servico):
+    assert T.consumo_no_teto(_meses(con, valores, s=servico)) == []
