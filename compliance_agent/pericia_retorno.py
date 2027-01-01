@@ -29,7 +29,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 SAIDA = DATA / "pericia_retorno.json"
 LIDO_INTEIRO = 0.9
 TAC = ("pago_por_tac", "tac_em_curso")
-_TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "liquidacao_antes_do_fim_do_periodo", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
+_TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "atesto_assinado_depois_da_ob", "liquidacao_antes_do_fim_do_periodo", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
           "ratificacao_depois_da_ob")
 _ENCARGO = ("darf_recolhido_com_multa_e_juros", "multa_de_tributo_recolhido_tarde", "juros_de_conta_paga_em_atraso")
 # ponto da rubrica (`periciar.EIXOS`) → regras que tratam do mesmo assunto. Ponto fora daqui ainda não tem regra.
@@ -195,7 +195,7 @@ def indice(r: dict) -> str:
          f"> GERADO por `compliance_agent/pericia_retorno.py` — não editar à mão. {AVISO}", "",
          f"{r['laudos']} laudos com leitura; {r['graves']} achados graves (um por processo e assunto); {r['cobertos']} já têm regra de código do mesmo assunto.", "",
          "## Achado grave que nenhuma regra do assunto pegou", "", "| Assunto | Processos | A regra existe? |", "|---|---:|---|"]
-    existe = {x["assunto"]: "não" if not x["regra_existe"] else f"sim; falta rodar: {', '.join(x['sem_rodar'])}" if x["sem_rodar"] else "sim, e calou" for x in r["sem_regra"]}
+    existe = {x["assunto"]: "não" if not x["regra_existe"] else f"sim; sem resultado neste nó: {', '.join(x['sem_rodar'])}" if x["sem_rodar"] else "sim, e calou" for x in r["sem_regra"]}
     L += [f"| {a} | {n} | {existe[a]} |" for a, n in r["por_assunto"].items()]
     L += ["", "| Processo | Assunto | Achado |", "|---|---|---|"]
     L += [f"| [[jfn/pericias-motor/{x['processo'].replace('/', '_')}\\|{x['processo']}]] | {x['assunto']} | {' '.join(x['descricao'].split()).replace('|', '/')[:180]} |"

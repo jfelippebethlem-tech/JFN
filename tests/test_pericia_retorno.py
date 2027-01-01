@@ -30,7 +30,7 @@ def test_regra_que_ainda_nao_rodou_nao_e_dita_calada():
     p = "150013/000410/2025"
     r = R.cruzar([_l(p, _a("C3"))], {p: set()}, sem_rodar={"ratificacao_depois_da_ob", "placa_cobrada_em_dois_contratos"})
     assert r["sem_regra"][0]["sem_rodar"] == ["ratificacao_depois_da_ob"]                     # só as do assunto
-    assert "| C3 | 1 | sim; falta rodar: ratificacao_depois_da_ob |" in R.indice(r)
+    assert "| C3 | 1 | sim; sem resultado neste nó: ratificacao_depois_da_ob |" in R.indice(r)
     assert "| C3 | 1 | sim, e calou |" in R.indice(R.cruzar([_l(p, _a("C3"))], {p: set()}))
 
 

@@ -8243,6 +8243,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.atesto_assinado_depois_da_ob:
+    modulo: compliance_agent/padroes/atesto_assinado_depois_da_ob.py
+    simbolo: varrer
+    afirma: Atesto do serviço ou certidão da liquidação com a primeira assinatura posterior à ordem bancária da mesma despesa
+    fonte:
+    - data/sei_arquivo (atestados e certidões de liquidação)
+    - compliance.db/ob_orcamentaria_siafe (data, NL, competência e credor das OB pagas)
+    grava: data/padroes/atesto_assinado_depois_da_ob.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_atesto_assinado_depois_da_ob.py::test_positivo_atesto_assinado_cinco_meses_depois
+    controle_negativo: tests/test_padrao_atesto_assinado_depois_da_ob.py::test_negativo_ja_havia_atesto_da_mesma_nota_antes_da_ob
+    hipoteses_inocentes:
+    - hipotese: Outro atesto da mesma despesa assinado antes da OB
+      excluida_por: compliance_agent/padroes/atesto_assinado_depois_da_ob.py:_mesma_despesa
+    - hipotese: Papel que retifica ou substitui outro
+      excluida_por: compliance_agent/padroes/atesto_assinado_depois_da_ob.py:ler
+    - hipotese: OB de outro mês, valor ou credor
+      excluida_por: compliance_agent/padroes/atesto_assinado_depois_da_ob.py:_grupos
+    - hipotese: Atesto anterior fora do arquivo ou carimbado na nota fiscal
+      excluida_por: null
+    - hipotese: Documento reassinado depois de corrigido
+      excluida_por: null
+    dominio: 'Processo com atesto assinado e OB paga que se liga a ele por NL ou por mês, valor e credor (compliance_agent/padroes/atesto_assinado_depois_da_ob.py:_grupos)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/atesto_assinado_depois_da_ob.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.encargo_patronal_cobrado_sem_recolher:
     modulo: compliance_agent/padroes/encargo_patronal_cobrado_sem_recolher.py
     simbolo: varrer

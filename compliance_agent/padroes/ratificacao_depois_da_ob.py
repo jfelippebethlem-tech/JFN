@@ -7,7 +7,7 @@ LICITAÇÃO em favor da CIBELAE» (doc 131407620) é de 08/05/2026 e saiu no Di�
 SINAL: a PRIMEIRA ratificação assinada do processo é 3 dias úteis ou mais posterior à primeira OB paga ao credor que ela nomeia (CNPJ, ou duas palavras do nome).
   forte = sem autorização de contratação assinada, nem divulgada no PNCP, antes da OB entre as peças lidas; medio = há essa autorização (no caso de
 origem, o ato divulgado no PNCP em 19/09/2025, doc 131358683), ou a OB é de mais de 60 dias úteis antes (contrato que já corria).
-MEDIDO em 01/01/2027 nas 16.594 pastas da VM-1: 99 processos com ratificação assinada, 19 com OB, nenhum aceso; o de origem só está no acervo inteiro, que falta rodar.
+MEDIDO em 01/01/2027 nas 16.594 pastas da VM-1: 99 processos com ratificação assinada, 19 com OB, nenhum aceso; o de origem só está no acervo inteiro, que falta rodar de novo com esta mudança.
 Irmã de `autorizo_depois_da_ob`, que olha a ordem de PAGAMENTO; aqui é o ato que permite CONTRATAR sem licitação.
 Ato sem a linha da assinatura, ou só no Diário Oficial, conta pela data escrita nele: serve para achar a primeira ratificação (SEI-050002/000102/2025).
 FORA (por código): minuta; processo com ato anterior que o texto não deixa datar (SEI-180001/000032/2026);
