@@ -65,3 +65,9 @@ def test_pulso_avisa_queda_recente_e_esquece_a_velha():
     linhas = [json.dumps({"t": "2026-12-29 10:00:00", "unidade": "jfn.service"}),
               json.dumps({"t": "2026-12-28 10:00:00", "unidade": "velha.service"}), "lixo"]
     assert list(pulso.avaliar_quedas(linhas, datetime(2026, 12, 29, 10, 30))) == ["queda:jfn.service"]
+
+
+def test_consulta_das_rotinas_retidas_casa_com_o_indice():
+    """1º/01/2027: «legado:%%» sem parâmetros chegava dobrado ao banco, e o índice parcial (LIKE 'legado:%') não servia."""
+    from tools.automelhoria_geral import _SQL_RETIDAS
+    assert "LIKE 'legado:%' " in _SQL_RETIDAS and "%%" not in _SQL_RETIDAS

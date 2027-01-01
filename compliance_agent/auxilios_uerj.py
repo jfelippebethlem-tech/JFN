@@ -19,7 +19,7 @@ _TOTAL = re.compile(r"Total\s+do\s+Proc\b.*?R\$\s*([\d.]+,\d{2})", re.I | re.S)
 _PROGRAMAS = ((r"TRANSPORTE|^AT\b", "Auxílio Transporte"), (r"INF[ÂA]NCIA|CRECHE", "Auxílio Primeira Infância"), (r"ALIMENTA", "Auxílio Alimentação"),
               (r"MATERIAL", "Auxílio Material Didático"), (r"UNIFORME", "Auxílio Uniforme"), (r"PERMAN[ÊE]NCIA", "Bolsa Permanência"))
 _SQL = """SELECT DISTINCT ON (d.processo, d.doc_id) d.processo, d.doc_id, t.parametros->>'lateral' FROM public.documentos d
-  JOIN public.transformacao t USING (processo, doc_id) WHERE d.processo LIKE '260006/%%' AND NOT d.restrito AND d.titulo ~* '^folha *\\('
+  JOIN public.transformacao t USING (processo, doc_id) WHERE d.processo LIKE '260006/%' AND NOT d.restrito AND d.titulo ~* '^folha *\\('
    AND t.tipo IN ('ocr', 'texto_nativo') AND t.parametros->>'lateral' IS NOT NULL ORDER BY d.processo, d.doc_id, t.id DESC"""
 
 

@@ -1728,9 +1728,10 @@ def dispensados_dono() -> set[str]:
     return dispensados_slo() | set(_DISPENSADOS_DONO)
 
 
+# um «%» só: a consulta vai sem parâmetros, e com dois o índice das rotinas não casava (68,8 s e 2,6 GB por vez, 1º/01/2027)
 _SQL_RETIDAS = """
 SELECT DISTINCT substr(tipo, 8) FROM jobs
-WHERE estado = 'fila' AND tipo LIKE 'legado:%%' AND 'llm' = ANY(recursos) AND NOT coalesce(payload->>'ritmo' = ANY(
+WHERE estado = 'fila' AND tipo LIKE 'legado:%' AND 'llm' = ANY(recursos) AND NOT coalesce(payload->>'ritmo' = ANY(
       SELECT trim(x) FROM interruptores i, unnest(string_to_array(i.valor, ',')) x
       WHERE i.chave = 'assinatura_so_para' AND i.no IS NULL), false)
   AND EXISTS (SELECT 1 FROM interruptores WHERE chave = 'sem_assinatura' AND no IS NULL AND valor = '1')"""
