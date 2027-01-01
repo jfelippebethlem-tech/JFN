@@ -8182,3 +8182,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.tac_em_curso:
+    modulo: compliance_agent/padroes/tac_em_curso.py
+    simbolo: varrer
+    afirma: Serviço prestado sem contrato, reconhecido em termo de ajuste de contas assinado nos autos e ausente da lista do Diário Oficial
+    fonte:
+    - data/sei_arquivo (termo assinado, não a minuta)
+    - compliance.db/ob_orcamentaria_siafe (OB do processo)
+    - public.tac_alvo (processos já apontados por pago_por_tac)
+    grava: data/padroes/tac_em_curso.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_tac_em_curso.py::test_positivo_le_numero_valor_periodo_e_empresa_do_termo_assinado
+    controle_negativo: tests/test_padrao_tac_em_curso.py::test_negativo_minuta_sem_assinatura_da_empresa_outro_processo_e_conduta
+    hipoteses_inocentes:
+    - hipotese: Minuta que não chegou a ser assinada
+      excluida_por: compliance_agent/padroes/tac_em_curso.py:_assinado
+    - hipotese: Termo de outro processo juntado como modelo
+      excluida_por: compliance_agent/padroes/tac_em_curso.py:_do_processo_certo
+    - hipotese: Termo só para repassar o piso da enfermagem
+      excluida_por: compliance_agent/padroes/tac_em_curso.py:ler_termo
+    - hipotese: Serviço essencial mantido enquanto a licitação corria
+      excluida_por: null
+    - hipotese: OB com atraso na base, ou de ano em que ela não traz o número do processo
+      excluida_por: null
+    dominio: 'Processo com termo de ajuste de contas assinado e fora de tac_alvo (compliance_agent/padroes/tac_em_curso.py:varrer)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/tac_em_curso.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false

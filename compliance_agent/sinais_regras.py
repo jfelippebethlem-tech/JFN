@@ -23,6 +23,8 @@ RAIZ = Path(__file__).resolve().parents[1]
 MAX_POR_REGRA = 3               # a mesma regra repetida no processo: os mais fortes bastam para orientar a leitura
 MAX_SINAIS = 12                # o prompt leva até 30 no total, com os do E10
 _FORCA = {"forte": 3, "medio": 2, "médio": 2, "fraco": 1}
+# Só dizem que houve termo de ajuste: não contam como «a regra já cobre este caso» nem adiantam a perícia (o grave já está provado)
+SO_TAC = ("pago_por_tac", "tac_em_curso")
 _RX_PROC = re.compile(r"\d{6}/\d{6}/\d{4}")
 _RX_INOCENTE = re.compile(r"\binocentes?\b[^:]{0,40}:\s*(.+)", re.I | re.S)
 DDL = """CREATE TABLE IF NOT EXISTS {t}(
@@ -269,6 +271,12 @@ def do_tac(con, piso: set[str] = frozenset()) -> tuple[list[tuple], set[str]]:
     return linhas, {"pago_por_tac"}
 
 
+def sem_tac_repetido(linhas: list[tuple]) -> list[tuple]:
+    """`tac_em_curso` sai onde `pago_por_tac` já fala do mesmo processo."""
+    pagos = {x[0] for x in linhas if x[1] == "pago_por_tac"}
+    return [x for x in linhas if x[1] != "tac_em_curso" or x[0] not in pagos]
+
+
 def numerar(linhas: list[tuple]) -> list[tuple]:
     """Sem repetir texto, os mais fortes primeiro, até `MAX_POR_REGRA` por regra e processo."""
     vistos, conta, out = set(), {}, []
@@ -295,7 +303,7 @@ def publicar(con=None, raiz: Path = RAIZ) -> dict:
     proprio, con, t = con is None, con or D.conectar({}), _tabela()
     try:
         e, re_ = do_tac(con, so_do_piso(raiz / "data" / "compliance.db"))
-        linhas, regras = numerar(a + b + c + e), sorted(ra | rb | rc | re_)
+        linhas, regras = numerar(sem_tac_repetido(a + b + c + e)), sorted(ra | rb | rc | re_)
         if not regras:
             raise RuntimeError("nenhuma regra lida: a tabela fica como está")
         with con.transaction():
@@ -331,12 +339,12 @@ def do_processo(processo: str, con=None) -> list[dict]:
 
 
 def acesos() -> dict[str, set[str]]:
-    """Dígitos do processo → regras que acendem nele. `pago_por_tac` fica fora: acende em 9 mil processos e daria por coberto um caso
+    """Dígitos do processo → regras que acendem nele. `SO_TAC` fica fora: acende em 9 mil processos e daria por coberto um caso
     cujo achado é outro."""
     from compliance_agent.aplicacao.estagios import detectar as D
     con, out = D.conectar({}), {}
     try:
-        for dig, regra in con.execute(f"SELECT DISTINCT processo_dig, regra FROM {_tabela()} WHERE regra <> 'pago_por_tac'").fetchall():
+        for dig, regra in con.execute(f"SELECT DISTINCT processo_dig, regra FROM {_tabela()} WHERE regra <> ALL(%s)", (list(SO_TAC),)).fetchall():
             out.setdefault(dig, set()).add(regra)
     finally:
         con.close()

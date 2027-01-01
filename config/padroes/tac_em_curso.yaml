@@ -1,0 +1,20 @@
+id: tac_em_curso
+nome: Termo de ajuste de contas assinado nos autos que a lista do Diário Oficial não trouxe
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/037084/2026
+  caso: Fundação Saúde, termo 4558/2026 assinado em 30/12/2026 e 2026OB48138 do mesmo dia, sem extrato no Diário Oficial na base
+norma:
+  - Lei 14.133/2021 art. 95, § 2º (é nulo o contrato verbal) e art. 149 (indenização não afasta a apuração de quem deu causa)
+  - Lei 8.666/1993 art. 59, parágrafo único, e art. 60, parágrafo único (regime antigo)
+  - Lei 4.320/1964 arts. 60, 62 e 63 (empenho prévio e liquidação regular)
+sinal: >
+  O processo tem um termo de ajuste de contas assinado e não está em pago_por_tac, que depende do extrato no Diário Oficial. Forte: a OB do processo bate com
+  o valor do termo. Médio: não há OB localizada até a data da base, a OB tem outro valor, ou o valor do termo não se leu.
+explicacoes_inocentes:
+  - "Serviço essencial mantido enquanto a licitação corria (explica a urgência, não a falta de contrato)"
+  - "Termo só para repassar o piso da enfermagem (excluído)"
+  - "Minuta, termo de outro processo e ajustamento de conduta (excluídos)"
+  - "OB com atraso na base, ou de ano em que ela não traz o número do processo"
+controle_positivo: SEI-080002/037084/2026 — termo 149970177 × 2026OB48138
+controle_negativo: tests/test_padrao_tac_em_curso.py — minuta, termo de outro processo, conduta e piso da enfermagem

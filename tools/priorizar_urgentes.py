@@ -294,13 +294,14 @@ def adiar_tac_provado(con, esquema_tac: str = "public", esquema_sinal: str = "so
     """O TAC pago já é grave por regra (24/12) e chega pronto como sinal (`sinais_regras.do_tac`): a IA lê por último o que só tem isso.
     Continua na fila, e fica onde está o que tem outro sinal de regra ou foi posto à frente. 31/12/2026: 169 processos de TAC levaram
     5.838 fatias, e 158 deram o grave que o código já sabia."""
+    from compliance_agent.sinais_regras import SO_TAC
     if None in con.execute("SELECT to_regclass(%s), to_regclass(%s)", (f"{esquema_tac}.tac_alvo", f"{esquema_sinal}.sinal_regra")).fetchone():
         return 0
     return sum(con.execute(
         "UPDATE jobs j SET prioridade = %(pr)s WHERE j.tipo = %(t)s AND j.estado = 'fila' AND j.prioridade BETWEEN %(de)s AND %(pr)s - 1 "
         f"AND j.payload->>'processo' IN (SELECT processo FROM {esquema_tac}.tac_alvo WHERE pago > 0) AND NOT EXISTS (SELECT 1 FROM {esquema_sinal}.sinal_regra s "
-        "WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') AND s.forca >= 2 AND s.regra <> 'pago_por_tac')",
-        {"pr": pr, "t": t, "de": PRIORIDADE_PERICIA_LIVRE}).rowcount for t, pr in PRIORIDADE_TAC_PROVADO.items())
+        "WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') AND s.forca >= 2 AND s.regra <> ALL(%(so_tac)s))",
+        {"pr": pr, "t": t, "de": PRIORIDADE_PERICIA_LIVRE, "so_tac": list(SO_TAC)}).rowcount for t, pr in PRIORIDADE_TAC_PROVADO.items())
 
 
 PRIORIDADE_COM_SINAL, PRIORIDADE_SEM_OB = 29, 42
@@ -312,12 +313,13 @@ ANO_COM_PROCESSO_NA_OB = 2024
 def pericia_por_rendimento(con, pagos: set[str], esquema_sinal: str = "sombra") -> int:
     """Perícia com sinal de regra na frente, não paga (sem OB no SIAFE) atrás das outras. 31/12/2026, 1.922 periciados: com sinal, 25% deram
     grave; sem sinal nem TAC, 6 a 11%; sem OB, 2,5% de 2024 em diante (4 de 160). Só mexe na faixa comum (30 a 41)."""
+    from compliance_agent.sinais_regras import SO_TAC
     if con.execute("SELECT to_regclass(%s)", (f"{esquema_sinal}.sinal_regra",)).fetchone()[0] is None:
         return 0
     sinal = (f"EXISTS (SELECT 1 FROM {esquema_sinal}.sinal_regra s WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') "
-             "AND s.forca >= 2 AND s.regra <> 'pago_por_tac')")
+             "AND s.forca >= 2 AND s.regra <> ALL(%(so_tac)s))")
     base = "UPDATE jobs j SET prioridade = %(pr)s WHERE j.tipo = 'periciar' AND j.estado = 'fila' AND j.prioridade BETWEEN 30 AND 41 AND "
-    n = con.execute(base + sinal, {"pr": PRIORIDADE_COM_SINAL}).rowcount
+    n = con.execute(base + sinal, {"pr": PRIORIDADE_COM_SINAL, "so_tac": list(SO_TAC)}).rowcount
     if pagos:                                        # base de OB ilegível ou vazia não pode mandar a fila inteira para trás
         sem = [i for i, p in con.execute("SELECT id, payload->>'processo' FROM jobs WHERE tipo = 'periciar' AND estado = 'fila' AND "
                                          "prioridade BETWEEN 30 AND 41").fetchall()
