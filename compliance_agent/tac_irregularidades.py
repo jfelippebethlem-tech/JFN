@@ -18,6 +18,7 @@ Dono: «se debruçar bem em destrinchar os tacs e verificar diversas irregularid
   valor_saltou         o valor mensal do mesmo serviço na mesma unidade mudou de patamar para cima, estável antes e depois
   cresceu_sem_contrato o mesmo serviço na mesma unidade passou de 125% do valor inicial em até doze meses: num contrato, seria o limite do aditivo
   consumo_no_teto      refeição, roupa lavada ou exame cobrado quase pelo mesmo valor em meses de tamanhos diferentes: a conta segue um teto, não o consumo
+  acima_do_contrato    o termo custa ao menos 20% mais que o contrato do mesmo serviço, na mesma unidade, começado ou acabado em até 200 dias
   pago_com_atraso      mais de um ano entre o fim do serviço e o primeiro pagamento
 
 Cuidados aprendidos no ensaio: ordens iguais no mesmo dia costumam ser MESES diferentes (olhar a competência); ordem devolvida
@@ -49,14 +50,15 @@ from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
-         "divida_antiga": "medio", "valor_saltou": "medio", "cresceu_sem_contrato": "medio", "consumo_no_teto": "medio",
+         "divida_antiga": "medio", "valor_saltou": "medio", "cresceu_sem_contrato": "medio", "consumo_no_teto": "medio", "acima_do_contrato": "medio",
          "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
          "contrato_de_outra": "a_conferir"}
 ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida durante o serviço", "sancionada_depois": "Empresa punida só na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
           "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
           "empresa_nova": "Empresa com menos de um ano", "valor_saltou": "Mensalidade subiu de patamar", "cresceu_sem_contrato": "Cresceu além do limite de aditivo",
-          "consumo_no_teto": "Consumo sempre no mesmo valor", "pago_com_atraso": "Pago mais de um ano depois",
+          "consumo_no_teto": "Consumo sempre no mesmo valor", "acima_do_contrato": "Mais caro que o contrato da unidade",
+          "pago_com_atraso": "Pago mais de um ano depois",
           "contrato_de_outra": "Outra empresa tinha o contrato"}
 FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
 FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
@@ -577,6 +579,43 @@ def contrato_vigente(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
     return out
 
 
+# só o serviço cuja quantidade é de postos e cabe num contrato por unidade: médico sai por especialidade e lote, e a comparação dá falso
+_RX_APOIO = re.compile(r"APOIO (?:TECNICO )?(?:E )?ASSISTENC")
+
+
+def preco_acima_do_contrato(con: sqlite3.Connection, ts: list[dict]) -> list[dict]:
+    """01/01/2027, Conserv Iguaçu na UPA Santa Cruz: por termo, 1,40 vez a mensalidade do contrato 2025003201, do mesmo serviço e da mesma unidade.
+    Compara o termo de mês inteiro com o contrato, de qualquer empresa, que nomeia só aquela unidade e começa depois ou termina antes em até 200
+    dias. Acende com dois meses ou mais, 20% acima; o valor é só a diferença. O contrato mais perto do mês é o que vale.
+    Lido (080002/019031/2024, UPA Ricardo de Albuquerque, R$ 957.373,45): a planilha 82925245 compara os 127 postos só com três propostas do processo
+    emergencial 080002/004743/2024 (R$ 898 mil a R$ 974 mil); contratos saídos desse processo ficaram em R$ 721 mil, e o da própria UPA em R$ 764 mil.
+    Medido na VM-1 sobre `doerj_tac` e `contratos_tcerj`: 13 pares empresa × contrato, 7 empresas. Na UPA Irajá a diferença é de preço:
+    a cotação de 2024 e a planilha de 2026 (080002/005637/2026, 126345956) têm os mesmos 129 postos, a R$ 990.865,49 e R$ 768.017,17."""
+    from tools.doerj_tac_favorecimento import ug_do_orgao
+    janelas, nomes, por = janelas_contratuais(con), _nomes(ts), defaultdict(dict)
+    for uni, obj, a, b, st, num, forn, val in con.execute(
+            "SELECT unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, fornecedor, valor_contrato FROM contratos_tcerj"):
+        o, (a, b) = TP._maiusculas(obj or ""), janelas.get(num, (_dia(a), _dia(b)))
+        if (_RX_APOIO.search(o) and a and b and val and st != "Cancelado" and (b - a).days >= 80 and not _RX_TODAS.search(o)
+                and _quantas_unidades(o, nomes) == 1):
+            por[ug_do_orgao(uni or "")][num] = (a, b, float(val) / ((b - a).days / 30.4), num, forn or "", o)
+    grupos: dict[tuple, list[tuple[float, dict]]] = defaultdict(list)
+    for t in ts:
+        ini, fim = _janela(t) if t["periodo"] else (None, None)
+        rx = _rx_unidade(_lugar(t["objeto"]))
+        if not (ini and rx and t["periodo"][0] == t["periodo"][1] and (fim - ini).days >= 25 and _RX_APOIO.search(TP._maiusculas(t["objeto"]))):
+            continue
+        perto = [(d, c) for c in por.get(ug_do_orgao(t["orgao"] or ""), {}).values()
+                 if 0 < (d := max((c[0] - fim).days, (ini - c[1]).days)) <= 200 and rx.search(c[5])]
+        if perto and t["valor"] >= 1.2 * (c := min(perto)[1])[2]:
+            grupos[c, t["chave"]].append((t["valor"] - c[2], t))
+    return [_achado("acima_do_contrato", [t for _, t in g], sum(d for d, _ in g),
+                    f"{len(g)} termos custaram em média {_moeda(sum(t['valor'] for _, t in g) / len(g))} por mês; o contrato {c[3]} ({_ate(c[4], 50)}, {c[0]:%d/%m/%Y} a "
+                    f"{c[1]:%d/%m/%Y}), do mesmo serviço na mesma unidade, sai por {_moeda(c[2])}.",
+                    "Comparar os postos do termo com os do contrato: se a quantidade é a mesma, a diferença é sobrepreço; se não é, falta quem autorizou o acréscimo.")
+            for (c, _), g in grupos.items() if len({t["periodo"] for _, t in g}) >= 2]
+
+
 # palavras que sozinhas não dizem QUAL é o serviço: «locação de equipamento médico» serve para um monitor e para um tomógrafo
 _GENERICAS = {"LOCACAO", "EQUIPAMENTO", "EQUIPAMENTOS", "MEDICO", "MEDICOS", "HOSPITALAR", "HOSPITALARES", "LOCAL", "APOIO", "GERAL", "MATERIAL",
               "MATERIAIS", "GESTAO", "MANUTENCAO", "TECNICO", "TECNICOS", "OPERACIONAL", "CONTINUADA", "CONTINUOS", "PROFISSIONAIS", "REALIZACAO",
@@ -715,7 +754,7 @@ def apurar(con: sqlite3.Connection, lidos: list[dict] | None = None) -> dict:
     ts = termos(con)
     com_cnpj(con, ts)
     pagos = pagamentos(con, {t["processo"] for t in ts})
-    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + cresceu_sem_contrato(ts) + consumo_no_teto(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
+    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + cresceu_sem_contrato(ts) + consumo_no_teto(ts) + contrato_vigente(con, ts) + preco_acima_do_contrato(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
     lidos = yaml.safe_load((RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")) if lidos is None else lidos
     achados, explicados = conferidos(achados, lidos)
     ordem = {"forte": 0, "medio": 1, "a_conferir": 2}

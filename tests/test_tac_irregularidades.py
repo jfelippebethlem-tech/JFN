@@ -693,3 +693,37 @@ def test_consumo_encostado_no_mesmo_valor_em_meses_de_tamanhos_diferentes(con):
     ([100000.0, 100010.0, 100020.0, *[90000.0 + 900 * i for i in range(10)]], REFEICAO)])    # três meses em treze: acaso
 def test_consumo_que_nao_encosta_no_teto(con, valores, servico):
     assert T.consumo_no_teto(_meses(con, valores, s=servico)) == []
+
+
+def _contrato_da_upa(con, valor, ini, fim, num="2025003201", obj="Apoio técnico assistencial para a UPA 24h Santa Cruz", forn="OUTRA LTDA", cnpj="99888777000166"):
+    con.execute("INSERT INTO contratos_tcerj (cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo, fornecedor, valor_contrato) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)", (cnpj, "FUNDACAO SAUDE DO ESTADO DO RIO DE JANEIRO", obj, ini, fim, "Ativo", num, "SEI-080002/000001/2025", forn, valor))
+
+
+def _apoio_na_upa(con, valores, uni="UPA 24h Santa Cruz", s="apoio técnico assistencial"):
+    import calendar
+    for i, v in enumerate(valores, 1):
+        tac(con, 300 + i, v, obj=f"Tem por objeto a indenização pela prestação de serviços de {s}, para a {uni}, no período de 01/{i:02d}/2026 a "
+            f"{calendar.monthrange(2026, i)[1]}/{i:02d}/2026, conforme solicitado")
+    return T.termos(con)
+
+
+def test_termo_mais_caro_que_o_contrato_da_mesma_upa(con):
+    """Conserv Iguaçu, UPA Santa Cruz: por termo, 1,40 vez a mensalidade do contrato 2025003201, da mesma unidade e do mesmo serviço."""
+    _contrato_da_upa(con, 1200000.0, "01/05/2026", "30/04/2027")
+    (a,) = T.preco_acima_do_contrato(con, _apoio_na_upa(con, [140000.0, 140000.0, 101000.0]))
+    assert a["nivel"] == "medio" and len(a["termos"]) == 2 and 79000 < a["valor"] < 81000 and "2025003201" in a["texto"]
+
+
+@pytest.mark.parametrize("valores,contrato,uni", [
+    ([105000.0, 104000.0], {}, "UPA 24h Santa Cruz"),                                                              # mesmo preço
+    ([140000.0, 100000.0], {}, "UPA 24h Santa Cruz"),                                                              # um mês só
+    ([140000.0, 140000.0], {}, "UPA 24h Mesquita"),                                                                # outra unidade
+    ([140000.0, 140000.0], {"obj": "Apoio técnico assistencial nas UPAs 24h Santa Cruz e Mesquita"}, "UPA 24h Santa Cruz"),    # contrato de duas
+    ([140000.0, 140000.0], {"obj": "Serviços médicos para a UPA 24h Santa Cruz"}, "UPA 24h Santa Cruz"),            # outro serviço
+    ([140000.0, 140000.0], {"ini": "01/05/2027", "fim": "30/04/2028"}, "UPA 24h Santa Cruz")])                      # contrato de um ano depois
+def test_contrato_que_nao_serve_de_comparacao(con, valores, contrato, uni):
+    _contrato_da_upa(con, 1200000.0, **{"ini": "01/05/2026", "fim": "30/04/2027"} | contrato)
+    for n in (1, 2):                                    # o nome da outra UPA só é conhecido se algum termo a citar
+        tac(con, n, 90000.0, s="limpeza", u="UPA 24h Mesquita", m=f"{n:02d}")
+    assert T.preco_acima_do_contrato(con, _apoio_na_upa(con, valores, uni=uni)) == []
