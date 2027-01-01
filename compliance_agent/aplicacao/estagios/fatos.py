@@ -787,13 +787,15 @@ def preparar(processo: str, ja_lidos: set[str], tabelas_lidas: set[str], *, alvo
         p.pecas_nao_lidas = (ac.pendencias + ac.inobteniveis) or [{"doc_id": "*", "motivo": p.fora_da_porta}]
         p.cobertura = {"chars_existentes": None, "chars_enviados": 0, "fracao": 0.0, "leitura": FORA_DA_PORTA}
         return p
+    if isinstance(ja_lidos, LidosDoBanco):
+        ja_lidos.perguntar(d["sha"] + x for d in ac.docs for x in ("", REMONTADA, SO_O_INICIO, REMONTADA + SO_O_INICIO))
     # O8.5: lidos UMA vez; o fatiador recebe a mesma lista
     lidos, cortados = aparar_planilhas(ac.docs if crua else trocar_planilhas(ac.docs, ja_lidos), ja_lidos, alvo)
     originais = {d["doc_id"]: d for d in lidos}
     p.telas = telas_por_codigo(processo, lidos, ja_lidos, prompt_version) if por_codigo else []
     dispensados = {t["doc_id"] for t in p.telas if t["so_telas"]}
     brutas, cob = LI.fatiar(pasta, alvo=alvo, sobreposicao=SOBREPOSICAO,
-                            ja_lidos=set(ja_lidos) | {originais[x]["sha"] for x in dispensados},
+                            ja_lidos={d["sha"] for d in lidos if d["doc_id"] in dispensados or d["sha"] in ja_lidos},
                             tabelas_lidas=tabelas_lidas, docs=lidos)
     espera = ([{"doc_id": x, "motivo": "OCR ainda não confirmado"} for x in cob["docs_ocr_pendente"]]
               + [{"doc_id": x, "motivo": "tabela aguardando o leitor por código"} for x in cob["docs_tabela"]])
@@ -1151,8 +1153,33 @@ class SoSePrecisar(Set):
         return len(self._itens)
 
 
+class LidosDoBanco(Set):
+    """Os já lidos, perguntados só pelos textos do processo. 1º/01/2027, medido: sete leituras ao mesmo tempo baixando a tabela inteira
+    (232 mil linhas, 390 MB) para consultar dezenas de documentos; 9.117 vezes em 3 dias, 4 horas do banco."""
+
+    def __init__(self, con):
+        self._con, self._sabe = con, {}
+
+    def perguntar(self, shas) -> None:
+        novos = list(dict.fromkeys(s for s in shas if s not in self._sabe))
+        for i in range(0, len(novos), 2000):
+            ha = {r[0] for r in self._con.execute("SELECT sha FROM docs_lidos WHERE sha = ANY(%s) AND versao = ANY(%s)",
+                                                  (novos[i:i + 2000], versoes_lidas(PROMPT_VERSION, MODELO)))}
+            self._sabe.update((s, s in ha) for s in novos[i:i + 2000])
+
+    def __contains__(self, x) -> bool:
+        self.perguntar([x])
+        return self._sabe[x]
+
+    def __iter__(self):
+        return iter(ja_lidos(self._con))
+
+    def __len__(self) -> int:
+        return len(ja_lidos(self._con))
+
+
 def ler_processo(con, processo: str, leitor: Leitor, via: str = "assinatura", con_cap=None) -> dict:
-    lidos = SoSePrecisar(lambda: ja_lidos(con))
+    lidos = LidosDoBanco(con)
     p = preparar_sem_repagar(con, processo, lidos, SoSePrecisar(lambda: tabelas_lidas(con)), con_cap=con_cap,
                              textos_lidos=textos_ja_lidos(con, so=saidas_do_processo(con_cap, processo)))
     registrar_textos(con, p, lidos)

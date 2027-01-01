@@ -570,3 +570,24 @@ def test_a_lista_de_lidos_so_vai_ao_banco_quando_e_usada(tmp_path, monkeypatch):
     lidos = F.SoSePrecisar(lambda: idas.append(1) or {"a", "b"})
     assert F.preparar("888001/000001/2026", lidos, lidos).fora_da_porta == "sem acervo capturado" and not idas
     assert "a" in lidos and "z" not in lidos and set(lidos) | {"c"} == {"a", "b", "c"} and lidos and len(idas) == 1
+
+
+@precisa_pg
+def test_lidos_do_banco_pergunta_so_os_textos_do_processo(pg):
+    """1º/01/2027: cada leitura baixava a tabela inteira (390 MB) para consultar dezenas de documentos."""
+    con, _ = pg
+    v = F.versoes_lidas(F.PROMPT_VERSION, F.MODELO)[0]
+    for i, sha in enumerate("ab"):
+        con.execute("INSERT INTO docs_lidos(sha, versao, processo, doc_id, em) VALUES (%s,%s,'P',%s,'2027-01-01')", (sha, v, str(i)))
+    con.execute("INSERT INTO docs_lidos(sha, versao, processo, doc_id, em) VALUES ('velho','outra-versao','P','9','2027-01-01')")
+    ditas = []
+
+    class Contada:
+        def execute(self, sql, par=()):
+            ditas.append(sql)
+            return con.execute(sql, par)
+    lidos = F.LidosDoBanco(Contada())
+    lidos.perguntar(["a", "z", "velho"])
+    assert "a" in lidos and "z" not in lidos and "velho" not in lidos and len(ditas) == 1
+    assert "b" in lidos and len(ditas) == 2 and "sha = ANY" in ditas[1]              # o que não foi perguntado antes ainda é achado
+    assert set(lidos) == F.ja_lidos(con) == {"a", "b"}
