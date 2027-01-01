@@ -31,10 +31,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from compliance_agent.sei.acervo_texto import foi_ocr, numero_para_pasta
+from compliance_agent.sei.acervo_texto import foi_ocr, numero_para_pasta, stem_no_cache
 
 _REPO = Path(__file__).resolve().parent.parent
 ARQUIVO = _REPO / "data" / "sei_arquivo"
+CACHE = _REPO / "data" / "sei_cache"
 SAIDA = _REPO / "data" / "sei_ocr_gpu_fila.txt"
 LEDGER = _REPO / "data" / "sei_ocr_gpu_aplicado.jsonl"
 HD_MIGRACAO = _REPO / "data" / "hd_migracao"        # índice do HD externo do it-campo (tools/hd_indice.py)
@@ -167,6 +168,8 @@ def montar(frio: set[str], aplicados: set[tuple[str, int]], prioritarios: set[st
             sem_texto, tess = _chars(d) < 40, foi_ocr(d) and _chars(d) >= 40
             if not (sem_texto or tess) or (tag, i) in aplicados:
                 continue
+            if stem_no_cache(CACHE / f"integra_{tag}", d) != f"{i:03d}":
+                continue       # mudou de lugar entre capturas: o resultado volta por (tag, i) e cairia em outro documento
             rel = f"integra_{tag}/{i:03d}.pdf"
             if rel in frio and rel not in reservados:
                 classe = 2 if str(d.get("ocr_motor", "")).startswith("reserva") else \

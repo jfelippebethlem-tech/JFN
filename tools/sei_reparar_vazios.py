@@ -15,8 +15,7 @@ cabeçalho e nenhum conteúdo. Investigando a origem de cada um:
 Reparar é de graça (o PDF já está em disco), não depende de login e não gasta o SEI — enquanto recapturar
 exige browser, sessão e horas. Por isso esta ferramenta roda primeiro.
 
-O casamento é posicional: `data/sei_cache/integra_<processo>/<i:03d}.pdf` corresponde ao documento de
-índice `i` do manifesto — verificado no acervo.
+O casamento é pelo nº SEI do título (`acervo_texto.stem_no_cache`): a posição muda entre capturas.
 
 Uso:
     python -m tools.sei_reparar_vazios                 # relatório (não escreve nada)
@@ -70,10 +69,11 @@ def candidatos(min_kb: int = 20, por_identificador: bool = False) -> list[dict]:
             # a porta única que resolve: `acervo_texto.tem_conteudo` mede o teor SEM a etiqueta.
             if acervo_texto.tem_conteudo(falq, minimo=MIN_CHARS):
                 continue
-            try:
-                pdf = cdir / f"{int(d.get('i')):03d}.pdf"
-            except (TypeError, ValueError):
+            if not str(d.get("i", "")).isdigit():
                 continue
+            # pelo nº SEI, não pela posição, que muda entre capturas (01/01/2027); None = não está nesta captura
+            stem = acervo_texto.stem_no_cache(cdir, d)
+            pdf = cdir / f"{stem or 'fora_desta_captura'}.pdf"
             # No modo por IDENTIFICADOR o arquivo posicional é irrelevante — o dono é achado pelo
             # id impresso no cabeçalho. Exigir que `<i>.pdf` exista e seja grande descartava, de
             # saída, documento cujo PDF está no diretório sob OUTRO número: era o gargalo que
