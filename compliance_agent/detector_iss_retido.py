@@ -406,7 +406,7 @@ _ROTULOS = (
 _RE_FICHA = re.compile("|".join(f"(?P<{n}>{r})" for n, r in _ROTULOS) + r"|(?P<valor>(?<![\d.,])(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2,4}(?![\d,])|\*{3,}|(?<=[\s$])-{1,3}(?=\s*(?:\n|$)))", re.I)
 _RE_CABECALHO = re.compile(r"(?=Identifica[çc][ãa]o\s+da\s+NFS-e\b)|(?=NOTA\s+FISCAL\s+(?:DE\s+SERVI[ÇC]OS\s+)?ELETR[ÔO]NICA)|(?=DANFSe\s+v)|(?=CHAVE\s+DE\s+ACESSO\s+DA\s+NFS-e\s*\n)", re.I)
 _RE_TOMADOR_RETEM = re.compile(r"(?<!ISSQN )(?<!ISS )(?<!imposto )Retido\s+pelo\s+Tomador\b(?!\s*\?)|ser[áa]\s+RETIDO\s+pelo\s+Tomador", re.I)
-_RE_TOMADOR_NAO_RETEM = re.compile(r"\(\s*\)\s*Sim\s*\(\s*X\s*\)\s*N[ãa]o|\bISS(?:QN)?\b[^\n]{0,20}\bN[ãa]o\s+Retido\b|ISS\s+A\s+RECOLHER", re.I)
+_RE_TOMADOR_NAO_RETEM = re.compile(r"\bISS(?:QN)?\s+RETIDO\s*[:?]?\s*N[ãa]o\b|\(\s*\)\s*Sim\s*\(\s*X\s*\)\s*N[ãa]o|\bISS(?:QN)?\b[^\n]{0,20}\bN[ãa]o\s+Retido\b|ISS\s+A\s+RECOLHER", re.I)
 _FEDERAIS = ("PIS", "COFINS", "CSLL", "INSS", "IRRF", "OUTRAS")
 
 
