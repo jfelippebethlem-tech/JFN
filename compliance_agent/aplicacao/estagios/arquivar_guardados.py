@@ -48,6 +48,31 @@ def _md5_do_cache(copias: dict, sha: str) -> set[str]:
                  and Path(c).is_file() and T.sha256_arquivo(Path(c)) == sha), set())
 
 
+def _origem_no_cache(caminho: str) -> str | None:
+    """`…/jfn-frio/home/x/054.pdf` é a cópia de `/home/x/054.pdf`. `conteudo/<md5>.pdf` não diz de onde veio."""
+    resto = caminho.partition("/jfn-frio/")[2]
+    return f"/{resto}" if resto and not resto.startswith("conteudo/") else None
+
+
+def _md5_da_origem(origens: dict[int, set[tuple[str, int]]], bancos: list) -> dict[int, str]:
+    """O md5 do que a cópia do cache era, quando a limpeza já a tirou do disco: o do original guardado naquele caminho. 01/01/2027:
+    78% da fila (3.141 de 4.000) estava assim, e cada um era trazido de novo do pacote só para fechar. O nome é reaproveitado entre
+    capturas: só vale com UM conteúdo guardado ali, do mesmo tamanho da cópia que teve o sha256 conferido."""
+    todos, guardados = sorted({c for o in origens.values() for c, _ in o}), defaultdict(set)
+    for db in bancos:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+        try:
+            for i in range(0, len(todos), FATIA):
+                parte = todos[i:i + FATIA]
+                for cam, md5, n in c.execute("SELECT caminho, md5, bytes FROM membros WHERE caminho IN "
+                                             f"({','.join('?' * len(parte))})", parte):
+                    guardados[cam].add((md5, n))
+        finally:
+            c.close()
+    return {f: next(iter(guardados[cam]))[0] for f, o in origens.items() for cam, n in o
+            if len(guardados[cam]) == 1 and next(iter(guardados[cam]))[1] == n}
+
+
 def _candidatos(jobs: list[fila.Job], no: str) -> dict[int, tuple[str, str, str]]:
     out = {}
     for j in jobs:
@@ -82,8 +107,10 @@ def fechar(fila_con, jobs: list[fila.Job], no: str) -> tuple[int, list[fila.Job]
                 "JOIN aquisicao a ON a.id = v.aquisicao_id WHERE v.hash_de = 'binario' AND a.no IS NOT NULL", (procs, docs, shas)):
             nos_captura[pr, d, s].add(n)
         copias = defaultdict(list)
-        for s, n, cam in con.execute("SELECT sha256, no, caminho FROM binario_onde WHERE sha256 = ANY(%s)", (list(set(shas)),)):
+        tamanho = {}
+        for s, n, cam, b in con.execute("SELECT sha256, no, caminho, bytes FROM binario_onde WHERE sha256 = ANY(%s)", (list(set(shas)),)):
             copias[s].append((n, str(cam)))
+            tamanho[s, str(cam)] = b
     finally:
         con.close()
     payloads = {j.ficha: j.payload or {} for j in jobs}
@@ -104,8 +131,13 @@ def fechar(fila_con, jobs: list[fila.Job], no: str) -> tuple[int, list[fila.Job]
     caminhos = {f: {c for _, c in copias[alvos[f][2]] if "/jfn-frio/" not in c} for f in livres}
     md5s = {f: {Path(c).stem for _, c in copias[alvos[f][2]] if "/jfn-frio/conteudo/" in c} | _md5_do_cache(copias, alvos[f][2])
             for f in livres}
+    origens = {f: {(o, tamanho[alvos[f][2], c]) for _, c in copias[alvos[f][2]] if (o := _origem_no_cache(c))}
+               for f in livres if not caminhos[f] and not md5s[f]}
     todos_c, todos_m = set().union(*caminhos.values()), set().union(*md5s.values())
-    bancos = AR.indices_para({p for p in map(AR.processo_de, todos_c) if p}, md5s=todos_m)
+    bancos = AR.indices_para({p for p in map(AR.processo_de, todos_c | {c for o in origens.values() for c, _ in o}) if p}, md5s=todos_m)
+    for f, m in _md5_da_origem(origens, bancos).items():
+        md5s[f].add(m)
+        todos_m.add(m)
     por_caminho, por_md5 = _na_porta(todos_c, todos_m, bancos)
     prontos = []
     for f in livres:

@@ -2092,8 +2092,8 @@ rotinas:
     comando: ['{py}', tools/zelador/zelador.py, --perfil, vm1]
     env: {JFN_MAQUINA: vm1}
     nos: [vm1]
-    timeout_s: 900
-    nota: o '--aplicar' do 1º domingo (30 4 1-7 * * com dia_semana 7) virou a rotina zelador_vm1_aplicar
+    timeout_s: 3600
+    nota: "o '--aplicar' do 1º domingo (30 4 1-7 * * com dia_semana 7) virou a rotina zelador_vm1_aplicar; 01/01/2027: baixar e conferir o índice do it-campo (3,2 GB) passava de 900 s, 5 vezes seguidas"
     agenda:
     - cron: 50 5 * * *
       args: [--vigiar]
@@ -3334,8 +3334,7 @@ rotinas:
     agenda:
     - {cron: 20 */3 * * *}
     origem: [vm2-timer-jfn-suite]
-    efeito: {descricao: 'Suíte de testes na VM-2 (3 em 3 h): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
-        estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'Suíte de testes na VM-2: nenhuma falha nova (quem avisa é o sensor do motor)', log_contem: 'delta zero', log_sem: 'Traceback \(most recent call last\)|REGRESSÃO'}
   vm2_sweep_geral:
     estagio: E2
     ativa: false

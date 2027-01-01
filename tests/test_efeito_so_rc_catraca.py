@@ -8,7 +8,7 @@ from pathlib import Path
 from compliance_agent.fluxo.grafo import carregar
 
 RAIZ = Path(__file__).resolve().parents[1]
-TETO_SO_RC = 82          # baixar junto ao declarar efeito; nunca subir
+TETO_SO_RC = 81          # baixar junto ao declarar efeito; nunca subir
 
 
 def test_rotina_nova_nao_nasce_so_rc():

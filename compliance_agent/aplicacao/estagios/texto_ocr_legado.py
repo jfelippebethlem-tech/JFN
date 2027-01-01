@@ -44,6 +44,7 @@ from compliance_agent.aplicacao.estagios import arvore as A
 from compliance_agent.aplicacao.estagios import confirmar_ocr as E6
 from compliance_agent.aplicacao.estagios import ocr as E5
 from compliance_agent.dominio import processo_id as PI
+from compliance_agent.sei import acervo_texto as AT
 
 ARQUIVOS = {"fila_gpu": "sei_ocr_gpu_fila.txt", "reserva": "sei_ocr_reserva_estado.json",
             "aplicado": "sei_ocr_gpu_aplicado.jsonl", "conferir": "sei_ocr_reserva_conferir.txt",
@@ -106,7 +107,19 @@ def identidade(con, tags: set[str]) -> tuple[dict, dict]:
         for p, pos, d in con.execute("SELECT processo, posicao, doc_id FROM documentos WHERE processo = ANY(%s) AND "
                                      "posicao IS NOT NULL", (sorted(set(proc.values())),)):
             docs.setdefault((p, int(pos)), d)
-    return proc, docs
+    return proc, pela_captura(docs, proc, A.RAIZ / "data" / "sei_cache")
+
+
+def pela_captura(docs: dict, proc: dict, cache: Path) -> dict:
+    """{(processo, nº do arquivo na captura): doc_id}. A posição da árvore de hoje não é o nome do arquivo de ontem: quem liga os
+    dois é o nº SEI (01/01/2027). Documento sem número ou captura sem manifesto: vale a posição."""
+    tag_de, out = {p: t for t, p in proc.items()}, {}
+    for (p, pos), d in docs.items():
+        titulo = f"({d[4:]})" if d.startswith("sei:") else ""
+        stem = AT.stem_no_cache(cache / f"integra_{tag_de.get(p)}", {"i": pos, "titulo": titulo})
+        if stem and stem.isdigit():
+            out.setdefault((p, int(stem)), d)
+    return out
 
 
 def alvo(rel: str, proc: dict, docs: dict) -> dict | None:

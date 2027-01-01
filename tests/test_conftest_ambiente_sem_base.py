@@ -113,3 +113,27 @@ def test_toda_configuracao_yaml_abre():
     import yaml
     for f in (Path(__file__).resolve().parents[1] / "config").rglob("*.yaml"):
         yaml.safe_load(f.read_text(encoding="utf-8"))
+
+
+def test_o_no_do_motor_nao_entra_nos_testes():
+    """01/01/2027: a suíte da VM-2 roda como trabalho do motor; com `JFN_NO=vm2` o executor «vm2» virava local e a cópia «da
+    VM-2» virava dela mesma: 4 falhas que não existiam à mão."""
+    env = {"JFN_NO": "vm2", "JFN_CLAUDE_VAGAS": "2", "HOME": "/x"}
+    conftest._sem_o_motor(env)
+    assert env == {"HOME": "/x"}
+
+
+def test_servidor_de_teste_usa_porta_que_o_filtro_do_motor_libera():
+    """Na fatia do motor o filtro recusa porta aleatória de 127.0.0.1 (13 testes com servidor próprio caíam por isso)."""
+    import socket
+    pedidos = []
+
+    def bind(_s, fim):
+        pedidos.append(fim)
+        if fim[1] == 7:
+            raise OSError("em uso")
+    novo = conftest._bind_na_faixa(bind, [7, 8])
+    with socket.socket() as s:
+        novo(s, ("127.0.0.1", 0))
+        novo(s, ("127.0.0.1", 99))
+    assert pedidos == [("127.0.0.1", 7), ("127.0.0.1", 8), ("127.0.0.1", 99)]

@@ -585,6 +585,30 @@ def _desafio(arq: Path) -> bool:
     return arq.stat().st_size <= 20_000 and eh_desafio(arq.read_bytes())
 
 
+def _texto_poppler(arq: Path, folha: int) -> str:
+    """O texto de UMA folha pelo poppler (`pdftotext`, nos 4 nós); "" se ele também não lê."""
+    try:
+        r = subprocess.run(["pdftotext", "-f", str(folha), "-l", str(folha), str(arq), "-"], capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.decode("utf-8", "replace").rstrip("\f") if r.returncode == 0 else ""
+
+
+def _folha_lida(pg, n: int) -> dict:
+    t = pg.get_text("text") or ""
+    fr = _fracao_imagem(pg)
+    # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
+    tr = contar_tracos(pg) if len(ocr_docs.texto_proprio(t)) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
+    if embaralhado(t):              # o texto não vale: a página vai ao OCR como se fosse foto
+        return {"pagina": n, "perfil": ESCANEADA, "chars": 0, "imagem": round(fr, 4), "tracos": tr, "texto": "",
+                "embaralhado": len(t)}
+    t = _RX_CONTROLE.sub(" ", t)
+    perfil = perfil_pagina(t, fr, tr)
+    if perfil != ESCANEADA and not ocr_docs.texto_proprio(t) and tem_tinta(pg):
+        perfil = perfil_pagina(t, fr, tr, tinta=True)
+    return {"pagina": n, "perfil": perfil, "chars": len(t.strip()), "imagem": round(fr, 4), "tracos": tr, "texto": t}
+
+
 def extrair(pdf: Path) -> dict:
     """Texto nativo e perfil de CADA página (1-based). PDF que não abre ⇒ ErroPermanente (o binário é o que é)."""
     import pymupdf as fitz
@@ -601,31 +625,26 @@ def extrair(pdf: Path) -> dict:
             if not doc.needs_pass:
                 PC.folhas(doc)
         except (RuntimeError, ValueError, IndexError, fitz.mupdf.FzErrorBase) as e:
-            if not _cortado(pdf):
+            vazio = pdf.read_bytes()[:4] == b"PK\x05\x06"     # .zip sem nada dentro no lugar do anexo (01/01/2027)
+            if not vazio and not _cortado(pdf):
                 raise ErroPermanente(f"{pdf.name}: não abre como documento ({type(e).__name__}: {str(e)[:120]})") from e
             # versão inválida ⇒ a árvore pede a peça de novo ao SEI, em vez de o trabalho morrer na quarentena
-            cortado = "PDF cortado na transferência (sem o marcador de fim): pedir a peça de novo"
+            cortado = ("ZIP sem nada dentro" if vazio else "PDF cortado na transferência (sem o marcador de fim)") + ": pedir a peça de novo"
             doc = fitz.open()
             paginas = [{"pagina": 1, "perfil": BRANCA, "chars": 0, "imagem": 0.0, "tracos": 0, "texto": ""}]
         with doc:
             if doc.needs_pass:        # tentar 5 vezes não abre: 7 contas da Light e da Claro (25/12/2026)
                 raise ForaDeAlcance(f"{pdf.name}: PDF com senha; só abre com a senha de quem o emitiu")
             for i in range(doc.page_count):
-                pg = doc.load_page(i)
-                t = pg.get_text("text") or ""
-                fr = _fracao_imagem(pg)
-                # traços só onde decidem (pouco texto e sem imagem grande): get_drawings custa em página pesada
-                tr = contar_tracos(pg) if len(ocr_docs.texto_proprio(t)) < MIN_CHARS and fr < FRACAO_IMAGEM else 0
-                if embaralhado(t):              # o texto não vale: a página vai ao OCR como se fosse foto
-                    paginas.append({"pagina": i + 1, "perfil": ESCANEADA, "chars": 0, "imagem": round(fr, 4), "tracos": tr,
-                                    "texto": "", "embaralhado": len(t)})
-                    continue
-                t = _RX_CONTROLE.sub(" ", t)
-                perfil = perfil_pagina(t, fr, tr)
-                if perfil != ESCANEADA and not ocr_docs.texto_proprio(t) and tem_tinta(pg):
-                    perfil = perfil_pagina(t, fr, tr, tinta=True)
-                paginas.append({"pagina": i + 1, "perfil": perfil, "chars": len(t.strip()),
-                                "imagem": round(fr, 4), "tracos": tr, "texto": t})
+                try:
+                    paginas.append(_folha_lida(doc.load_page(i), i + 1))
+                except (RuntimeError, fitz.mupdf.FzErrorBase) as e:
+                    # 01/01/2027: 4 folhas de 55 com recortes demais para o MuPDF derrubavam o documento inteiro
+                    t = _RX_CONTROLE.sub(" ", _texto_poppler(aberto, i + 1)) if doc.is_pdf else ""
+                    if not t.strip() or embaralhado(t):
+                        raise ErroPermanente(f"{pdf.name}: folha {i + 1} não abre ({type(e).__name__}: {str(e)[:120]})") from e
+                    paginas.append({"pagina": i + 1, "perfil": NATIVA, "chars": len(t.strip()), "imagem": 0.0, "tracos": 0,
+                                    "texto": t})
     composto = QUEBRA.join(p["texto"] for p in paginas)
     motivo = cortado or invalido(composto, _juntado(pdf)) or ("página do firewall do SEI no lugar do documento" if _desafio(pdf) else "")
     return {**({} if aberto == pdf else {"revisao_anterior": True} if PC.REVISAO in aberto.name else {"pacote": PC.VERSAO}),
@@ -782,7 +801,7 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
     if not arquivo and (local := BO.neste_no(con, sha, A.RAIZ)) is not None:
         return local
     candidatos: list[Path] = []
-    captura = None
+    captura, pedidos = None, []
     if arquivo:
         p = Path(arquivo)
         candidatos.append(p if p.is_absolute() else A.RAIZ / p)
@@ -803,9 +822,17 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
             return any(p.is_file() and sha256_arquivo(p) == sha for p in ps)
         # 29/12/2026: com o manifesto já aqui e o PDF já guardado, cada documento ainda fazia uma viagem de rede ao nó que
         # capturou, sempre sem achar nada (17% do tempo do E4). Primeiro o pacote conhecido; o sha256 decide, como sempre.
-        if not aqui(candidatos) and (fora / "manifest.json").is_file():
-            for p in (ps := _do_manifesto(fora, processo, doc_id)):
-                if not aqui(ps) and (nuvem := BO.da_nuvem(p, sha)) is not None:
+        # 01/01/2027: vale também para a captura feita AQUI e já guardada (era 23% do tempo no it-campo, sempre sem achar nada).
+        if not aqui(candidatos):
+            # o registro do arquivamento conhece o PDF pelo sha256: antes do nome, que muda entre capturas, e da rede
+            if (guardado := BO.do_arquivo(con, sha)) is not None:
+                return guardado
+            conhecidos = _do_manifesto(fora, processo, doc_id) if (fora / "manifest.json").is_file() else []
+            # e os caminhos que o índice por sha guardou, de qualquer máquina (eram a última pergunta: 4,5 s de rede antes dela)
+            do_indice = [Path(cam) for _, cam in BO.copias(con, sha)]
+            pedidos = list(dict.fromkeys([*do_indice, *candidatos, *conhecidos])) if not aqui(conhecidos) else []
+            for p in pedidos:
+                if (nuvem := BO.da_nuvem(p, sha)) is not None:
                     BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)
                     return nuvem
         if not aqui(candidatos):
@@ -830,7 +857,7 @@ def localizar_binario(con, processo: str, doc_id: str, sha: str, arquivo: str | 
             return p
     # 29/11/2026 (dono: «tem que ter índice nisso tudo»; «devem estar nas nuvens»): não está aqui ⇒ 1º a porta única de
     # armazenamento pelo caminho do manifesto (arquivado a partir daqui), 2º o índice de onde está cada binário
-    for p in candidatos:
+    for p in (c for c in candidatos if c not in pedidos):
         nuvem = BO.da_nuvem(p, sha)
         if nuvem is not None:
             BO.registrar(con, sha, BO.no_atual(), nuvem.resolve(), "nuvem", nuvem.stat().st_size)

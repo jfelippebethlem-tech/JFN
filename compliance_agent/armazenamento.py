@@ -2516,11 +2516,17 @@ def sincronizar_indices(rc: Rclone | None = None) -> dict[str, str]:
     for maq in ("vm1", "vm2", "vm3", "itcampo"):
         if maq == maquina():
             continue
-        alvo = d / f"{maq}.db"
+        alvo, falta = d / f"{maq}.db", d / f"{maq}.por_conferir"      # a marca sobrevive à morte entre baixar e conferir
         for base in bases:
             antes = alvo.stat().st_mtime_ns if alvo.exists() else 0
+            devia = falta.exists()
+            falta.touch()
             ok, _ = rc.baixar(f"{base}/{maq}.db", alvo)
-            if ok and (alvo.stat().st_mtime_ns == antes or _copia_integra(alvo)):     # sem mudança, já foi conferida
+            igual = alvo.exists() and alvo.stat().st_mtime_ns == antes
+            bom = ok and (igual and not devia or _copia_integra(alvo))              # sem mudança, já foi conferida
+            if bom or (igual and not devia):
+                falta.unlink(missing_ok=True)
+            if bom:
                 out[maq] = base
                 break
         else:

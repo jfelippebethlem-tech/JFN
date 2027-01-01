@@ -91,3 +91,43 @@ def test_so_a_copia_do_cache_nao_conta_como_original(lote, porta):  # noqa: F811
     p.unlink()
     assert E7.ja_guardado_sem_original(*args)["caminho"] == str(p)
     assert G.fechar(lote.con, jobs, "itcampo") == (1, [])
+
+
+@precisa_pg
+def test_copia_do_cache_que_ja_foi_limpa_ainda_diz_de_onde_veio(lote, porta, monkeypatch):  # noqa: F811
+    """01/01/2027: 78% da fila só tinha a cópia do cache, e a limpeza do cache já a tinha tirado. O conteúdo ficava sem md5 e cada
+    documento era trazido de novo do pacote só para fechar. O caminho no cache é o do original; o índice diz o md5 dele."""
+    (p, sha, _), (p2, sha2, _) = lote.arqs[:2]
+    nbytes = {}
+    for q, s in ((p, sha), (p2, sha2)):
+        nbytes[s] = q.stat().st_size
+        BO.registrar(lote.cap, s, "itcampo", q, "teste", nbytes[s])
+    lote.rodar()
+    lote.cap.execute("DELETE FROM binario_onde")
+    BO.registrar(lote.cap, sha, "itcampo", f"{porta}/jfn-frio{p}", "nuvem", nbytes[sha])
+    BO.registrar(lote.cap, sha2, "itcampo", f"{porta}/jfn-frio{p2}", "nuvem", nbytes[sha2] + 1)       # o índice guarda outro conteúdo
+    lote.pedir(p, sha, "sei:a", arquivo=None)
+    lote.pedir(p2, sha2, "sei:b", arquivo=None)
+    monkeypatch.setattr(AR, "obter", lambda *a, **k: pytest.fail("trouxe do pacote o que ia recusar"))
+    n, resto = G.fechar(lote.con, _reservar(lote.con), "itcampo")
+    assert n == 1 and [j.payload["doc_id"] for j in resto] == ["sei:b"]
+
+
+@precisa_pg
+def test_mesmo_nome_com_dois_conteudos_guardados_nao_fecha_pelo_nome(lote, porta):  # noqa: F811
+    """`054.pdf` é outro documento em cada captura: com dois conteúdos no índice, o nome não decide."""
+    p, sha, _ = lote.arqs[0]
+    n = p.stat().st_size
+    BO.registrar(lote.cap, sha, "itcampo", p, "teste", n)
+    lote.rodar()
+    c = AR.conectar(AR.caminho_indice())
+    with c:
+        c.execute("INSERT INTO membros(maquina, caminho, chave, nome, bytes, md5, processo) VALUES ('itcampo', ?, 'outra.tar', 'x', ?, 'm2', ?)",
+                  (str(p), n, PROC))
+        c.execute("INSERT INTO copias(chave, destino, status) VALUES ('outra.tar', 'hd2', 'ok')")
+    c.close()
+    lote.cap.execute("DELETE FROM binario_onde")
+    BO.registrar(lote.cap, sha, "itcampo", f"{porta}/jfn-frio{p}", "nuvem", n)
+    lote.pedir(p, sha, "sei:a", arquivo=None)
+    jobs = _reservar(lote.con)
+    assert G.fechar(lote.con, jobs, "itcampo") == (0, jobs)

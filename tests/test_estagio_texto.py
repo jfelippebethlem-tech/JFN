@@ -127,6 +127,41 @@ def test_pdf_que_nao_abre_e_permanente(tmp_path):
         T.extrair(tmp_path / "x.pdf")
 
 
+def test_folha_funda_demais_para_o_mupdf_e_lida_pelo_poppler(tmp_path):
+    """01/01/2027, 080001/022242/2025: 4 folhas de 55 (anúncio impresso da internet) passam do limite de recortes do MuPDF e
+    derrubavam o documento inteiro, 5 vezes, até a quarentena."""
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Primeira folha: pesquisa de precos do item onze")
+    doc.new_page().insert_text((72, 72), "Segunda folha: valor total de R$ 1.234,56 com frete")
+    xref = doc[1].get_contents()[0]
+    doc.update_stream(xref, b"q 0 0 600 850 re W n " * 1100 + doc.xref_stream(xref) + b" Q" * 1100)
+    doc.save(tmp_path / "f.pdf")
+    ex = T.extrair(tmp_path / "f.pdf")
+    assert [p["pagina"] for p in ex["paginas"]] == [1, 2] and ex["perfil"] == T.NATIVA
+    assert "Primeira folha" in ex["paginas"][0]["texto"] and "R$ 1.234,56" in ex["paginas"][1]["texto"]
+
+
+def test_folha_que_ninguem_le_continua_erro(tmp_path, monkeypatch):
+    """Sem texto também no poppler, a folha não vira «em branco»: o erro aparece."""
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Folha unica")
+    xref = doc[0].get_contents()[0]
+    doc.update_stream(xref, b"q 0 0 600 850 re W n " * 1100 + doc.xref_stream(xref) + b" Q" * 1100)
+    doc.save(tmp_path / "f.pdf")
+    monkeypatch.setattr(T, "_texto_poppler", lambda arq, n: "")
+    with pytest.raises(ErroPermanente, match="folha 1"):
+        T.extrair(tmp_path / "f.pdf")
+
+
+def test_zip_sem_nada_dentro_e_invalido_e_pede_a_peca_de_novo(tmp_path):
+    """01/01/2027, 150016/004910/2024: 22 bytes, um .zip vazio no lugar do anexo; ia à quarentena e ninguém pedia o certo."""
+    (tmp_path / "v.pdf").write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    ex = T.extrair(tmp_path / "v.pdf")
+    assert ex["perfil"] == T.INVALIDA and "pedir a peça de novo" in ex["invalido"]
+
+
 def test_pdf_com_senha_e_permanente_na_primeira_tentativa(tmp_path):
     import pymupdf
     doc = pymupdf.open()
@@ -376,6 +411,53 @@ def test_pdf_no_pacote_conhecido_vem_sem_viagem_de_rede(pg, tmp_path, monkeypatc
     monkeypatch.setattr(T, "trazer_captura", lambda *a, **k: pytest.fail("foi à rede"))
     monkeypatch.setattr(BO, "da_nuvem", lambda p, s, obter=None: frio if Path(p) == fora / "000.pdf" else None)
     assert T.localizar_binario(con, PROC, "sei:90000009", sha) == frio
+
+
+@precisa_pg
+def test_captura_feita_aqui_e_ja_guardada_tambem_vem_sem_viagem_de_rede(pg, tmp_path, monkeypatch):
+    """01/01/2027: o atalho de 29/12 só olhava o manifesto trazido de outro nó. A captura DESTE nó, com o PDF já guardado, pedia
+    cada documento à VM-2, que nunca o tem (23% do tempo do E4 no it-campo)."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    con, _ = pg
+    out = tmp_path / "integra_w"
+    out.mkdir()
+    (out / "manifest.json").write_text(json.dumps({"docs": [{"i": 0, "arquivo": "000.pdf", "titulo": "Despacho 90000010"}]}))
+    frio = pdf_de(tmp_path / "frio.pdf", ["nativa"])
+    sha = T.sha256_arquivo(frio)
+    con.execute("INSERT INTO aquisicao(id, fonte, detalhe) VALUES ('e3:w', 'sei:e3', %s)", (json.dumps({"outdir": str(out)}),))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
+                "(%s, 'sei:90000010', %s, 0, 'sei:e3', 'x', 'binario', 'e3:w')", (PROC, sha))
+    monkeypatch.setattr(T, "trazer_captura", lambda *a, **k: pytest.fail("foi à rede"))
+    monkeypatch.setattr(BO, "da_nuvem", lambda p, s, obter=None: frio if Path(p) == out / "000.pdf" else None)
+    assert T.localizar_binario(con, PROC, "sei:90000010", sha) == frio
+
+
+@precisa_pg
+def test_arquivado_pelo_sha_vem_antes_do_nome_e_da_rede(pg, tmp_path, monkeypatch):
+    """01/01/2027: o registro do arquivamento diz, pelo sha256, onde o PDF está guardado. Era a última pergunta: antes dela iam o nome
+    (de outra captura) e duas máquinas pela rede, 4,6 s por documento e dois terços do tempo de achar o PDF."""
+    from compliance_agent.aplicacao.estagios import binario_onde as BO
+    con, _ = pg
+    out = tmp_path / "integra_v"
+    out.mkdir()
+    (out / "manifest.json").write_text(json.dumps({"docs": [{"i": 0, "arquivo": "000.pdf", "titulo": "Despacho 90000011"}]}))
+    frio = pdf_de(tmp_path / "frio.pdf", ["nativa"])
+    sha = T.sha256_arquivo(frio)
+    con.execute("INSERT INTO aquisicao(id, fonte, no, detalhe) VALUES ('e3:v', 'sei:e3', 'vm3', %s)", (json.dumps({"outdir": str(out)}),))
+    con.execute("INSERT INTO versoes(processo, doc_id, sha256, chars, origem, vista_em, hash_de, aquisicao_id) VALUES "
+                "(%s, 'sei:90000011', %s, 0, 'sei:e3', 'x', 'binario', 'e3:v')", (PROC, sha))
+    con.execute("INSERT INTO arquivamento(processo, doc_id, sha256, md5, bytes, destino, chave, origem, apagado, job_chave, ficha) VALUES "
+                "(%s, 'sei:90000011', %s, 'm', 1, 'porta_unica', 'k', '/outra/maquina/007.pdf', true, 'j', 1)", (PROC, sha))
+    pedidos = []
+    monkeypatch.setattr(T, "trazer_captura", lambda *a, **k: pytest.fail("foi à rede"))
+    monkeypatch.setattr(BO, "da_nuvem", lambda p, s, obter=None: pedidos.append(str(p)) or (frio if "007" in str(p) else None))
+    assert T.localizar_binario(con, PROC, "sei:90000011", sha) == frio
+    assert pedidos == ["/outra/maquina/007.pdf"]
+    # sem registro de arquivamento, o caminho que o índice por sha guardou (de qualquer máquina) também vem antes da rede
+    con.execute("DELETE FROM arquivamento")
+    con.execute("DELETE FROM binario_onde")
+    BO.registrar(con, sha, "vm3", "/de/vm3/007.pdf", "nuvem", 1)
+    assert T.localizar_binario(con, PROC, "sei:90000011", sha) == frio and pedidos[1:] == ["/de/vm3/007.pdf"]
 
 
 def test_captura_ausente_no_no_e_trazida_da_vm2(tmp_path, monkeypatch):

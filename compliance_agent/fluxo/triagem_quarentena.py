@@ -5,7 +5,7 @@ Gabarito: a triagem manual de 4/12/2026 (1.255 jobs presos, um por um — vault/
 Só as classes que lá se mostraram MECÂNICAS viram regra; o resto continua «só por gente» e a saúde as nomeia.
 
   R1 superado        rotina da AGENDA ou do religar (chave `…:agenda:…`/`…:religar:…`) com execução POSTERIOR do mesmo tipo em `feito`
-                     ⇒ cancelado (o horário seguinte já fez o trabalho; a linha antiga só sujava a saúde)
+                     ⇒ cancelado (o horário seguinte já fez o trabalho; a linha antiga só sujava a saúde); vale também para `falhou_efeito`
   R2 trava_ocupada   «trava … ocupada (a rotina já roda fora deste job)» ⇒ cancelado (correto: rodou fora)
   R3 transitorio     tempo estourado, SIGTERM/SIGKILL (também o do governador), rede caída, WSL sem instância, 5xx do provedor, GPU em falha
                      (CUDA), lease vencido (nó caiu), e o que o próprio código marca «tento de novo» ⇒ volta à fila,
@@ -69,9 +69,9 @@ MAX_REABERTURAS = 2
 JANELA_REABERTURAS_D = 5
 CONFERENCIA_ESPERA_S = 6 * 3600
 _TIPOS_CONFERENCIA = ("texto", "ocr", "capturar", "arvore", "arquivar")
-LEITOR = "2026-12-29c"
+LEITOR = "2027-01-01a"
 _TIPOS_LEITOR = ("texto", "confirmar_ocr", "capturar")
-_RX_RELER = re.compile(r"não abre como documento|Invalid number of pages|cycle in page tree|sem texto legível"
+_RX_RELER = re.compile(r"não abre como documento|Invalid number of pages|cycle in page tree|nesting too deep|sem texto legível"
                        r"|sem lateral do E5|correção ambígua|\Arc=124\s*\Z|fila de login: \d+ s sem vez")
 _RX_SENHA = re.compile(r"com senha; só abre com a senha")
 ESPERA_S = 3600
@@ -97,7 +97,9 @@ _RX_TRANSITORIO = re.compile(
     # por outro trabalhador no meio da listagem (consertado no mesmo dia)
     r"|database is locked|jfn-frio/central/tmp\w+\.db")
 # 25/12/2026: «nenhuma cópia com o sha certo» é o mesmo arquivo perdido, dito pela conferência do OCR
-_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei|nenhuma cópia com o sha certo")
+_RX_VERSAO = re.compile(r"não é a versão|não está no disco \(procurei|nenhuma cópia com o sha certo"
+                        # 01/01/2027: o mesmo arquivo perdido, dito pelo arquivamento (140001/004232/2026)
+                        r"|não está no disco e não há arquivamento")
 # 23/12/2026: 37 textos de arquivo que NÃO existe mais na origem (rc=23) voltavam à fila como «queda de rede»
 _RX_SUMIU = re.compile(r"não está no disco \(procurei.*rsync falhou: \S+ rc=23\b", re.S)
 _RX_NUNCA = re.compile(r"\[fora_de_alcance\]|não é a versão|sha256 diferente|não está no config/fluxo\.yaml"
@@ -111,6 +113,8 @@ def classificar(tipo: str, chave: str, erro: str, reaberturas: int, feito_depois
     if estado == "quarentena" and _RX_SENHA.search(erro) and "[fora_de_alcance]" not in erro:
         return "R13_com_senha"
     if estado == "falhou_efeito":
+        if ":agenda:" in chave and feito_depois:         # 01/01/2027: a falha já superada ficava no sensor do motor para sempre
+            return "R1_superado"
         return "R5_conferencia" if tipo in _TIPOS_CONFERENCIA and reaberturas < MAX_REABERTURAS else None
     if binario_achado and _RX_VERSAO.search(erro) and reaberturas < MAX_REABERTURAS:
         return "R4_binario_achado"
@@ -143,6 +147,7 @@ _SQL_CANDIDATOS = """
 WITH q AS MATERIALIZED (
   SELECT id, tipo, chave, estado, erro_resumo, payload, concluido_em, (chave LIKE '%%:agenda:%%' OR chave LIKE '%%:religar:%%') AS unico
   FROM jobs WHERE (estado = 'quarentena' AND concluido_em < now() - make_interval(secs => %(espera)s))
+     OR (estado = 'falhou_efeito' AND chave LIKE '%%:agenda:%%')
      OR (estado = 'falhou_efeito' AND tipo = ANY(%(tipos)s) AND concluido_em < now() - make_interval(secs => %(conf)s))),
 u AS MATERIALIZED (
   SELECT tipo, max(concluido_em) AS em FROM jobs
@@ -520,7 +525,7 @@ def triar(con, aplicar: bool = False, espera_s: int = ESPERA_S) -> dict:
                 else:
                     con.execute(
                         "UPDATE jobs SET estado = 'cancelado', erro_resumo = 'triagem_quarentena ' || %s || ': ' || "
-                        "left(coalesce(erro_resumo, ''), 300) WHERE id = %s AND estado = 'quarentena'",
+                        "left(coalesce(erro_resumo, ''), 300) WHERE id = %s AND estado IN ('quarentena', 'falhou_efeito')",
                         (f"{r} — {SEM_ANEXO}" if r == "R10_sem_anexo" else r, jid))
     return {"aplicado": aplicar, "total": sum(por.values()), "por_regra": dict(por),
             "amostra": [{"regra": r, "tipo": t, "chave": c[:90]} for r, t, c in list(regras.values())[:10]]}

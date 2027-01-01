@@ -3,6 +3,10 @@
 import os
 import sqlite3
 import time
+from pathlib import Path
+
+import pytest
+import yaml
 
 from compliance_agent import armazenamento as A
 
@@ -104,3 +108,31 @@ def test_copia_estragada_cede_a_vez_a_segunda_e_nao_para_o_zelador(monkeypatch, 
     proprio.row_factory = sqlite3.Row
     proprio.executescript(A.ESQUEMA)
     assert A.conteudo_guardado(proprio, "m1", 1, "reobtivel", [A.conectar(ruim)]) is None
+
+
+def test_copia_baixada_e_nao_conferida_e_conferida_na_vez_seguinte(monkeypatch, tmp_path):
+    """01/01/2027: a rotina morria no teto de 900 s entre baixar e conferir; na vez seguinte o arquivo «sem mudança» passava por
+    conferido sem ninguém o ter lido."""
+    monkeypatch.setattr(A, "dir_indices_outros", lambda: tmp_path)
+    monkeypatch.setattr(A, "maquina", lambda: "vm1")
+
+    def morre(_p):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(A, "_copia_integra", morre)
+        with pytest.raises(KeyboardInterrupt):
+            _SINCRONIZAR(_RC(("gdrive:",)))
+    vistas = []
+    monkeypatch.setattr(A, "_copia_integra", lambda p: vistas.append(p.name) or True)
+    _SINCRONIZAR(_RC(("gdrive:",)))
+    assert "vm2.db" in vistas                       # a que ficou pela metade
+    vistas.clear()
+    _SINCRONIZAR(_RC(("gdrive:",)))
+    assert vistas == []                             # conferidas e sem mudança: não relê
+
+
+def test_teto_da_rotina_cabe_a_copia_do_maior_indice():
+    """O índice do it-campo tem 3,2 GB: baixar e conferir passou de 900 s em 6 das 7 últimas tentativas com a VM-1 cheia."""
+    fluxo = Path(A.__file__).resolve().parents[1] / "config" / "fluxo.yaml"
+    r = yaml.safe_load(fluxo.read_text(encoding="utf-8"))["rotinas"]["zelador_vm1"]
+    assert r["timeout_s"] >= 3600

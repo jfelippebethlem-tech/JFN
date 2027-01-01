@@ -8,8 +8,8 @@ deploy/itcampo/compactar/); este programa decide a hora, dispara e confere o res
 
     python -m tools.compactar_itcampo [--aplicar]
 
-Sai 0 = compactou, não precisa ou it-campo fora (INDISPONIVEL); 75 = adiado (rotina que lê a réplica em curso); 1 = não deu
-resultado."""
+Sai 0 = compactou, não precisa, cheio sem nada a devolver ou it-campo fora (INDISPONIVEL); 75 = adiado (rotina que lê a
+réplica em curso); 1 = não deu resultado."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +28,7 @@ LIMITE_C_PCT = 80.0            # o mesmo limite de pressão do zelador
 FOLGA_MIN_GB = 60.0            # menos que isto não paga a parada do OCR
 FOLGA_MIN_CRITICO_GB = 20.0    # C: a 95% ou mais: 1º/01/2027 caiu de 51 para 28 GB livres em 6 h, com a rotina recusando 54 GB por serem menos de 60
 C_QUASE_CHEIO_PCT = 95.0
-C_CRITICO_PCT = 90.0           # daqui para cima, cheio e sem nada a devolver é falha: alguém tem de ver
+C_CRITICO_PCT = 90.0           # daqui para cima sai «cheio_sem_folga»; quem avisa é o `itcampo_saude` (disco_c_cheio): repetir não cria espaço
 INTERVALO_H = 20.0             # no máximo uma parada por dia
 PRAZO_S = 2 * 3600
 ESTADO = RAIZ / "data" / "itcampo_compactacao.json"
@@ -125,7 +125,7 @@ def main() -> int:
     ultima, sobra = float(estado.get("em") or 0), float((estado.get("depois") or {}).get("folga_gb") or 0)
     if motivo := decidir(antes, ultima, time.time(), sobra):
         preso = antes["c_pct"] >= C_CRITICO_PCT
-        return sair(1 if preso else 0, "cheio_sem_folga" if preso else "nao_precisa", motivo=motivo, **antes)
+        return sair(0, "cheio_sem_folga" if preso else "nao_precisa", motivo=motivo, **antes)
     if not a.aplicar:
         return sair(0, "simulado", **antes)
     with segurar_rotinas(RAIZ / "data" / "locks") as livre:
