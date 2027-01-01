@@ -536,3 +536,12 @@ def test_espelho_guarda_a_base_e_so_baixa_a_diferenca(tmp_path):
                         str(tmp_path / "JFN-portao-run" / f"r{n}" / "w1")], env=amb, check=True, capture_output=True)
         tamanhos.append(sum(f.stat().st_size for f in pacotes.rglob("*") if f.is_file()))
     assert tamanhos[1] - tamanhos[0] < 100_000 < tamanhos[0], tamanhos
+
+
+def test_no_em_pausa_nao_recebe_lote(monkeypatch):
+    """1º/01/2027: com o it-campo cedido ao vídeo do dono, o portão mandou testes para lá."""
+    monkeypatch.setattr(portao, "_rodar", lambda argv, script, t: (0, "PORTAO_VIVO 20 1.0 2.0\n" + (
+        "PORTAO_PAUSA\n" if "it-campo" in argv else "")))
+    pulados = []
+    assert [n.nome for n in portao.nos_vivos(pulados=pulados)] == ["vm2", "vm3"]
+    assert pulados == ["itcampo pulado: carga em pausa (arquivo PAUSA)"]

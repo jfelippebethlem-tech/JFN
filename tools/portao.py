@@ -96,7 +96,8 @@ def _rodar(argv: tuple[str, ...], script: str, timeout: int) -> tuple[int, str]:
 
 
 SONDA = ("echo PORTAO_VIVO $(nproc) $(cut -d' ' -f1 /proc/loadavg)"
-         " $(sed -n 's/^some avg10=\\([0-9.]*\\).*/\\1/p' /proc/pressure/cpu 2>/dev/null)\n")
+         " $(sed -n 's/^some avg10=\\([0-9.]*\\).*/\\1/p' /proc/pressure/cpu 2>/dev/null)\n"
+         "[ -e /mnt/c/JFN-Fluxo/PAUSA ] && echo PORTAO_PAUSA\n")      # 1º/01/2027: o it-campo é do vídeo do dono
 
 
 @dataclass(frozen=True)
@@ -105,9 +106,12 @@ class Sonda:
     nproc: int | None = None
     load: float | None = None
     psi: float | None = None       # /proc/pressure/cpu some avg10 (%); None = o kernel não expõe (ex.: WSL antigo)
+    pausa: bool = False            # a máquina foi cedida a outro trabalho
 
     def sobrecarga(self, limiar_load: float = LIMIAR_LOAD) -> str:
         """'' se cabe lote; senão a medida que passou do limiar. Carga não medida não é carga zero: é dita."""
+        if self.pausa:
+            return "em pausa (arquivo PAUSA)"
         if self.psi is not None and self.psi > LIMIAR_PSI:
             return f"PSI cpu some avg10 {self.psi:.0f}% > {LIMIAR_PSI:.0f}%"
         if self.load is not None and self.nproc and self.load / self.nproc > limiar_load:
@@ -130,7 +134,7 @@ def sondar(no: No, timeout: int = 40) -> Sonda:
     if ln is None:
         return Sonda(False)
     p = ln.split()[1:] + ["", "", ""]
-    return Sonda(True, _num(p[0], int), _num(p[1], float), _num(p[2], float))
+    return Sonda(True, _num(p[0], int), _num(p[1], float), _num(p[2], float), "PORTAO_PAUSA" in out.splitlines())
 
 
 def nos_vivos(nos: tuple[No, ...] | None = None, pulados: list[str] | None = None) -> list[No]:

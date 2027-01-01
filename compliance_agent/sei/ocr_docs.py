@@ -195,8 +195,10 @@ def _ocr_tesseract(img, lang: str) -> str:
 def _para_tesseract(img):
     """A imagem sem o rótulo de formato que o pytesseract recusa. 1º/01/2027: foto de celular («MPO», um JPEG com duas imagens) dava
     TypeError e derrubava a captura do processo inteiro."""
+    if not (formato := getattr(img, "format", None)):
+        return img
     import pytesseract
-    if (getattr(img, "format", None) or "PNG") in pytesseract.pytesseract.SUPPORTED_FORMATS:
+    if formato in pytesseract.pytesseract.SUPPORTED_FORMATS:
         return img
     return img.convert("RGB").copy()          # a cópia não leva o rótulo: vai como PNG
 
