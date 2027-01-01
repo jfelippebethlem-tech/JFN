@@ -541,7 +541,7 @@ def g_fila(ctx: Ctx) -> list[Leitura]:
     vivos = {x[0] for x in c.execute("SELECT no FROM nos WHERE heartbeat_em > now() - make_interval(secs => %s)",
                                      (NO_SEM_HEARTBEAT_S,))}
     fora = [n for n in NOS_FLUXO if n not in vivos]
-    out.append(rotinas_paradas(c))
+    out += [rotinas_paradas(c), rotinas_sem_vigia()]
     out.append(Leitura("fluxo.nos_sem_heartbeat", float(len(fora)), rotulos={"fora": fora, "vivos": sorted(vivos)}))
     return out
 
@@ -1047,6 +1047,17 @@ def rotinas_paradas(c) -> Leitura:
                    rotulos={"paradas": ruins, "esperando_cota": [x[0] for x in r if x[1]], "maquina_desligada": espera_no})
 
 
+def rotinas_sem_vigia(rotinas: dict | None = None) -> Leitura:
+    """Rotina agendada que só se confere pelo código de saída: termina «bem» mesmo sem produzir nada. É a lista única do que
+    ainda falta vigiar (pedidos 48 e 68 do dono, 01/01/2027); encolhe quando a rotina declara `efeito` próprio no fluxo.yaml."""
+    if rotinas is None:
+        from compliance_agent.fluxo import grafo
+        rotinas = {i: r.model_dump() for i, r in grafo.carregar().rotinas.items()}
+    cegas = sorted(i for i, r in rotinas.items() if r.get("agenda") and r.get("ativa", True) is not False
+                   and (not r.get("efeito") or r["efeito"].get("so_rc")))
+    return Leitura("rotinas.sem_vigia", float(len(cegas)), rotulos={"rotinas": cegas})
+
+
 _RX_PASSO_RC = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d)[^\]]*\] (?:\[[\w.-]+\] )?([^=/\n]{1,60}?)[ :(]+rc=(-?\d+)", re.M)
 PASSO_JANELA_S = 3 * 86400
 _RX_EXECUCAO = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d):\d\d job ", re.M)   # cabeçalho que estagios/legado.py escreve
@@ -1400,7 +1411,7 @@ GRUPOS: dict[str, Grupo] = {
     "painel": Grupo(g_painel, ("painel.latencia_ms",)),
     "painel_malformed": Grupo(g_painel_malformed, ("painel.rotas_malformed",), intervalo_s=1800),
     "fila": Grupo(g_fila, ("fila.idade_max_s", "fila.elegiveis", "fila.quarentena", "fila.orfaos",
-                           "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s", "rotinas.paradas")),
+                           "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s", "rotinas.paradas", "rotinas.sem_vigia")),
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
     "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
     "recarga": Grupo(g_recarga, ("fluxo.recarga_atraso_max_s",), intervalo_s=900),
