@@ -96,3 +96,17 @@ def test_o_diario_continua_numa_sessao_so():
     import inspect
     fonte = inspect.getsource(R)
     assert "@numa_sessao\nasync def atualizar_diario(" in fonte
+
+
+def test_repasse_as_cidades_usa_o_ultimo_ano_com_dado(monkeypatch):
+    import sqlite3
+
+    from compliance_agent.territorio import agrega, base
+    monkeypatch.setattr(base, "agora", lambda: "2027-01-01T08:00:00")
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE territorio_repasse(ano_mes TEXT, valor REAL)")
+    soma = lambda: c.execute(f"SELECT SUM(valor) FROM territorio_repasse WHERE {agrega.filtro_repasse('vigentes')}").fetchone()[0]  # noqa: E731
+    c.executemany("INSERT INTO territorio_repasse VALUES(?,?)", [("2025-12", 1.0), ("2026-01", 2.0), ("2026-12", 4.0)])
+    assert soma() == 6.0
+    c.execute("INSERT INTO territorio_repasse VALUES('2027-01', 8.0)")
+    assert soma() == 8.0

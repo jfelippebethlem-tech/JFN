@@ -52,7 +52,8 @@ _COLS = ("COUNT(*) n_contratos, SUM(status='em_execucao') n_em_execucao, SUM(sta
 def filtro_repasse(periodo: str) -> str:
     """Recorte das OBs de repasse pelo período da tela (lista fechada, nunca texto do pedido)."""
     if periodo == "vigentes":
-        return f"ano_mes>='{base.agora()[:4]}-01'"
+        # o último ano que TEM repasse: em 01/01/2027 o ano do relógio ainda não tinha nenhum, e a tela mostrava R$ 0 nas 92 cidades
+        return "ano_mes>=(SELECT substr(MAX(ano_mes),1,4) FROM territorio_repasse)||'-01'"
     return "ano_mes>='2023-01'" if periodo == "2023" else "1=1"
 
 
