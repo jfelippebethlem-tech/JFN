@@ -32,11 +32,12 @@ ENV = "JFN_FONTE_COLETA"
 PARADA = Path.home() / "snapshot-20261124" / "compliance.db"
 RENOVADA = Path.home() / "jfn-fonte-coleta" / "compliance.db"
 VIVO = Path.home() / "JFN" / "data" / "compliance.db"
-NOS_DESTINO = {"vm2": "vm2-ts", "itcampo": "it-campo"}
+NOS_DESTINO = {"vm2": "vm2-ts", "vm3": "vm3-ts", "itcampo": "it-campo"}     # 01/01/2027: a VM-3 passa a periciar
 NO_PRODUTOR = "vm1"          # tem o compliance.db VIVO e gera a cópia; não guarda nem anuncia (disco 86%, 26/11)
 VALIDADE_RENOVADA_S = 48 * 3600
 # como cada nó recebe dados (stdin) e roda um script: o it-campo é Windows → WSL
 _REMOTO = {"vm2": (["ssh", "vm2-ts"], "bash -s", "bash -c"),
+           "vm3": (["ssh", "vm3-ts"], "bash -s", "bash -c"),
            "itcampo": (["ssh", "it-campo"], "wsl -d Ubuntu bash -s", "wsl -d Ubuntu -- bash -c")}
 
 

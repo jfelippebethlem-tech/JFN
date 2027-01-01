@@ -156,7 +156,7 @@ estagios:
     recursos: [llm]
     # vm1 (2/12/2026): vagas do E8 e do E12 separadas por nó (30)
     # e o E11 (40), que pela prioridade seguravam o E8 (45) parado (811 na fila, 0 lidos)
-    nos: [vm2, itcampo, vm1, vm3]   # 26/12: +vm3 (só lê fatos; a perícia pede a cópia da base, que não há lá)
+    nos: [vm2, itcampo, vm1, vm3]   # 26/12: +vm3
     volta:
       nos: [vm2]
     # 26/12/2026: 1 h matava processo gigante no meio (8 em 24 h, um na 4ª de 5 tentativas); a parte lida fica gravada e retoma
@@ -195,7 +195,7 @@ estagios:
     tipo: periciar
     nome: Periciar processo
     recursos: [llm, fonte_coleta]
-    nos: [vm2, itcampo]
+    nos: [vm2, itcampo, vm3]     # 01/01/2027: +vm3 (recebe a cópia da base; dono: «teremos pouco tempo pra chegar a 100%»)
     volta:
       nos: [vm2]
     # 26/12/2026: 1 h matava processo gigante no meio (8 em 24 h, um na 4ª de 5 tentativas); a parte lida fica gravada e retoma
