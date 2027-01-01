@@ -506,7 +506,8 @@ _RE_ISS_ROTULADO = re.compile(r"(?:Valor d[oe] ISS\w*(?: \(R\$\))?|ISS(?:QN)?\s+
                               r"(?:\s*\(\d,\d{1,4}\s*%\))?[^\d\n]{0,15}\n?\s*[^\d\n]{0,8}(" + _MOEDA + ")", re.I)
 # linha da tabela: base, alíquota e, adiante, o produto; só sob cabeçalho de ISS sem COFINS no meio (3% também é a alíquota dela)
 _RE_BASE_ALIQ = re.compile(r"\bISS(?:(?!COFINS).){0,250}?(" + _MOEDA + r")\s+([2-5],\d{2})(?:\d\d)?\b(?:(?!COFINS).){0,90}", re.I | re.S)
-_RE_AFIRMA_RETIDO = re.compile(r"Retido\s+pelo\s+Tomador(?!\s*[:?]\s*N[ãa]o)|\(-\)\s*ISSQN\s+Retido", re.I)
+_RE_LINHA_ISS = re.compile(r"(" + _MOEDA + r")[^\d\n]{0,4}\s([2-5],\d{2})[^\d\n]{0,4}\s+(" + _MOEDA + ")")
+_RE_AFIRMA_RETIDO = re.compile(r"ISS\s+RETIDO\s+NA\s+FONTE\s+PELO\s+TOMADOR|Retido\s+pelo\s+Tomador(?!\s*[:?]\s*N[ãa]o)|\(-\)\s*ISSQN\s+Retido", re.I)
 _ALIQUOTAS = (5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0)
 
 
@@ -518,10 +519,16 @@ def _pela_conta(texto: str) -> list[dict]:
     bases = impressos | ({round(v / 2, 2) for v in impressos} if re.search(r"\b50(?:,00)?\s*%", texto) else set())      # construção: base de 50%
     lidos, rotulados = {}, {_num(x) for x in _RE_ISS_ROTULADO.findall(texto)}
     for m in () if rotulados - {0.0} else _RE_BASE_ALIQ.finditer(texto):
-        rotulados |= {v for v in map(_num, re.findall(_MOEDA, m.group(0))) if abs(_num(m.group(1)) * _num(m.group(2)) / 100 - v) <= 0.011}
+        rotulados |= {v for v in map(_num, re.findall(_MOEDA, m.group(0))) if abs(_num(m.group(1)) * _num(m.group(2)) / 100 - v) <= 0.015}
+    todos = [_num(x) for x in re.findall(_MOEDA, texto)]
+    for b, al, v in () if rotulados - {0.0} else _RE_LINHA_ISS.findall(texto):
+        certo = _fmt(round(_num(b) * _num(al) / 100 - 0.004, 2))             # as prefeituras truncam o centavo
+        # um algarismo trocado pelo OCR: vale a conta, se a base é o total impresso mais de uma vez
+        if len(certo) == len(v) and sum(x != y for x, y in zip(certo, v)) == 1 and todos.count(_num(b)) > 1:
+            rotulados.add(_num(certo))
     for iss in rotulados:
         for al in _ALIQUOTAS:
-            bs = [b for b in bases if iss >= 1 and abs(b * al / 100 - iss) <= 0.011]
+            bs = [b for b in bases if iss >= 1 and abs(b * al / 100 - iss) <= 0.015]
             if bs:
                 dobro = [v for v in impressos if any(abs(v - 2 * b) <= 0.02 for b in bs)]
                 lidos[iss] = (max(dobro or [b for b in bs if b in impressos], default=None), al)

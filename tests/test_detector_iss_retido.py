@@ -689,3 +689,10 @@ def test_reserva_le_a_nota_que_afirma_a_retencao_e_fecha_pela_conta():
     assert D._pela_conta(rio.replace("1.539.691,51", "1.539.000,00")) == []
     cabo = "ISSQN Retido pelo Tomador: SIM\nBase Cálculo ISS\n510.804,23\nValor do ISSQN\n25.540,21\n"
     assert D.extrair_nfs(cabo)[0]["iss"] == 25540.21 and D.extrair_nfs(cabo.replace("SIM", "NÃO")) == []
+
+
+def test_reserva_corrige_um_algarismo_do_iss_pela_base_e_so_um():
+    """Itaguaí, 020001/001020/2025: 1.024.286,75 × 5% = 51.214,33 e o OCR leu 51.214,38."""
+    nota = "VALOR TOTAL DA NOTA = R$ 1.024.286,75\nValor do ISS (R$)\n0,00 1.024.286,75 5,00% 51.214,38 0,00\n- O ISS desta NFS-e será RETIDO pelo Tomador de Serviço\n"
+    assert [(n["bruto"], n["iss"]) for n in D.extrair_nfs(nota)] == [(1024286.75, 51214.33)]
+    assert D._pela_conta(nota.replace("51.214,38", "51.299,38")) == []
