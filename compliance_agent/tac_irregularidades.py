@@ -15,6 +15,7 @@ Dono: «se debruçar bem em destrinchar os tacs e verificar diversas irregularid
   sancionada           sanção que alcança o Estado do RJ já valia durante o serviço indenizado
   sancionada_depois    valia na assinatura do termo, mas começou depois do serviço (ou o termo não diz o período)
   divida_antiga        o termo reconhece serviço terminado há mais de cinco anos (Decreto 20.910/1932: prescrição em cinco anos)
+  valor_saltou         o valor mensal do mesmo serviço na mesma unidade mudou de patamar para cima, estável antes e depois
   pago_com_atraso      mais de um ano entre o fim do serviço e o primeiro pagamento
 
 Cuidados aprendidos no ensaio: ordens iguais no mesmo dia costumam ser MESES diferentes (olhar a competência); ordem devolvida
@@ -45,15 +46,16 @@ from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
-         "divida_antiga": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
+         "divida_antiga": "medio", "valor_saltou": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
          "contrato_de_outra": "a_conferir"}
 ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida durante o serviço", "sancionada_depois": "Empresa punida só na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
           "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
-          "empresa_nova": "Empresa com menos de um ano", "pago_com_atraso": "Pago mais de um ano depois",
+          "empresa_nova": "Empresa com menos de um ano", "valor_saltou": "Mensalidade subiu de patamar", "pago_com_atraso": "Pago mais de um ano depois",
           "contrato_de_outra": "Outra empresa tinha o contrato"}
 FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
 FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
+SALTO, ESTAVEL = 1.12, 1.03  # acima do reajuste anual comum; três meses antes e três depois quase iguais (serviço por produção varia todo mês)
 DIAS_NOVA, DIAS_ATRASO, ANOS_PRESCRICAO = 365, 365, 5
 PISO_DOBRO = 5000.0          # abaixo disso o valor igual costuma ser preço de tabela por paciente (caixa cirúrgica)
 _RX_DATA = re.compile(r"(?<![\d/])(?:(\d{1,2})/)?(\d{1,2})/((?:20)\d{2})(?!\d)")
@@ -263,6 +265,32 @@ def divida_antiga(ts: list[dict]) -> list[dict]:
         if ref and fim and ref.year * 12 + ref.month - 1 - fim > ANOS_PRESCRICAO * 12:
             out.append(_achado("divida_antiga", [t], t["valor"], f"Termo de {ref:%d/%m/%Y} reconhece serviço cuja última data citada é {TP._mes(fim)}, há mais de {ANOS_PRESCRICAO} anos.",
                                "Ver no processo o que interrompeu a prescrição (pedido da empresa, reconhecimento anterior, ação) e o parecer jurídico."))
+    return out
+
+
+def valor_saltou(ts: list[dict]) -> list[dict]:
+    """01/01/2027, radiologia do HEAL: R$ 223.200,64 por mês em 2023 e R$ 362.444,59 em todos os meses desde 06/2024. Só termo de um
+    mês inteiro e mês com um termo só. O valor é a diferença somada nos meses pagos no patamar novo."""
+    series: dict[tuple, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    for t in ts:
+        if t["periodo"] and t["periodo"][0] == t["periodo"][1] and t["unidade"] and t["servico"]:
+            d = _dias(t["objeto"])
+            if not d or (d[1] - d[0]).days >= 26:
+                series[t["chave"], t["unidade"], t["servico"]][t["periodo"][0]].append(t)
+    out = []
+    for (_, uni, _), meses in series.items():
+        s = [(m, g[0]) for m, g in sorted(meses.items()) if len(g) == 1]
+        for i in range(3, len(s) - 2):
+            antes, depois = ([t["valor"] for _, t in s[a:i + b]] for a, b in ((i - 3, 0), (i, 3)))
+            velho, novo = sorted(antes)[1], sorted(depois)[1]
+            if max(antes) > min(antes) * ESTAVEL or max(depois) > min(depois) * ESTAVEL or novo < velho * SALTO or s[i + 2][0] - s[i - 3][0] > 12:
+                continue
+            no_novo = [t for _, t in s[i:] if t["valor"] >= novo / ESTAVEL]
+            out.append(_achado("valor_saltou", [s[i - 1][1], *no_novo], sum(t["valor"] - velho for t in no_novo),
+                               f"O mesmo serviço em {uni} custava {_moeda(velho)} por mês até {TP._mes(s[i - 1][0])} e passou a {_moeda(novo)} em "
+                               f"{TP._mes(s[i][0])}: aumento de {(novo / velho - 1) * 100:.0f}%, em {len(no_novo)} termo(s).",
+                               "Comparar a quantidade de postos e equipamentos dos dois períodos: sem aumento do serviço, pedir a pesquisa de preços que sustentou o valor novo."))
+            break
     return out
 
 
@@ -597,7 +625,7 @@ def apurar(con: sqlite3.Connection, lidos: list[dict] | None = None) -> dict:
     ts = termos(con)
     com_cnpj(con, ts)
     pagos = pagamentos(con, {t["processo"] for t in ts})
-    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
+    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
     lidos = yaml.safe_load((RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")) if lidos is None else lidos
     achados, explicados = conferidos(achados, lidos)
     ordem = {"forte": 0, "medio": 1, "a_conferir": 2}

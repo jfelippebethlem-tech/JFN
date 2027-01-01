@@ -124,6 +124,26 @@ def test_divida_com_mais_de_cinco_anos(con):
     assert "divida_antiga" not in regras(con)
 
 
+def _serie(con, valores):
+    for i, v in enumerate(valores, 1):
+        tac(con, i, v, m=f"{i:02d}")
+    return T.valor_saltou(T.termos(con))
+
+
+def test_mensalidade_que_sobe_de_patamar(con):
+    (a,) = _serie(con, [1000.0, 1000.0, 1010.0, 1600.0, 1600.0, 1600.0, 1600.0])
+    assert a["valor"] == 2400.0 and len(a["termos"]) == 5 and "aumento de 60%" in a["texto"] and a["nivel"] == "medio"
+
+
+@pytest.mark.parametrize("valores", [
+    [1000.0, 1000.0, 1000.0, 1080.0, 1080.0, 1080.0],          # reajuste anual
+    [1000.0, 1400.0, 900.0, 1600.0, 1300.0, 1700.0],           # serviço por produção
+    [1600.0, 1600.0, 1600.0, 1000.0, 1000.0, 1000.0],          # caiu
+    [1000.0, 1000.0, 1000.0, 1600.0, 1000.0, 1000.0]])         # um mês fora da curva
+def test_mensalidade_que_nao_mudou_de_patamar(con, valores):
+    assert _serie(con, valores) == []
+
+
 def test_contrato_so_e_vigente_quando_cita_a_unidade(con):
     tac(con, 1, 1000.0, s="limpeza hospitalar")
     con.execute("INSERT INTO contratos_tcerj(cnpj, unidade, objeto, vig_inicio, vig_fim, status, num_contratacao, processo) VALUES ('11111111000191','FUNDAÇÃO SAÚDE','LIMPEZA HOSPITALAR NAS UNIDADES','01/01/2026','31/12/2026','Ativo','1','p')")
