@@ -423,3 +423,17 @@ def test_r9_o_mesmo_papel_juntado_duas_vezes_e_lido(pg):  # noqa: F811
     assert TQ.ler_outra_copia(con, linhas, lambda c, *x: pedidos.append(x), nome) == 1 and pedidos == [("P", "sei:a", "0" * 64)]
     con.execute("INSERT INTO jobs(tipo, chave, estado, criado_em) VALUES ('texto', %s, 'feito', now())", (f"texto:P|sei:a|{'0' * 16}",))
     assert TQ._superadas(con, linhas, nome) == {0}
+
+
+def test_pedidos_em_serie_leem_a_configuracao_uma_vez(monkeypatch):
+    """1º/01/2027: cada pedido relia o yaml da esteira (0,7 s); 682 pedidos estouravam o prazo da triagem e nada era curado."""
+    from compliance_agent.fluxo import fila
+    from compliance_agent.fluxo import grafo as G
+    lidos, feitos, original = [], [], G.carregar
+    monkeypatch.setattr(G, "carregar", lambda c=None: lidos.append(1) or original(c))
+    monkeypatch.setattr(fila, "enfileirar", lambda *a, **k: feitos.append(a[2]))
+    G.carregar_grafo_cache.cache_clear()
+    for i in range(5):
+        TQ._pedir_leitura(None, f"330003/00000{i}/2026", "sei:1", "a" * 64)
+        TQ._reabrir_arvore(None, f"330003/00000{i}/2026")
+    assert len(feitos) == 10 and len(lidos) == 1

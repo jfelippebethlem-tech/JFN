@@ -399,7 +399,7 @@ PRIORIDADE_PERDIDO = 25      # 23/12/2026: na prioridade comum, 85 recapturas fi
 def _reabrir_arvore(con, processo: str, origem: str = "binario_perdido") -> None:
     from compliance_agent.fluxo import grafo as G
     from compliance_agent.fluxo.fila import enfileirar
-    g = G.carregar()
+    g = G.carregar_grafo_cache()
     c = g.contrato_do_estagio("E2")
     enfileirar(con, "arvore", f"arvore:{processo}",
                {**g.payload_do_estagio("E2"), "processo": processo, "origem": origem},
@@ -410,7 +410,7 @@ def _reabrir_arvore(con, processo: str, origem: str = "binario_perdido") -> None
 def _pedir_leitura(con, processo: str, doc_id: str, sha: str) -> None:
     from compliance_agent.fluxo import grafo as G
     from compliance_agent.fluxo.fila import enfileirar
-    g = G.carregar()
+    g = G.carregar_grafo_cache()
     c = g.contrato_do_estagio("E4")
     enfileirar(con, "texto", f"texto:{processo}|{doc_id}|{sha[:16]}",
                {**g.payload_do_estagio("E4"), "processo": processo, "doc_id": doc_id, "sha256": sha, "origem": "outra_copia"},

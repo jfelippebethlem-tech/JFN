@@ -216,11 +216,14 @@ def main(argv: list[str] | None = None) -> int:
                      "AND f.disponivel_em > now() AND f.erro_resumo LIKE 'esperando texto:%%' "
                      "AND EXISTS (SELECT 1 FROM jobs p WHERE p.tipo = 'periciar' AND p.estado = 'fila' "
                      "AND p.payload->>'processo' = f.payload->>'processo') "
-                     "AND NOT EXISTS (SELECT 1 FROM jobs m WHERE m.tipo = ANY(%s) AND m.estado IN ('fila', 'reservado') "
+                     # dois NOT EXISTS: com `IN ('fila', 'reservado')` o índice da fila não serve (304 s, 1º/01/2027)
+                     "AND NOT EXISTS (SELECT 1 FROM jobs m WHERE m.tipo = ANY(%(m)s) AND m.estado = 'fila' "
+                     "AND m.payload->>'processo' = f.payload->>'processo') "
+                     "AND NOT EXISTS (SELECT 1 FROM jobs m WHERE m.tipo = ANY(%(m)s) AND m.estado = 'reservado' "
                      "AND m.payload->>'processo' = f.payload->>'processo')")
         if a.aplicar:
             with con.transaction():
-                n = con.execute(destravar, (list(MONTANTE) + ["capturar"],)).rowcount
+                n = con.execute(destravar, {"m": list(MONTANTE) + ["capturar"]}).rowcount
             print(f"fatos esperando texto já servido: {n} voltam agora")
     finally:
         con.close()
