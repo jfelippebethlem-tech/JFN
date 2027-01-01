@@ -6,7 +6,7 @@ outra captura), escolher documentos pelo TÍTULO (barato: não abre o .txt), ler
 (`sei.acervo_texto.ler`) e somar o pago por OB do SIAFE com o filtro canônico `cruzamentos_intel._ob_paga`.
 
 Processo com árvore > 1.000 documentos: o índice do arquivo estava errado até o commit 80770d09 (1000.pdf virava o
-documento 100). Para esses o texto vem de `data/sei_cache/integra_<tag>/<i>.*txt` quando existe; a contagem fica em
+documento 100). Para esses o texto vem de `data/sei_cache/integra_<tag>`, casado pelo nº SEI, quando existe; a contagem fica em
 `cobertura["arvore_maior_que_1000"]`.
 
 O pago por processo é PISO: a soma por processo está sendo refeita (frente 2bfd — OB por NL dos autos); aqui só a OB
@@ -15,15 +15,18 @@ cujo campo `processo` é o próprio SEI entra.
 from __future__ import annotations
 
 import json
+import os
 import re
 import unicodedata
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from compliance_agent.dominio.data_assinatura import possivel as _assinatura_possivel
 from compliance_agent.padroes._comum import RAIZ, con_ro, credor_publico, mascarar_cpf, ordenar, travar_ocr_ia  # noqa: F401  (C.mascarar_cpf nos detectores)
 from compliance_agent.padroes._comum import trecho as _trecho
 from compliance_agent.rotina_base import gravar_json
+from compliance_agent.sei.manifesto_norm import tipo_canonico
 
 ACERVO = RAIZ / "data" / "sei_arquivo"
 CACHE = RAIZ / "data" / "sei_cache"
@@ -97,12 +100,52 @@ def data_do_atesto(texto: str) -> date | None:
     return max(ds) if ds else None
 
 
+_RE_NUM_TITULO = re.compile(r"\((\d{6,})\)\s*$")
+
+
+def _num_titulo(d: dict) -> str | None:
+    m = _RE_NUM_TITULO.search(str(d.get("titulo") or ""))
+    return m[1] if m else None
+
+
+@lru_cache(maxsize=8)
+def _textos_do_cache(tag: str) -> dict[str, tuple[dict, Path]]:
+    """{nº SEI: (doc, texto)} da captura anterior (`sei_cache`). Pelo NÚMERO: a posição muda de uma captura para a outra, e
+    casar por ela dava a 4.562 documentos de 5 processos o texto de outro (210108/000169/2023, medido em 01/01/2027)."""
+    integra = CACHE / f"integra_{tag}"
+    try:
+        m = json.loads((integra / "manifest.json").read_text(encoding="utf-8"))
+        nomes = set(os.listdir(integra))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for d in (m.get("docs") or [] if isinstance(m, dict) else m):
+        if not isinstance(d, dict) or not (num := _num_titulo(d)) or not (stem := Path(str(d.get("arquivo") or "")).stem):
+            continue
+        nome = next((stem + x for x in (".ocr.txt", ".txt", ".ocr_gpu.txt") if stem + x in nomes), None)
+        if nome:
+            out.setdefault(num, (d, integra / nome))
+    return out
+
+
 def manifesto(pasta: Path) -> dict | None:
+    """O manifesto do processo; o que só a captura anterior tem entra no fim (índice 100000+): recaptura pela metade não
+    esconde documento já lido (150016/013211/2026: 481 de 808)."""
     try:
         m = json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return m if isinstance(m, dict) else None
+    if not isinstance(m, dict):
+        return None
+    lista = [d for d in m.get("docs") or [] if isinstance(d, dict)]
+    cache = _textos_do_cache(pasta.name)
+    for d in lista:
+        if not d.get("texto") and (c := cache.get(_num_titulo(d) or "")):
+            d["texto"] = str(c[1])
+    ja = {_num_titulo(d) for d in lista}
+    m["docs"] = lista + [{"i": 100000 + int(d.get("i") or 0), "titulo": d["titulo"], "tipo": tipo_canonico(None, d["titulo"]), "texto": str(p)}
+                         for num, (d, p) in cache.items() if num not in ja]
+    return m
 
 
 def pastas(so: list[str] | None = None) -> list[Path]:
@@ -117,22 +160,20 @@ def docs(man: dict) -> list[dict]:
 
 
 def ler(pasta: Path, man: dict, d: dict, teto: int | None = None) -> str:
-    """Texto do documento sem a etiqueta da casa; árvore > 1.000 → íntegra do sei_cache pelo índice."""
+    """Texto do documento sem a etiqueta da casa; árvore > 1.000 → íntegra do sei_cache, pelo nº SEI."""
     from compliance_agent.sei import acervo_texto as A
-    if int(man.get("total_arvore") or 0) > 1000 and d.get("i") is not None:
-        integra = CACHE / f"integra_{pasta.name}"
-        for nome in (f"{int(d['i']):03d}.ocr.txt", f"{int(d['i']):03d}.txt", f"{int(d['i']):03d}.ocr_gpu.txt"):
-            p = integra / nome
-            if p.is_file():
-                t = p.read_text(encoding="utf-8", errors="ignore")
-                return t if teto is None else t[:teto]
+    if int(man.get("total_arvore") or 0) > 1000 and (c := _textos_do_cache(pasta.name).get(_num_titulo(d) or "")):
+        t = c[1].read_text(encoding="utf-8", errors="ignore")
+        return t if teto is None else t[:teto]
     return A.ler(pasta, d, teto)
 
 
 def numero_doc(d: dict) -> str:
     """'doc N (id SEI)' — como o laudo cita."""
-    m = re.search(r"\((\d{6,})\)\s*$", str(d.get("titulo") or ""))
-    return f"doc {d.get('i')}" + (f" ({m[1]})" if m else "")
+    num, i = _num_titulo(d), d.get("i")
+    if num and isinstance(i, int) and i >= 100000:      # veio da captura anterior: a posição não diz nada a quem lê
+        return f"doc SEI {num}"
+    return f"doc {i}" + (f" ({num})" if num else "")
 
 
 _COLS = ("numero_ob", "ug_emitente", "data_emissao", "nl", "credor", "nome_credor", "valor", "competencia", "processo")

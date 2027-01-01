@@ -76,6 +76,28 @@ def documentos(tag: str, caches: list[Path]) -> list[dict] | None:
     return max(achados, key=len, default=None)
 
 
+def so_da_vm1(pasta: Path, da_esteira: list[dict]) -> list[dict]:
+    """Documentos com texto que a pasta da VM-1 tem e a esteira não. 1º/01/2027: trocar o manifesto inteiro escondia-os das regras; a
+    NF 604 do 080002/000309/2025 sumia, e com ela o achado de despesa sem prévio empenho. `vm1` marca a origem para a próxima montagem;
+    o índice 200000+ não se confunde com o da esteira (`numero_doc` cita o nº SEI)."""
+    def num(d: dict) -> str:
+        return (re.findall(r"\d{6,}", str(d.get("titulo") or "")) or [str(d.get("titulo") or "")])[-1]
+    try:
+        man = json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    docs = [d for d in (man.get("docs") if isinstance(man, dict) else man) or [] if isinstance(d, dict)]
+    if isinstance(man, dict) and man.get("origem") == "esteira":
+        docs = [d for d in docs if d.get("vm1")]
+    ja, out = {num(d) for d in da_esteira}, []
+    for d in docs:
+        if d.get("texto") and num(d) not in ja and (pasta / d["texto"]).is_file():
+            ja.add(num(d))
+            i = int(d.get("i") or 0)
+            out.append({**d, "i": i if i >= 200000 else 200000 + i, "vm1": True})
+    return out
+
+
 def montar(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> int | None:
     """Nº de documentos com texto do processo na réplica; None = sem manifesto da captura em nenhum dos caches."""
     docs = documentos(tag, caches)
@@ -106,9 +128,10 @@ def montar(tag: str, textos: list[Path], caches: list[Path], destino: Path) -> i
                     raise
                 os.symlink(p.resolve(), tmp)
             os.replace(tmp, lig)
-    gravar_json(destino / tag / "manifest.json", {"processo": processo, "origem": "esteira", "docs": [d for d, _ in novos],
+    da_vm1 = so_da_vm1(destino / tag, [d for d, _ in novos])
+    gravar_json(destino / tag / "manifest.json", {"processo": processo, "origem": "esteira", "docs": [d for d, _ in novos] + da_vm1,
                                                   "total_arvore": len(docs)})
-    return len(novos)
+    return len(novos) + len(da_vm1)
 
 
 def esteira_tem_mais(tag: str, textos: list[Path], caches: list[Path], arquivo: Path) -> bool:

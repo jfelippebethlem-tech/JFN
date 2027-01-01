@@ -188,3 +188,24 @@ def test_pasta_vazia_ou_pela_metade_da_vm1_nao_esconde_o_processo_lido(tmp_path,
         man = json.loads((arq / TAG / "manifest.json").read_text())
         assert man["origem"] == "esteira" and len(man["docs"]) == 2 and (tmp_path / "lista").read_text().split() == [TAG]
     assert E.main(args) == 0 and json.loads(capsys.readouterr().out)["trocados_da_vm1"] == 0      # e continua sendo da esteira
+
+
+def test_o_que_so_a_vm1_tem_continua_no_processo_montado(tmp_path):
+    """1º/01/2027: a esteira tinha mais documentos, e trocar o manifesto inteiro escondia a NF 604 do 080002/000309/2025."""
+    import json
+
+    from tools import padroes_acervo_esteira as E
+    pasta = tmp_path / TAG
+    (pasta / "texto").mkdir(parents=True)
+    for n in ("4.txt", "5.txt"):
+        (pasta / "texto" / n).write_text("x")
+    docs = [{"i": "4", "titulo": "Nota Fiscal - NF 604 (90541490)", "texto": "texto/4.txt"},
+            {"i": "5", "titulo": "Despacho (111111)", "texto": "texto/5.txt"},
+            {"i": "6", "titulo": "Sem arquivo (222222)", "texto": "texto/6.txt"}]
+    (pasta / "manifest.json").write_text(json.dumps({"docs": docs}))
+    da_esteira = [{"i": 0, "titulo": "Despacho (111111)"}]
+    r = E.so_da_vm1(pasta, da_esteira)
+    assert [(d["i"], d["titulo"]) for d in r] == [(200004, "Nota Fiscal - NF 604 (90541490)")]
+    (pasta / "manifest.json").write_text(json.dumps({"origem": "esteira", "docs": da_esteira + r}))      # montagem seguinte
+    assert E.so_da_vm1(pasta, da_esteira) == r
+    assert E.so_da_vm1(tmp_path / "nada", da_esteira) == []

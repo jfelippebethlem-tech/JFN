@@ -87,3 +87,49 @@ def test_decrescimo_e_total_ao_lado_das_parcelas_nao_somam():
     from compliance_agent.padroes import _aditivos_comum as C
     (g,) = C.declaracoes_do_processo([({"i": 1, "titulo": "Termo Aditivo", "fonte": "arquivo"}, t)]).values()
     assert sorted(x["pct"] for x in g) == [1.88, 32.69]                                     # 170002/001894/2023
+
+
+def test_termo_aditivo_com_titulo_generico_se_reconhece_pelo_cabecalho(tmp_path):
+    from compliance_agent.padroes import _aditivos_comum as C
+    bom = ("Governo do Estado do Rio de Janeiro Secretaria de Estado das Cidades 1.º TERMO ADITIVO AO CONTRATO SECID N.º 038/2025, QUE FAZEM ENTRE SI O ESTADO DO RIO DE "
+           "JANEIRO E A EMPRESA X. CLÁUSULA PRIMEIRA")
+    assert C.aditivo_pelo_cabecalho(bom) and C.contrato_antes(bom, len(bom)) == "38/2025"
+    assert not C.aditivo_pelo_cabecalho("MINUTA " + bom)
+    assert not C.aditivo_pelo_cabecalho("UNIVERSIDADE FEDERAL DO RIO DE JANEIRO " + bom)
+    assert not C.aditivo_pelo_cabecalho("Despacho. Encaminho o processo para o termo aditivo do contrato.")
+    f = tmp_path / "15.txt"
+    f.write_text(bom, encoding="utf-8")
+    docs = [{"i": 37, "titulo": "Anexo 15 - (129875136)", "tipo": "", "caminho": f, "caminhos": [f]}]
+    guardado: dict = {}
+    C._marcar_pelo_cabecalho("510001_000439_2026", docs, guardado)
+    assert docs[0]["tipo"] == "aditivo" and C.eh_termo_aditivo(docs[0])
+    f.unlink()                                                  # segunda rodada: usa o guardado, não relê
+    docs[0]["tipo"] = ""
+    C._marcar_pelo_cabecalho("510001_000439_2026", docs, guardado)
+    assert docs[0]["tipo"] == "aditivo"
+
+
+def test_mesmo_termo_assinado_em_dias_vizinhos_conta_uma_vez():
+    from compliance_agent.padroes import _aditivos_comum as C
+    t = "CLÁUSULA PRIMEIRA: Termo Aditivo ao Contrato nº 32/2023. resultará em acréscimo do objeto contratual, no percentual de 16,87% do valor inicial. Documento assinado eletronicamente por X, em {}, às 9:00"
+    termos = [({"i": i, "titulo": "Termo Aditivo", "fonte": "arquivo"}, t.format(d)) for i, d in ((1, "03/09/2024"), (2, "04/09/2024"), (3, "04/09/2025"))]
+    assert [x["data"] for x in C.declaracoes_do_processo(termos)["32/2023"]] == ["2024-09-03", "2025-09-04"]
+
+
+def test_recaptura_parcial_nao_esconde_a_captura_anterior(tmp_path, monkeypatch):
+    import json
+    from compliance_agent.padroes import _aditivos_comum as C
+    monkeypatch.setattr(C, "ARQUIVO", tmp_path / "a")
+    monkeypatch.setattr(C, "CACHE", tmp_path / "c")
+    a, c = tmp_path / "a" / "150016_013211_2026", tmp_path / "c" / "integra_150016_013211_2026"
+    a.mkdir(parents=True), c.mkdir(parents=True)
+    (a / "manifest.json").write_text(json.dumps({"total_arvore": 3, "docs": [{"i": 0, "titulo": "Nota (111111)", "texto": "t.txt"}]}))
+    (c / "manifest.json").write_text(json.dumps({"total_arvore": 3, "docs": [
+        {"i": 0, "titulo": "Nota (111111)", "arquivo": "000.pdf"}, {"i": 1, "titulo": "Contrato, Termos aditivos e apostilamentos - parte 1 (222222)", "arquivo": "001.pdf"},
+        {"i": 2, "titulo": "Ofício (333333)", "arquivo": "002.pdf"}]}))
+    for n in ("000", "001"):
+        (c / f"{n}.txt").write_text("x" * 300)
+    docs, fonte = C.documentos("150016_013211_2026")
+    assert fonte == "sei_arquivo"
+    assert [(d["i"], d["titulo"]) for d in docs] == [(0, "Nota (111111)"), (100001, "Contrato, Termos aditivos e apostilamentos - parte 1 (222222)")]
+    assert C.eh_termo_aditivo(docs[1])                          # título no plural: quem diz que é aditivo é o tipo

@@ -112,10 +112,10 @@ def texto_doc(pasta: Path, doc: dict, com_ocr: bool = True) -> str:
     t = acervo_texto.ler(pasta, doc) if doc.get("texto") else ""
     if com_ocr:
         tag = Path(pasta).name
-        i = doc.get("i")
-        if isinstance(i, int):
+        stem = acervo_texto.stem_no_cache(BASE_CACHE / f"integra_{tag}", doc)
+        if stem:
             for suf in (".ocr_gpu.txt", ".ocr.txt"):
-                f = BASE_CACHE / f"integra_{tag}" / f"{i:03d}{suf}"
+                f = BASE_CACHE / f"integra_{tag}" / f"{stem}{suf}"
                 if f.is_file():
                     try:
                         o = f.read_text(encoding="utf-8", errors="ignore")

@@ -37,6 +37,7 @@ import json
 import os
 import re
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 
 # A raiz do acervo, ABSOLUTA. Antes cada leitor tinha a sua: `manifesto_norm` relativa ao módulo e
@@ -255,6 +256,30 @@ def bruto(p: Path) -> str:
         return t
     d = json.loads(t)
     return d.get("texto_composto") or "\f".join(pg.get("texto") or "" for pg in d.get("paginas") or [])
+
+
+_RE_NUM_TITULO = re.compile(r"\((\d{6,})\)\s*$")
+
+
+@lru_cache(maxsize=16)
+def _stems_por_numero(integra: Path) -> dict[str, str]:
+    try:
+        m = json.loads((integra / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {n[1]: Path(str(d.get("arquivo") or "")).stem for d in (m.get("docs") or [] if isinstance(m, dict) else m)
+            if isinstance(d, dict) and (n := _RE_NUM_TITULO.search(str(d.get("titulo") or "")))}
+
+
+def stem_no_cache(integra: Path, doc: dict) -> str | None:
+    """Nome (sem extensão) do documento na captura anterior, pelo nº SEI. A posição muda entre capturas: por ela, 4.562
+    documentos de 5 processos recebiam o texto de outro (01/01/2027). Sem número nos dois lados, vale a posição."""
+    por_num = _stems_por_numero(integra)
+    n = _RE_NUM_TITULO.search(str((doc or {}).get("titulo") or ""))
+    if por_num and n:
+        return por_num.get(n[1]) or None
+    i = str((doc or {}).get("i", ""))
+    return f"{int(i):03d}" if i.isdigit() else None
 
 
 def ler(pasta: Path | str, doc: dict, teto: int | None = None) -> str:

@@ -31,6 +31,7 @@ from compliance_agent.padroes._comum import trecho as _trecho
 from compliance_agent.rotina_base import gravar_json
 from compliance_agent.sei import acervo_texto
 from compliance_agent.sei.documentos_alheios import numero_do_contexto
+from compliance_agent.sei.manifesto_norm import tipo_canonico
 
 ARQUIVO = RAIZ / "data" / "sei_arquivo"
 CACHE = RAIZ / "data" / "sei_cache"
@@ -85,6 +86,9 @@ def _texto_cache(pasta: Path, arquivo: str) -> Path | None:
     return None
 
 
+_RE_NUM_TITULO = re.compile(r"\((\d{6,})\)\s*$")
+
+
 def documentos(tag: str) -> tuple[list[dict], str]:
     """(docs, fonte). Cada doc: {i, titulo, tipo, fonte, caminho, alheio}. `caminho` None = sem texto em disco."""
     pa, pc = ARQUIVO / tag, CACHE / f"integra_{tag}"
@@ -119,7 +123,7 @@ def documentos(tag: str) -> tuple[list[dict], str]:
             num = numero_do_contexto(d.get("contexto"))
             tit = str(d.get("titulo") or "")
             caminhos = [c for c in (_texto_cache(pc, str(d.get("arquivo") or "")), do_arquivo.get(tit)) if c]
-            out.append({"i": d.get("i"), "titulo": tit, "tipo": "", "fonte": "sei_cache",
+            out.append({"i": d.get("i"), "titulo": tit, "tipo": tipo_canonico(None, tit), "fonte": "sei_cache",
                         "caminho": caminhos[0] if caminhos else None, "caminhos": caminhos,
                         "alheio": bool(num and num != alvo)})
         return out, "sei_cache"
@@ -140,6 +144,15 @@ def documentos(tag: str) -> tuple[list[dict], str]:
         out.append({"i": d.get("i"), "titulo": tit, "tipo": str(d.get("tipo") or ""), "fonte": "sei_arquivo",
                     "caminho": caminhos[0] if caminhos else None, "caminhos": caminhos,
                     "alheio": bool(num and num != alvo)})
+    # Recaptura pela metade (150016/013211/2026: 481 de 808) não pode esconder o que a captura anterior já leu. Medido em
+    # 01/01/2027: 6.427 documentos com texto só no cache. O índice 100000+ não se confunde com o do arquivo.
+    numeros = {m.group(1) for d in out if (m := _RE_NUM_TITULO.search(d["titulo"]))}
+    for tit, (d, pcache) in do_cache.items():
+        m = _RE_NUM_TITULO.search(tit)
+        if pcache and m and m.group(1) not in numeros:
+            num = numero_do_contexto(d.get("contexto"))
+            out.append({"i": 100000 + int(d.get("i") or 0), "titulo": tit, "tipo": tipo_canonico(None, tit), "fonte": "sei_cache",
+                        "caminho": pcache, "caminhos": [pcache], "alheio": bool(num and num != alvo)})
     return out, "sei_arquivo"
 
 
@@ -318,6 +331,37 @@ def _doc_leve(d: dict) -> dict:
             "alheio": d.get("alheio")}
 
 
+# Termo aditivo juntado com título genérico («Anexo 15», «Documento (145633374)», «Anexo 09 - Apostilamento»): medido em
+# 01/01/2027, 1.357 em 928 processos, entre eles o do Contrato SECID 038/2025 (+43,52%, R$ 43.385.239,36). Reconhece-se
+# pelo cabeçalho. São 443 mil anexos (13 min de leitura): o resultado fica guardado por processo e só relê o que mudou.
+CABECALHOS = RAIZ / "data" / "padroes" / "_aditivos_pelo_cabecalho.json"
+_RE_TIT_GENERICO = re.compile(r"^\W*(?:anexo|documento|arquivo|doc\b|c[óo]pia|pdf|digitaliza|outros|apostil)", re.I)
+_RE_CAB_ADITIVO = re.compile(r"termo\s+(?:de\s+)?aditivo", re.I)
+_RE_CAB_ALHEIO = re.compile(r"minuta|\bextrato\b|universidade\s+federal|prefeitura|munic[íi]pio\s+d[eoa]", re.I)
+_RE_CAB_PARTES = re.compile(r"que\s+(?:entre\s+si\s+)?(?:fazem|celebram)|cl[áa]usula\s+primeira|resolvem\s+celebrar", re.I)
+
+
+def aditivo_pelo_cabecalho(texto: str) -> bool:
+    """O texto COMEÇA como termo aditivo do Estado (não minuta, extrato, nem contrato de outro ente juntado como atestado)."""
+    cab = texto[:900]
+    return bool(_RE_CAB_ADITIVO.search(cab) and re.search(r"estado\s+do\s+rio\s+de\s+janeiro", cab, re.I)
+                and not _RE_CAB_ALHEIO.search(cab) and _RE_CAB_PARTES.search(texto[:6000]))
+
+
+def _marcar_pelo_cabecalho(tag: str, docs: list[dict], guardado: dict) -> None:
+    cand = [d for d in docs if d.get("caminho") and _RE_TIT_GENERICO.search(d.get("titulo") or "")
+            and "habilita" not in d["titulo"].lower() and not eh_termo_aditivo(d)]
+    if not cand:
+        return
+    marca = [len(cand), str(cand[-1]["titulo"])]
+    velho = guardado.get(tag)
+    if not velho or velho[0] != marca:
+        velho = guardado[tag] = [marca, [d["i"] for d in cand if aditivo_pelo_cabecalho(ler(d, 6000))]]
+    for d in cand:
+        if d["i"] in velho[1]:
+            d["tipo"] = "aditivo"
+
+
 def indice(reconstruir: bool = False, limite: int | None = None) -> dict:
     """{"gerado_em", "processos": {tag: {"fonte", "n_docs", "n_sem_texto", "docs": [doc leve…]}}}."""
     if not reconstruir and not limite and INDICE.exists():
@@ -327,13 +371,16 @@ def indice(reconstruir: bool = False, limite: int | None = None) -> dict:
             if dado:
                 return dado
     procs: dict[str, dict] = {}
+    guardado = (_ler_json(CABECALHOS) if CABECALHOS.exists() else None) or {}
     for tag, docs, fonte in iterar(limite):
+        _marcar_pelo_cabecalho(tag, docs, guardado)
         procs[tag] = {"fonte": fonte, "n_docs": len(docs),
                       "n_sem_texto": sum(1 for d in docs if not d.get("caminho")),
                       "docs": [_doc_leve(d) for d in docs if _RE_TIT_FAMILIA.search(d.get("titulo") or "")
                                or d.get("tipo") in ("aditivo", "medicao", "nota_fiscal", "empenho", "liquidacao")]}
     dado = {"gerado_em": datetime.now().isoformat(timespec="seconds"), "processos": procs}
     if not limite:
+        gravar_json(CABECALHOS, guardado)
         gravar_json(INDICE, dado)
     return dado
 
@@ -374,7 +421,7 @@ RE_VALOR_TERMO = re.compile(r"(?:d[áa]-se\s+ao\s+(?:presente\s+)?termo\s+aditiv
 RE_VALOR_TOTAL = re.compile(r"(?:totalizando\s+o\s+(?:contrato|valor\s+(?:global|total)\s+do\s+contrato)\s+"
                             r"(?:o\s+valor\s+)?(?:de\s+)?|passa(?:ndo)?\s+(?:o\s+contrato\s+)?a\s+(?:ter\s+o\s+valor\s+"
                             r"(?:global|total)\s+de|ser\s+de))\s*R\$\s*([\d.]{1,15},\d{2})", re.I)
-RE_CONTRATO_NO = re.compile(r"contrato\s*(?:n[º°o.]*\s*)?(\d{1,4}\s*/\s*\d{2,4})", re.I)
+RE_CONTRATO_NO = re.compile(r"contrato\s*(?:\w{3,12}\s+(?=n))?(?:n[º°o.]*\s*)?(\d{1,4}\s*/\s*\d{2,4})", re.I)
 _RE_DATA_ASS = re.compile(r"assinado\s+eletronicamente\s+por[^\n]{0,200}?\bem\s+(\d{2}/\d{2}/\d{4})|"
                           r"DATA\s+D[AE]\s+ASSINATURA\s*:?\s*(" + r"\d{2}/\d{2}/\d{4}|\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4}" + r")",
                           re.I)
@@ -414,8 +461,8 @@ def data_assinatura_apos(texto: str, pos: int, alcance: int = 20000) -> str | No
     return None
 
 
-_RE_CONTRATO_ADITADO = re.compile(r"(?:aditivo\s+(?:ao|do)|quantitativa\s+do|altera[çc][ãa]o\s+\w+\s+do|aditado\s*[:,]?\s*)"
-                                  r"\s*contrato\s*(?:n[º°o.]*\s*)?(\d{1,4}\s*/\s*\d{2,4})", re.I)
+_RE_CONTRATO_ADITADO = re.compile(r"(?:aditivo\s+(?:ao|do)|supress[ãa]o\s+ao|quantitativa\s+do|altera[çc][ãa]o\s+\w+\s+do|aditado\s*[:,]?\s*)"
+                                  r"\s*contrato\s*(?:\w{3,12}\s+(?=n))?(?:n[º°o.]*\s*)?(\d{1,4}\s*/\s*\d{2,4})", re.I)
 
 
 def contrato_antes(texto: str, pos: int, alcance: int = 3000) -> str | None:
@@ -490,6 +537,11 @@ def termos_do_processo(p: dict) -> tuple[list[tuple[dict, str]], dict]:
     return out, fora
 
 
+def _mesma_epoca(a: str, b: str) -> bool:
+    """Assinaturas do mesmo termo em dias vizinhos: 070002/017821/2023 tem 16,87% em 03 e em 04/09/2024, um termo só."""
+    return abs((date.fromisoformat(a) - date.fromisoformat(b)).days) <= 30
+
+
 def declaracoes_do_processo(termos: list[tuple[dict, str]]) -> dict[str, list[dict]]:
     """contrato → declarações de acréscimo DISTINTAS (o mesmo termo aparece em várias peças: compilação, cópia
     juntada no pagamento). Chave de unicidade: (pct, data) — ou (pct, valor_termo) sem data."""
@@ -501,7 +553,7 @@ def declaracoes_do_processo(termos: list[tuple[dict, str]]) -> dict[str, list[di
         for x in declaracoes_de_acrescimo(t):
             grupo = por.setdefault(x["contrato"] or "?", [])
             igual = next((g for g in grupo if g["pct"] == x["pct"]
-                          and (not g["data"] or not x["data"] or g["data"] == x["data"])), None)
+                          and (not g["data"] or not x["data"] or _mesma_epoca(g["data"], x["data"]))), None)
             if igual is None:
                 grupo.append({**x, "doc": d["i"], "titulo": d["titulo"], "fonte": d["fonte"]})
             elif not igual["data"] and x["data"]:

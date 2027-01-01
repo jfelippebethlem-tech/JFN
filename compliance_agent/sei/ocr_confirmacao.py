@@ -128,12 +128,12 @@ def leituras_do_doc(pasta: Path, doc: dict, cache: Path | None = None) -> dict[s
             if len(t.strip()) >= acervo_texto.MIN_CHARS_CONTEUDO:
                 out[f"{nome}_ao_lado"] = t
     cache = cache or (RAIZ / "data" / "sei_cache")
-    i = str(doc.get("i", ""))
-    if i.isdigit():
+    integra = cache / f"integra_{Path(pasta).name}"
+    if stem := acervo_texto.stem_no_cache(integra, doc):
         for nome, suf in _CRU.items():
             if nome == proprio:
                 continue
-            cru = ler_bytes(cache / f"integra_{Path(pasta).name}" / f"{int(i):03d}{suf}")
+            cru = ler_bytes(integra / f"{stem}{suf}")
             if cru:
                 pags = P.paginas_da_ia(cru.decode("utf-8", "replace"))
                 if pags:
