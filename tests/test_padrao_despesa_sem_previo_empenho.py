@@ -234,3 +234,15 @@ def test_titulo_da_ne_de_diaria_traz_nome_de_servidor_e_fica_fora_da_prova(monke
     docs = _docs(monkeypatch, ("Nota de Empenho Original - NE - FULANO DE TAL (2)", _nota("2026NE01302", "17-11-2026", "339014 - Diárias - Civil", obs="diária, período de 02/11/2026 a 06/11/2026")))
     a = achado_do_periodo("P", D.nes_dos_autos(docs), "autos")
     assert a and "FULANO" not in a["prova"] and "2026NE01302" in a["prova"]
+
+
+def test_exercicio_anterior_desce_a_fraco_e_indenizacao_nao(monkeypatch, tmp_path):
+    """Dos 535 achados de NE posterior à nota fiscal, 227 eram do elemento 92 ou 93 (01/01/2027). O 92 tem rito próprio; o 93 é serviço sem contrato."""
+    for natureza, grau, trecho in (("339092 - Despesas de Exercícios Anteriores", "fraco", "art. 37"), ("339093 - Indenizações", "medio", "elemento 93"),
+                                   ("339039 - Serviços de Terceiros", "medio", "Explicação inocente a afastar")):
+        docs = _docs(monkeypatch, ("Nota Fiscal - NF (1)", NF_15_11), ("Nota de Empenho Original (3)", _nota("2026NE12693", "04/12/26", natureza, obs="pagamento")))
+        monkeypatch.setattr(D.C, "indice", lambda limite=None, docs=docs: {"processos": {"080002_000001_2026": {"docs": docs, "fonte": "autos"}}})
+        monkeypatch.setattr(D, "com_a_frase", lambda *a: [])
+        monkeypatch.setattr(D, "VISTOS", tmp_path / "vistos.json")
+        a, = (x for x in D.varrer()["achados"] if x["sinal"] == "ne_posterior_a_nf")
+        assert a["grau"] == grau and trecho in a["porque"]

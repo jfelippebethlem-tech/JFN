@@ -23,7 +23,7 @@ QUATRO SINAIS:
   (d) DIÁRIA EMPENHADA DEPOIS DA VIAGEM (medio, 01/01/2027; SEI-050001/001570/2026 e mais oito da mesma UG): a observação da NE de diária não diz as
       datas; elas estão no formulário de solicitação ou no relatório de viagem. Cala se outra NE original de diária é anterior ao fim da viagem.
 FORA (01/01/2027): NE de anulação não é original; a original do mesmo dia da anulação refaz a anterior e fica fraca; nota fiscal cancelada, sem efeito ou substituída não é marco; no PDF que junta a original e os
-reforços dela, vale o cabeçalho da primeira.
+reforços dela, vale o cabeçalho da primeira. Em (b), NE do elemento 92 (exercício anterior) é fraca; a do 93 (indenização) segue média.
 EXPLICAÇÕES INOCENTES: NE global/estimativa emitida em outro processo (contrato) — por isso (b) exige a NE original
 juntada e nunca usa a ausência de NE como prova; reconhecimento de dívida de exercício anterior (art. 37 da L4.320)
 é rito próprio — registrado se o texto o cita.
@@ -53,6 +53,10 @@ _RE_TIT_NF = re.compile(r"nota\s+fiscal|\bNF|DANFE|NFS-?e", re.I)
 _RE_TIT_NE = re.compile(r"nota\s+de\s+empenho|\bNE\b", re.I)
 _RE_ANULACAO = re.compile(r"anula[çc][ãa]o|estorno", re.I)
 _RE_TEOR_ANULACAO = re.compile(r"\bAnula[çc][ãa]o\s+\d{4}NE\d+")                      # o campo do SIAFE, quando o título só diz «Nota de empenho»
+# 92 tem rito próprio (fraco); 93 é serviço pago sem contrato, que a regra do TAC trata como grave: aqui só se escreve
+_DO_ELEMENTO = {
+    "92": " Inocente provável: elemento 92, despesa de exercício anterior, cujo empenho sai depois por rito próprio (Lei 4.320/1964, art. 37); conferir o reconhecimento da dívida.",
+    "93": " A NE é do elemento 93 (indenização): pagamento de despesa feita sem contrato ou sem empenho, a conferir com o termo de ajuste."}
 _RE_NF_SEM_VALOR = re.compile(r"cancela|sem\s+efeito|substitu[íi]d[ao]", re.I)
 _RE_NF_DATA = re.compile(r"(?:data\s+(?:e\s+hora\s+)?d[ae]\s+emiss[ãa]o|emiss[ãa]o)\s*:?\s*(\d{2}/\d{2}/\d{4})", re.I)
 _RE_NE = re.compile(r"(\d{4})NE(\d{3,6})\s*\n?\s*(\d{2})[/-](\d{2})[/-](\d{2,4})")
@@ -250,6 +254,7 @@ def nes_dos_autos(docs: list[dict]) -> dict[str, dict]:
         out.setdefault(num, {"data": f"{ano}-{m.group(4)}-{m.group(3)}", "reforco": reforco,
                              "reforco_de": mr.group(1) if mr and mr.group(1) != num else None,
                              "doc": d["i"], "titulo": d["titulo"], "periodo": None if reforco else periodo_ja_encerrado(t),
+                             "elemento": e.group(1) if (e := re.search(r"Natureza\s+\d{4}(\d{2})", t)) else None,
                              "diaria": bool(re.search(r"Natureza\s+\d{4}1[45]", t))})
     return out
 
@@ -402,12 +407,13 @@ def varrer(limite: int | None = None) -> dict:
         funil["ne_original_posterior_a_nf"] += 1
         nf, ne = r["nf"], r["ne"]
         achados.append(C.achado(
-            chave, "fraco" if r["refeita"] else "medio", sinal="ne_posterior_a_nf",
+            chave, "fraco" if r["refeita"] or ne.get("elemento") == "92" else "medio", sinal="ne_posterior_a_nf",
             prova=(f"doc {nf['doc']} ({nf['titulo'][:60]}) — \"{nf['trecho']}\"; doc {ne['doc']} ({ne['titulo'][:60]}) — "
                    f"NE {ne['numero']} emitida {ne['data']}"),
             porque=(f"A NE original {ne['numero']} ({ne['data']}) — única(s) original(is) do exercício juntada(s) — é "
                     f"posterior à NF de {nf['data']}. Explicação inocente a afastar: NE global/estimativa em outro "
                     "processo (o contrato) emitida antes da NF."
-                    + (" Inocente provável: no mesmo dia foi anulada uma NE anterior, que esta refaz." if r["refeita"] else "")),
+                    + (" Inocente provável: no mesmo dia foi anulada uma NE anterior, que esta refaz." if r["refeita"] else "")
+                    + _DO_ELEMENTO.get(ne.get("elemento"), "")),
             fonte=f"NF e NE juntadas ({p['fonte']})", nf_data=nf["data"], ne=ne["numero"], ne_data=ne["data"]))
     return C.resultado(ID, len(idx), cob, achados, funil)
