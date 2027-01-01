@@ -1613,6 +1613,59 @@ def sensor_achados() -> list[dict]:
     return out
 
 
+# PERÍCIA ↔ REGRA (dono, 01/01/2027: «isso tem que calibrar tudo»): `pericia_retorno` cruza os laudos com as regras acesas; aqui vira cobrança
+# o assunto em que a perícia achou grave e a regra não, e a regra que a perícia, lendo o processo inteiro, quase nunca confirma.
+RETORNO_ARQ = DATA / "pericia_retorno.json"
+RETORNO_MIN = 3
+RETORNO_MIN_REGRA = 10
+
+
+def avaliar_retorno(d: dict) -> list[dict]:
+    out = []
+    for a, n in d["por_assunto"].items():
+        if n < RETORNO_MIN:
+            continue
+        ex = [x for x in d["sem_regra"] if x["assunto"] == a]
+        calou = ex[0]["regra_existe"]
+        out.append(_p("detector", f"retorno_lacuna:{a}", f"perícia achou grave em {a} e " + ("a regra que trata disso calou" if calou else "não há regra que trate disso")
+                      + f": {n} processo(s)", f"{ex[0]['processo']}: {ex[0]['descricao'][:160]}",
+                      acao_humana=f"ler os casos em {RETORNO_ARQ.name} (sem_regra, assunto {a}); corrigir ou criar a regra com teste e medir no acervo. Regra calada "
+                                  "de propósito deve sair «fraco» com a explicação inocente, para a perícia saber"))
+    if d.get("sem_assunto"):
+        out.append(_p("detector", "retorno_sem_assunto", f"{len(d['sem_assunto'])} regra(s) acesa(s) fora da calibração com a perícia", ", ".join(d["sem_assunto"][:12]),
+                      acao_humana="pôr cada uma no mapa ASSUNTO de compliance_agent/pericia_retorno.py"))
+    for r, c in d["regras"].items():
+        lidos = c["confirmou"] + c["nao_viu"]
+        if lidos >= RETORNO_MIN_REGRA and c["nao_viu"] > c["confirmou"]:
+            out.append(_p("detector", f"retorno_regra:{r}", f"regra {r}: a perícia confirmou {c['confirmou']} de {lidos} processos lidos por inteiro",
+                          "; ".join(c["conferir"][:5]), acao_humana="abrir 5 desses processos no original: ou a regra exagera, ou a perícia não olha o assunto; "
+                          "corrigir o lado errado com teste"))
+    return out
+
+
+def sensor_retorno(arq: Path | None = None) -> list[dict]:
+    return avaliar_retorno(json.loads((arq or RETORNO_ARQ).read_text(encoding="utf-8")))
+
+
+ORIGINAIS_ARQ = DATA / "originais_sem_lugar.json"
+
+
+def avaliar_originais(d: dict) -> list[dict]:
+    """Original capturado que nenhum índice sabe onde está (dono, 01/01/2027). A rotina do it-campo procura e pede; aqui se cobra o que sobrou."""
+    out, ex = [], "; ".join(" ".join(x) for x in d.get("exemplos", [])[:5])
+    if n := d["documentos"] - d["recaptura_pedida"]:
+        out.append(_p("guarda", "original_sem_lugar", f"{n} documento(s) capturado(s) sem original em índice nenhum e sem pedido ao SEI", ex,
+                      acao_humana="ver a rotina originais_sem_lugar_procurar no it-campo (python -m tools.originais_sem_lugar procurar)"))
+    if n := d["pedida_sem_resposta"]:
+        out.append(_p("guarda", "original_pedido_sem_resposta", f"{n} pedido(s) de recaptura sem original depois de 3 dias", ex,
+                      acao_humana="abrir arvore:<processo> e capturar:<processo> e ver por que o documento não veio"))
+    return out
+
+
+def sensor_originais(arq: Path | None = None) -> list[dict]:
+    return avaliar_originais(json.loads((arq or ORIGINAIS_ARQ).read_text(encoding="utf-8")))
+
+
 # CASO → REGRA (dono, 31/12/2026: «vc precisa integrar todo o aprendizado util ao sistema», «isso deveria ja ser automatico na
 # automelhoria»). `sensor_achados` só aprende com laudo automático; o que se acha lendo processo vira nota em `casos/` e ninguém
 # cobrava a regra: medido no dia, 92 casos 🔴/🟡 do Estado sem regra nenhuma que acenda no processo deles.
@@ -1686,6 +1739,8 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "rotina_morta": (sensor_rotina_morta, "rotinas em quarentena sem cura ou presas na fila"),
              "encadeamento": (sensor_encadeamento, "elos perdidos entre etapas do fluxo"),
              "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),
+             "originais": (sensor_originais, "original capturado sem lugar registrado"),
+             "retorno": (sensor_retorno, "perícia × regras de código"),
              "casos": (sensor_casos, "casos do vault que nenhuma regra acende"),
              "avisos": (sensor_avisos, "avisos calados e quedas de serviço")}
 SENSORES = {nome: fn for nome, (fn, _) in _SENSORES.items()}

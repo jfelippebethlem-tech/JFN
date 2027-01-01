@@ -190,10 +190,12 @@ def _tac_irregularidade(j: dict):
 def _credor_sem_beneficiario(j: dict):
     from compliance_agent.padroes._pagamento_comum import fmt
     for x in j["indicios"]:
-        yield x["processo"], "credor_sem_beneficiario", 2, (
-            f"R$ {fmt(x['valor'])} em {x['ordens']} ordem(ns) bancária(s) de {_dia_br(x['de'])} a {_dia_br(x['ate'])}, com setor do próprio órgão como credor "
-            f"({x['credores'][0]}); nas {x['pecas_lidas']} peças lidas, nenhuma tem título de relação ou folha de quem recebeu"), (
-            "a relação pode estar fora dos autos ou em peça de outro título")
+        setor = x.get("suprimento")
+        yield x["processo"], "credor_sem_beneficiario", 1 if setor else 2, (
+            f"R$ {fmt(x['valor'])} em {x['ordens']} ordem(ns) bancária(s) de {_dia_br(x['de'])} a {_dia_br(x['ate'])}, com "
+            + ("a conta de um setor do próprio órgão" if setor else "rubrica genérica") + f" como credor ({x['credores'][0]}); nas {x['pecas_lidas']} peças lidas, "
+            + ("não está a prestação de contas do suprimento, que mostra quem recebeu" if setor else "nenhuma tem título de relação ou folha de quem recebeu")), (
+            "a prestação de contas do suprimento corre em processo próprio" if setor else "a relação pode estar fora dos autos ou em peça de outro título")
 
 
 def _dia_br(d: str | None) -> str:

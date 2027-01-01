@@ -264,6 +264,42 @@ def test_so_esquece_a_copia_de_outro_no_quando_ele_diz_que_nao_existe(pg, tmp_pa
     assert BO.buscar(con, sha, tmp_path, rodar, nada) is None and BO.copias(con, sha) == []
 
 
+@precisa_pg
+def test_arquivo_que_foi_para_a_guarda_nao_perde_o_endereco(pg, tmp_path, monkeypatch):  # noqa: F811
+    """01/01/2027: a procura apagava a linha do arquivo levado à guarda, e o original ficava sem endereço."""
+    from compliance_agent import armazenamento as ARM
+    con, _ = pg
+    monkeypatch.setenv("JFN_NO", "vm2")
+    db = tmp_path / "indice.db"
+    c = ARM.conectar(db)
+    corpo = b"%PDF guardado"
+    sha, aqui, de_la = hashlib.sha256(corpo).hexdigest(), tmp_path / "001.pdf", "/home/ubuntu/x/002.pdf"
+    for chave, cam in (("vm2/a.pdf", str(aqui)), ("vm3/b.pdf", de_la)):
+        c.execute("INSERT INTO membros(maquina, caminho, chave) VALUES ('m', ?, ?)", (cam, chave))
+        c.execute("INSERT INTO copias(chave, destino, status) VALUES (?, 'hd2', 'ok')", (chave,))
+    c.commit()
+    monkeypatch.setattr(ARM, "bancos", lambda: [db])
+    rodar = lambda argv, **k: subprocess.CompletedProcess(argv, 23, "", "No such file or directory (2)")  # noqa: E731
+
+    def fora(_):
+        raise ARM.Indisponivel("HD2 desligado")
+    BO.registrar(con, sha, "vm2", aqui, "e3")
+    BO.registrar(con, sha, "vm3", de_la, "e3")
+    assert BO.buscar(con, sha, tmp_path, rodar, fora) is None and len(BO.copias(con, sha)) == 2      # guarda fora do ar: ficam
+    volta = tmp_path / "volta.pdf"
+    volta.write_bytes(corpo)
+    assert BO.buscar(con, sha, tmp_path, rodar, lambda p: volta) == volta                            # e é por elas que volta
+    BO.esquecer(con, sha, "vm2", volta)
+    _pdf(aqui, b"%PDF outro documento no mesmo lugar")
+    BO.neste_no(con, sha, tmp_path)
+    assert ("vm2", str(aqui)) not in BO.copias(con, sha)                                             # trocado: sai
+    c.execute("UPDATE copias SET status = 'sumida'")
+    c.commit()
+    c.close()
+    volta.unlink()
+    assert BO.buscar(con, sha, tmp_path, rodar, fora) is None and BO.copias(con, sha) == []          # perda tem de aparecer
+
+
 def test_original_guardado_que_nao_veio_agora_e_espera_e_o_sumido_nao(tmp_path, monkeypatch):
     """29/12/2026: arquivo a caminho do HD2 virava «não está no disco» e ia à quarentena com a cópia certa no índice."""
     from compliance_agent import armazenamento as ARM

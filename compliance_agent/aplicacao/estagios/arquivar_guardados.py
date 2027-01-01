@@ -23,20 +23,24 @@ FATIA = 400                    # parâmetros por consulta ao SQLite
 
 
 def _na_porta(caminhos: set[str], md5s: set[str], bancos: list) -> tuple[dict, dict]:
-    """{caminho: membro} e {md5: membro} dos que têm cópia conferida."""
-    por_caminho, por_md5 = {}, {}
+    """{caminho: [membro de cada conteúdo guardado ali]} e {md5: membro} dos que têm cópia conferida."""
+    por_caminho: dict[str, list] = {}
+    por_md5: dict[str, dict] = {}
     for db in bancos:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
         try:
-            for coluna, valores, saida in (("caminho", caminhos, por_caminho), ("md5", md5s, por_md5)):
-                faltam = sorted(valores - saida.keys())
+            for coluna, valores in (("caminho", caminhos), ("md5", md5s - por_md5.keys())):       # o nome se repete entre capturas: todos
+                faltam = sorted(valores)
                 for i in range(0, len(faltam), FATIA):
                     parte = faltam[i:i + FATIA]
-                    for chave, cam, md5 in c.execute(
-                            f"SELECT m.chave, m.caminho, m.md5 FROM membros m JOIN copias c ON c.chave = m.chave "
+                    for chave, cam, md5, n in c.execute(
+                            f"SELECT m.chave, m.caminho, m.md5, m.bytes FROM membros m JOIN copias c ON c.chave = m.chave "
                             f"WHERE m.{coluna} IN ({','.join('?' * len(parte))}) AND c.status = 'ok'", parte):
-                        saida.setdefault(cam if coluna == "caminho" else md5,
-                                         {"chave": chave, "caminho": cam, "md5": md5, "indice": Path(db).name})
+                        m = {"chave": chave, "caminho": cam, "md5": md5, "indice": Path(db).name}
+                        if coluna == "md5":
+                            por_md5.setdefault(md5, m)
+                        else:
+                            por_caminho.setdefault(cam, []).append((m, n))
         finally:
             c.close()
     return por_caminho, por_md5
@@ -141,7 +145,7 @@ def fechar(fila_con, jobs: list[fila.Job], no: str) -> tuple[int, list[fila.Job]
     por_caminho, por_md5 = _na_porta(todos_c, todos_m, bancos)
     prontos = []
     for f in livres:
-        porta = next((por_caminho[c] for c in sorted(caminhos[f]) if c in por_caminho),
+        porta = next((m for c in sorted(caminhos[f]) if (m := E7.o_mesmo_conteudo(por_caminho.get(c, []), tamanho[alvos[f][2], c]))),
                      None) or next((por_md5[m] for m in sorted(md5s[f]) if m in por_md5), None)
         if porta is None or not sem_original(f) or E7.original_de_volta(porta, alvos[f][2]):     # olhado de novo na hora de fechar
             continue

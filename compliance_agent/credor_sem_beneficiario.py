@@ -5,7 +5,11 @@ Alvo: Ordem Bancária PAGA cujo credor é uma rubrica de pessoas («BOLSISTAS»,
 próprio órgão ou o código da própria unidade, e não uma empresa nem uma pessoa. A folha de salários fica de fora (tem contracheque).
 Por processo: há relação/lista/folha aberta e com texto → identificado; a árvore foi lida inteira, sem peça fechada, e não há nenhuma →
 INDÍCIO; o resto (não lido, peça fechada, peça sem texto, anexo a conferir) → INDISPONÍVEL, que não é indício. Indício para pedir a relação, não acusação:
-a relação pode estar fora dos autos, em sistema próprio, ou numa peça de título que não se reconhece."""
+a relação pode estar fora dos autos, em sistema próprio, ou numa peça de título que não se reconhece.
+
+Conta de setor do próprio órgão (`suprimento`, 01/01/2027): é dinheiro adiantado ao setor, e não rubrica de pessoas. Lidos no original 260006/053172/2026, 260006/051029/2026
+e mais nove da UERJ: «suprimento SIDES», com os gestores da conta nomeados no pedido. Quem recebeu depois aparece na prestação de contas do suprimento, que corre à
+parte: o sinal é fraco e pede essa prestação de contas."""
 from __future__ import annotations
 
 import json
@@ -43,9 +47,10 @@ def pagamentos(con, desde: int = DESDE) -> dict[tuple[str, str], dict]:
         if not eh_generico(ug, credor, nome):
             continue
         chave = (ug, _numero(processo) or (processo or "").strip() or "sem processo")
-        d = out.setdefault(chave, {"valor": 0.0, "ordens": 0, "credores": set(), "de": data, "ate": data})
+        d = out.setdefault(chave, {"valor": 0.0, "ordens": 0, "credores": set(), "de": data, "ate": data, "suprimento": True})
         d["valor"] += valor or 0.0
         d["ordens"] += 1
+        d["suprimento"] &= bool(_SETOR.match((nome or "").strip()))
         d["credores"].add(_SETOR.sub("", re.sub(r"\s*¿\s*", " ", nome or "")).strip())
         d["de"], d["ate"] = min(d["de"] or data, data or d["de"]), max(d["ate"] or data, data or d["ate"])
     return out
@@ -98,7 +103,8 @@ def montar(con=None, ler_pecas=pecas, desde: int = DESDE) -> dict:
         u["ordens"] += d["ordens"]
         if situacao == "indício":
             achados.append({"ug": ug, "processo": processo, "valor": round(d["valor"], 2), "ordens": d["ordens"],
-                            "credores": sorted(d["credores"]), "de": d["de"], "ate": d["ate"], "pecas_lidas": len(docs[processo])})
+                            "credores": sorted(d["credores"]), "de": d["de"], "ate": d["ate"], "pecas_lidas": len(docs[processo]),
+                            "suprimento": d["suprimento"]})
     return {"gerado_em": datetime.now().isoformat(timespec="seconds"), "desde": desde,
             "ugs": {ug: {"ordens": u["ordens"], "processos": dict(u["processos"]),
                          "valor": {k: round(v, 2) for k, v in u["valor"].items()}} for ug, u in sorted(ugs.items())},

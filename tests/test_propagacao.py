@@ -398,6 +398,7 @@ def test_marca_do_despachante_vence_o_cache_do_painel(tmp_path, monkeypatch):
     from rotas import investigacao as inv
     monkeypatch.setattr(inv, "_CACHE_DIR", tmp_path)
     monkeypatch.setattr(inv, "_INVALIDAR", {"mtime": None, "marcas": {}})
+    monkeypatch.setattr(inv, "_codigo_mudou_em", lambda chave: 0.0)     # código copiado há menos de 60 s (VM-3 no portão) também vence o cache
     monkeypatch.setattr(inv, "_cache", {"periodo:ob_siafe:v2": (time.time() - 60, "velho"),
                                         "intel:fenix:60": (time.time() - 60, "fica")})
     assert inv._cache_get("periodo:ob_siafe:v2", 3600) == "velho"      # sem marca: só o TTL

@@ -5358,6 +5358,72 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.dias_medidos_acima_do_periodo:
+    modulo: compliance_agent/padroes/dias_medidos_acima_do_periodo.py
+    simbolo: varrer
+    afirma: Itens mensais medidos com mais dias do que o período declarado na própria planilha
+    fonte:
+    - data/sei_arquivo (planilha de medição, atestado, nota fiscal e carta)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/dias_medidos_acima_do_periodo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_dias_medidos_acima_do_periodo.py::test_positivo_dezessete_dias_em_periodo_de_doze
+    controle_negativo: tests/test_padrao_dias_medidos_acima_do_periodo.py::test_negativo_mes_inteiro_rateio_e_data_impossivel
+    hipoteses_inocentes:
+    - hipotese: Mês comercial de 30 dias e período que cobre o mês
+      excluida_por: compliance_agent/padroes/dias_medidos_acima_do_periodo.py:ler
+    - hipotese: Período digitado errado, com serviço no mês todo
+      excluida_por: null
+    - hipotese: Dias anteriores que ficaram sem medir
+      excluida_por: null
+    dominio: 'Planilha com o quadro «PERÍODO CONSIDERADO PARA MEDIÇÃO» (compliance_agent/padroes/dias_medidos_acima_do_periodo.py:ler)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/dias_medidos_acima_do_periodo.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.servico_de_obra_medido_duas_vezes:
+    modulo: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py
+    simbolo: varrer
+    afirma: Serviço de obra medido à parte e de novo dentro da composição de outro item do mesmo boletim
+    fonte:
+    - data/sei_arquivo (boletins e memórias de cálculo de medição)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/servico_de_obra_medido_duas_vezes.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_servico_de_obra_medido_duas_vezes.py::test_positivo_preparo_inteiro_ja_esta_na_pintura
+    controle_negativo: tests/test_padrao_servico_de_obra_medido_duas_vezes.py::test_negativo_preparo_e_pintura_que_nao_se_repetem
+    hipoteses_inocentes:
+    - hipotese: Pintura sobre superfície já preparada, sem o preparo
+      excluida_por: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:_preparo
+    - hipotese: Parte do entulho na caçamba e parte no caminhão
+      excluida_por: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:_entulho
+    - hipotese: Ida e volta do andaime
+      excluida_por: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:_andaime
+    - hipotese: Preparo de outra parede com a mesma área
+      excluida_por: null
+    - hipotese: Caminhão com outro material do mesmo volume
+      excluida_por: null
+    - hipotese: Estorno em medição seguinte
+      excluida_por: null
+    dominio: 'Boletim com preço, quantidade e total por item da EMOP, sem colunas de contrato e acumulado (compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py:itens)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/servico_de_obra_medido_duas_vezes.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mesmo_link_cobrado_duas_vezes:
     modulo: compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py
     simbolo: varrer
@@ -6189,6 +6255,35 @@ detectores:
     tier: 2
     tier_motivo: n=4<30; amostra_nao_estratificada; ponto=50.0%>15%; ic95_sup=85.0%>25%; cobertura_desconhecida
     fp_ic95: [0.15, 0.85]
+    manchete_efetiva: false
+  padrao.mesma_conta_bancaria:
+    modulo: compliance_agent/padroes/mesma_conta_bancaria.py
+    simbolo: varrer
+    afirma: Ordem Bancária paga em conta de CNPJ diferente do credor, ou duas empresas pagas na mesma conta
+    fonte:
+    - data/sei_arquivo (Ordem Bancária) × Receita × OB SIAFE
+    grava: data/padroes/mesma_conta_bancaria.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_mesma_conta_bancaria.py::test_positivo_duas_empresas_na_mesma_conta_com_zeros_e_rotulo_diferentes
+    controle_negativo: tests/test_padrao_mesma_conta_bancaria.py::test_negativo_conta_de_orgao_e_conta_coletora
+    hipoteses_inocentes:
+    - hipotese: Matriz e filial, órgão público ou conta coletora (depósito judicial, instituição de pagamento)
+      excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:cruzar
+    - hipotese: Boleto, retenção ou pagamento a pessoa física
+      excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:ler
+    - hipotese: Credor errado no empenho, cessão de crédito, sucessão, consórcio pago na conta da líder ou conta digitada errada e devolvida
+      excluida_por: null
+    dominio: OB orçamentária juntada aos autos, com um só credor e a conta em texto legível
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/mesma_conta_bancaria.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
     manchete_efetiva: false
   padrao.mesma_equipe_em_dois_contratos:
     modulo: compliance_agent/padroes/mesma_equipe_em_dois_contratos.py

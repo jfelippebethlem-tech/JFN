@@ -54,3 +54,45 @@ def test_light_sobre_e_planilha_da_seeduc_nao_somam_em_dobro(monkeypatch, tmp_pa
     monkeypatch.setattr(J.C, "numero_doc", lambda d: "doc " + d["n"])
     a, _ = J._do_processo(tmp_path / "030001_004950_2026", {}, [{"n": n, "titulo": "Planilha"} for n in "123"])
     assert a[0]["valor_encargo"] == 25850.19 and a[0]["grau"] == "forte"
+
+
+def test_enel_que_so_traz_a_multa_e_a_conta_agrupada():
+    """01/01/2027, achados da perícia que a regra calava: SEI-080004/002026/2026 (141052571) e SEI-310002/001048/2026 (139731019, duas contas no mesmo boleto)."""
+    so_multa = ("Energia Atv Forn Ponta TUSD 18.020,100 5.667,42 Multa 6.005,25 30.064.034/0001-00 Ampla Energia e Serviços S.A. 24,00% 1.360,18 0,22356 "
+                "Multa 6.005,25 0,00 0,00 0,00% 0,00 Subtotal Faturamento 293.210,08")
+    assert [e["valor"] for e in J.encargos(so_multa)] == [6005.25]
+    agrupada = ("03/08/2026 Multa 219,03 Retenção De Tributos Federais 65,31- Ampla Energia Itens de Fatura Multa 204,71 0,00 0,00 0,00% 0,00 Retenção 61,27- "
+                "TOTAL 5.044,23 Itens de Fatura Multa 14,32 0,00 0,00 0,00% 0,00 TOTAL 332,93")
+    assert _soma(agrupada) == 219.03                                # o resumo soma as contas: nunca os dois
+    resumo = "Ampla Energia Adicional Band. Amarela 11,350 102,60 Multa 280,05 Energia Ativa Fornecida TUSD 11,350 11.025,74"
+    assert _soma(resumo) == 280.05                                  # só a folha de resumo nos autos
+    assert _soma("Ampla Energia Juros Moratórios 160,36 Correção Monetária 49,47 Retenção De Tributos Federais 0,68") == 209.83
+    assert J.encargos("Ampla Energia Contas pagas após o vencimento terão multa de 2%, juros de mora de 0,033% ao dia") == []
+    assert J.encargos("Multa 280,05 Desconto 10,00") == []          # fora da conta da Enel, «Multa 280,05» pode ser qualquer coisa
+
+
+def test_aguas_do_rio_light_por_dias_e_planilha_sem_subtotais():
+    """SEI-310002/000350/2026 (135875606); SEI-020001/000892/2026 (136434985); SEI-030001/005329/2026 (132970426)."""
+    agua = "Especificação dos Extras: MULTA ATRASO 04/2026 63,58 R$ + R$ 0.0 JUROS-ATRASO 04/2026 11,66 R$ + R$ 0.0 IR ESTADUAL 01/01 16,81 R$ -"
+    assert _soma(agua) == 75.24
+    assert _soma("kWh 175 1.03843 181,72 Juros mora 1%am: 18 dia(s) sobre R$330,88 1,99 DÉBITO VAR IPCA 1,63") == 1.99
+    plan = ("Consumo - MAI IR - MAI Juros e Multa - MAI Total Conta sem IR - MAI Total Conta com IR - MAI 2.921 6.392,01 R$ 8.717,35 R$ 126.784,75 R$ "
+            "133.176,76 R$ Código Cliente Unidade Unidade Escolar Consumo - MAI IR - MAI Juros e Multa - MAI Total Conta sem IR - MAI Total Conta com IR - MAI "
+            "817459575 UE CE SÉRVULO MELO 117 239,52 R$ 288,17 R$ 4.751,40 R$ 4.990,92 R$")
+    assert [e["valor"] for e in J.encargos(plan)] == [8717.35]
+
+
+def test_fatura_agrupada_da_enel_nao_soma_a_capa_com_as_unidades():
+    """SEI-270042/001055/2022 (33931147): a capa diz 656,81 e as três unidades dizem 207,09, 268,05 e 181,67, que é o mesmo dinheiro."""
+    capa = "AMPLA ENERGIA Multa 656,81 Demanda Ativa 205,000 Multa 207,09 COFINS 11.580,70 Multa 268,05 COFINS 13.821,45 "
+    assert _soma(capa + "Multa 181,67 COFINS 6.912,25") == 656.81
+    assert _soma(capa) == 656.81, "uma unidade sem texto: a capa continua sendo o total"
+    junto = "Multa 23.401,67 Juros Moratórios 84.671,99 Multa 5.463,07 Juros Moratórios 15.396,82 Multa 4.485,66 Juros Moratórios 16.159,62"
+    assert _soma(junto) == 108073.66                                      # 030001/008722/2024, 80313669
+
+
+def test_itens_da_tabela_de_meses_diferentes_somam():
+    """SEI-020004/000084/2024 (83112347): 6.310,95, 1.941,51 e 68,09 são três linhas da mesma tabela, e o resumo dá 8.320,55."""
+    t = "ENEL DISTRIBUIÇÃO Multa 6.310,95 0,00 Multa 1.941,51 0,00 Multa 68,09 0,00"
+    assert _soma(t) == 8320.55
+    assert _soma(t + " Multa 8.320,55 TOTAL") == 8320.55

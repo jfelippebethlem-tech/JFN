@@ -77,6 +77,7 @@ SQL_CAPTURA_012 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_012.sql"   # T
 SQL_CAPTURA_013 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_013.sql"   # quem assina o contrato pela empresa
 SQL_CAPTURA_014 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_014.sql"   # TAC: serviço «pelos próprios sócios», sem reter INSS
 SQL_CAPTURA_015 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_015.sql"   # índice único do que a porta guardou
+SQL_CAPTURA_016 = RAIZ / "deploy" / "vm2" / "postgres" / "captura_016.sql"   # de quem é hoje o arquivo de um caminho
 FONTE_PARADA = Path.home() / "snapshot-20261124" / "compliance.db"
 ENV_FONTE = "JFN_CAPTURA_FONTE"
 MAX_PAGINAS = 500
@@ -159,7 +160,8 @@ def aplicar_schema(dsn: str, esquema: str | None = None) -> None:
     with psycopg.connect(dsn, autocommit=True) as c:
         for arq in (SQL_EVIDENCIAS, SQL_CAPTURA, SQL_CAPTURA_002, SQL_CAPTURA_003, SQL_CAPTURA_005, SQL_CAPTURA_006,
                     SQL_CAPTURA_007, SQL_CAPTURA_008, SQL_CAPTURA_009, SQL_CAPTURA_010,
-                    SQL_CAPTURA_011, SQL_CAPTURA_012, SQL_CAPTURA_013, SQL_CAPTURA_014, SQL_CAPTURA_015):
+                    SQL_CAPTURA_011, SQL_CAPTURA_012, SQL_CAPTURA_013, SQL_CAPTURA_014, SQL_CAPTURA_015,
+                    SQL_CAPTURA_016):
             c.execute(renderizar(arq.read_text(encoding="utf-8"), esq))
 
 

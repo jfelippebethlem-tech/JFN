@@ -309,6 +309,22 @@ slos:
     fonte: fluxo.agenda × fluxo.jobs
     remediar: 'consertar a causa que o log da rotina mostra ou desligá-la no YAML com o motivo (ativa: false + bloqueio)'
     runbook: 'o rótulo diz qual rotina e desde quando; ler o log dela em data/logs/fluxo e a coluna erro_resumo do job'
+  rotinas_sem_vigia:
+    sensor: rotinas.sem_vigia
+    descricao: rotinas agendadas que só se conferem pelo código de saída (terminam «bem» mesmo sem produzir nada); a lista única do que falta vigiar
+    unidade: rotinas
+    sentido: max
+    saudavel: 45
+    degradado: 45
+    pior: DEGRADADO
+    janela_s: 1800
+    escopo: global
+    nos: [vm1, vm2, itcampo]
+    dono: fluxo
+    severidade: media
+    fonte: config/fluxo.yaml (`efeito.so_rc`)
+    remediar: 'declarar o `efeito` da rotina nova no fluxo.yaml (log_contem, arquivo ou consulta); ao declarar o de uma antiga, baixar o limite aqui'
+    runbook: 'o rótulo traz os nomes; 45 em 01/01/2027, e o número só pode cair'
   fila_quarentena:
     sensor: fila.quarentena
     descricao: jobs em quarentena (dead-letter)

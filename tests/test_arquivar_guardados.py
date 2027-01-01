@@ -21,7 +21,7 @@ def _reservar(con):
 @precisa_pg
 def test_fecha_de_uma_vez_so_o_que_o_indice_confirma_e_ninguem_tem(lote, monkeypatch):  # noqa: F811
     for p, sha, _ in lote.arqs[:2]:                                     # o 3º, para o índice, só está na VM-2
-        BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
+        BO.registrar(lote.cap, sha, "itcampo", p, "teste", p.stat().st_size)
     lote.rodar()                                                        # os três vão ao pacote e saem do disco
     (p1, s1, _), (p2, s2, _), (p3, s3, _) = lote.arqs
     lote.pedir(p1, s1, "sei:a", arquivo=None)
@@ -48,7 +48,7 @@ def test_fecha_de_uma_vez_so_o_que_o_indice_confirma_e_ninguem_tem(lote, monkeyp
 def test_original_no_disco_ou_ficha_vencida_nao_fecha(lote):  # noqa: F811
     p, sha, _ = lote.arqs[0]
     conteudo = p.read_bytes()
-    BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
+    BO.registrar(lote.cap, sha, "itcampo", p, "teste", p.stat().st_size)
     lote.rodar()
     p.write_bytes(conteudo)                                              # reapareceu: o E7 tem trabalho
     lote.pedir(p, sha, "sei:a", arquivo=None)
@@ -63,7 +63,7 @@ def test_original_no_disco_ou_ficha_vencida_nao_fecha(lote):  # noqa: F811
 def test_corrente_usa_o_lote(lote):  # noqa: F811
     from compliance_agent.fluxo import corrente as C
     p, sha, _ = lote.arqs[0]
-    BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
+    BO.registrar(lote.cap, sha, "itcampo", p, "teste", p.stat().st_size)
     lote.rodar()
     lote.pedir(p, sha, "sei:a", arquivo=None)
     r = C.trabalhar("arquivar", "itcampo", time.time() + 60, dsn=DSN, esquema=lote.con.execute("SELECT current_schema()").fetchone()[0], esperar_s=0.1)
@@ -76,7 +76,7 @@ def test_so_a_copia_do_cache_nao_conta_como_original(lote, porta):  # noqa: F811
     """29/12/2026: metade dos já guardados tinha só a cópia do cache no disco e ia pelo caminho longo, um a um."""
     p, sha, _ = lote.arqs[0]
     conteudo = p.read_bytes()
-    BO.registrar(lote.cap, sha, "itcampo", p, "teste", 1)
+    BO.registrar(lote.cap, sha, "itcampo", p, "teste", p.stat().st_size)
     lote.rodar()
     cache = porta / "jfn-frio" / "tmp" / "001.pdf"
     cache.parent.mkdir(parents=True)

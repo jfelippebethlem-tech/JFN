@@ -82,13 +82,20 @@ def arquivados(con) -> dict[tuple[str, int], str]:
     return out
 
 
+# 01/01/2027: recaptura grava outro documento no mesmo `030.pdf`; a linha antiga dizia que o original «segue na origem», e a cópia
+# boa daqui era apagada. Endereço só vale se ninguém foi registrado depois naquele caminho.
+_ORIGEM_VALE = ("NOT EXISTS (SELECT 1 FROM public.binario_onde n WHERE n.caminho = o.caminho AND n.no = o.no "
+                "AND n.sha256 <> o.sha256 AND n.visto_em > o.visto_em)")
+
+
 def trazidas(con, no: str) -> dict[str, str]:
     """caminho → sha256 das cópias que ESTE nó trouxe de outro (15/12/2026: a captura do it-campo deixou de ser espelhada
     na VM-2; o E4–E7 de outro nó traz a pasta da origem e a cópia ficava para sempre). Só conta como trazida a cópia cujo
     sha tem registro `e3` (a captura original) em OUTRO nó — o original segue lá e o índice aponta para ele."""
     return {c: s for c, s in con.execute(
         "SELECT b.caminho, b.sha256 FROM public.binario_onde b WHERE b.no = %s AND b.fonte <> 'e3' AND EXISTS ("
-        "SELECT 1 FROM public.binario_onde o WHERE o.sha256 = b.sha256 AND o.no <> b.no AND o.fonte = 'e3')", (no,))}
+        "SELECT 1 FROM public.binario_onde o WHERE o.sha256 = b.sha256 AND o.no <> b.no AND o.fonte = 'e3' AND "
+        + _ORIGEM_VALE + ")", (no,))}
 
 
 def originais(con, no: str) -> dict[str, tuple[str, int]]:
@@ -96,8 +103,8 @@ def originais(con, no: str) -> dict[str, tuple[str, int]]:
     (medido): até ae6c6038 trazer um documento copiava a PASTA inteira da captura (até 955 arquivos) e só o documento
     pedido entrava no índice — 8.724 PDFs (10,8 GB) da VM-1 sem registro, que o alívio contava como «sem cópia»."""
     out = {}
-    for cam, sha, b in con.execute("SELECT caminho, sha256, bytes FROM public.binario_onde WHERE fonte = 'e3' AND no <> %s",
-                                   (no,)):
+    for cam, sha, b in con.execute("SELECT o.caminho, o.sha256, o.bytes FROM public.binario_onde o WHERE o.fonte = 'e3' AND o.no <> %s "
+                                   "AND " + _ORIGEM_VALE, (no,)):
         i = cam.find("sei_cache/")
         if i >= 0:
             out[cam[i + len("sei_cache/"):]] = (sha, int(b or 0))
