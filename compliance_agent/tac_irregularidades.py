@@ -44,6 +44,7 @@ import yaml
 from compliance_agent import tac_pago as TP
 from compliance_agent.dominio import processo_id as PID
 from compliance_agent.dominio.pagamento import ob_paga_sql
+from compliance_agent.limites_aditivo import teto_acrescimo
 from compliance_agent.nome_empresa import nome_empresa
 from compliance_agent.rescisoes_doerj import objeto_do_processo, objeto_publicado
 from compliance_agent.vigencia import janelas_contratuais
@@ -65,7 +66,7 @@ FOLGA = 1.02                 # o pago pode passar do publicado por arredondament
 SALTO, ESTAVEL = 1.12, 1.03  # acima do reajuste anual comum; três meses antes e três depois quase iguais (serviço por produção varia todo mês)
 DIAS_NOVA, DIAS_ATRASO, ANOS_PRESCRICAO = 365, 365, 5
 PISO_DOBRO = 5000.0          # abaixo disso o valor igual costuma ser preço de tabela por paciente (caixa cirúrgica)
-LIMITE_ADITIVO = 1.25        # Lei 14.133/2021, art. 125
+LIMITE_ADITIVO = 1 + teto_acrescimo(None)        # Lei 14.133/2021, art. 125
 _RX_DATA = re.compile(r"(?<![\d/])(?:(\d{1,2})/)?(\d{1,2})/((?:20)\d{2})(?!\d)")
 _RX_SERVICO = re.compile(r"PRESTACAO DE(?: SERVICOS?)?(?: DE| DO| DA)? (.{4,90}?)(?:,| PARA | NO PERIODO| REFERENTE| NO HOSPITAL|$)")
 _VAZIAS = {"PARA", "COMO", "PELA", "PELO", "SERVICO", "SERVICOS", "PRESTACAO", "FORNECIMENTO", "CONTRATACAO", "EMPRESA", "ESPECIALIZADA",
