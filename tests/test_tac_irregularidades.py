@@ -606,3 +606,28 @@ def test_dois_lotes_e_duas_unidades_o_extrato_diz_de_qual_e(con, monkeypatch):
     monkeypatch.setattr(T, "objeto_publicado", lambda *a: "APOIO ADMINISTRATIVO A SEREM PRESTADOS NA UPA DE CAMPOS DOS GOYTACAZES")
     a = T.contrato_vigente(con, T.termos(con))
     assert {t["processo"] for x in a for t in x["termos"]} == {"080002/000001/2026", "080002/000002/2026"}
+
+
+def test_o_nome_do_servico_varia_de_um_extrato_para_outro(con):
+    """Eco Rio, Hospital da Mulher: «apoio assistencial» até 04/2026 e «apoio técnico assistencial» desde 05/2026, R$ 4,39 mi → R$ 5,23 mi."""
+    for i, v in enumerate([1000.0, 1000.0, 1000.0, 1600.0, 1600.0, 1600.0], 1):
+        tac(con, i, v, m=f"{i:02d}", s="apoio assistencial" if i < 4 else "apoio técnico assistencial")
+    assert [a["regra"] for a in T.valor_saltou(T.termos(con))] == ["valor_saltou"]
+
+
+def test_apoio_assistencial_e_apoio_operacional_sao_servicos_diferentes(con):
+    for i, s in enumerate(("apoio assistencial", "apoio administrativo e operacional"), 1):
+        tac(con, i, 1000.0 * i, s=s)
+    assert T.repetidos(T.termos(con), {}) == []
+    tac(con, 3, 700.0, s="apoio técnico assistenciais")
+    (a,) = T.repetidos(T.termos(con), {})
+    assert {t["processo"] for t in a["termos"]} == {"080002/000001/2026", "080002/000003/2026"}
+
+
+def test_equipes_separadas_no_mesmo_mes_nao_sao_salto(con):
+    """Eco Rio, HECC: o CTI (R$ 1,0 mi) e o resto do hospital (R$ 1,5 mi) têm termos próprios; faltando um deles no mês, a série parecia subir 46%."""
+    for i, v in enumerate([1000.0, 1000.0, 1000.0, 1500.0, 1500.0, 1500.0], 1):
+        tac(con, i, v, m=f"{i:02d}", s="apoio assistencial")
+    tac(con, 9, 1500.0, m="02", s="apoio técnico assistencial")
+    tac(con, 10, 1000.0, m="07", s="apoio assistencial")
+    assert T.valor_saltou(T.termos(con)) == []

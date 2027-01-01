@@ -78,6 +78,18 @@ def _palavras(t: str | None) -> frozenset[str]:
     return frozenset(p for p in re.findall(r"[A-Z]{4,}", TP._maiusculas(t or "")) if p not in _VAZIAS)
 
 
+# 01/01/2027, Eco Rio no Hospital da Mulher: «apoio assistencial» até 04/2026 e «apoio técnico assistencial» desde 05/2026 eram duas séries, e a
+# mensalidade que subiu de R$ 4,39 mi para R$ 5,23 mi não aparecia. Estas palavras não mudam QUAL é o serviço dentro da mesma unidade.
+_ENFEITE = {"TECNICO", "TECNICOS", "TECNICA", "ESPECIALIZADO", "ESPECIALIZADOS", "PREPARO", "REFERENTE", "REFERENTES", "COMPLETAS", "CONTINUO", "CONTINUOS"}
+_SINONIMO = {"REFEICOES": "ALIMENTACAO", "REFEICAO": "ALIMENTACAO", "ALIMENTOS": "ALIMENTACAO", "ALIMENTACOES": "ALIMENTACAO", "ASSISTENCIAIS": "ASSISTENCIAL",
+             "OPERACIONAIS": "OPERACIONAL", "ADMINISTRATIVOS": "ADMINISTRATIVO", "LABORATORIAL": "LABORATORIAIS"}
+
+
+def _serie(servico: frozenset[str]) -> frozenset[str]:
+    """O serviço sem as palavras que variam de um extrato para outro: é por ele que os meses da mesma unidade se juntam."""
+    return frozenset(_SINONIMO.get(p, p) for p in servico - _ENFEITE) or servico
+
+
 def _mes_de(competencia) -> int | None:
     m = re.fullmatch(r"(\d{2})/(\d{4})", str(competencia or "").strip())
     return int(m[2]) * 12 + int(m[1]) - 1 if m else None
@@ -171,7 +183,7 @@ def repetidos(ts: list[dict], pagos: dict[str, list[dict]]) -> list[dict]:
     grupos: dict[tuple, list[dict]] = defaultdict(list)
     for t in ts:
         if t["periodo"] and t["unidade"] and t["servico"]:
-            grupos[t["chave"], t["unidade"], t["servico"], t["periodo"]].append(t)
+            grupos[t["chave"], t["unidade"], _serie(t["servico"]), t["periodo"]].append(t)
     out = []
     for (_, uni, _, per), g in grupos.items():
         if len({t["processo"] for t in g}) < 2:
@@ -276,7 +288,7 @@ def valor_saltou(ts: list[dict]) -> list[dict]:
         if t["periodo"] and t["periodo"][0] == t["periodo"][1] and t["unidade"] and t["servico"]:
             d = _dias(t["objeto"])
             if not d or (d[1] - d[0]).days >= 26:
-                series[t["chave"], t["unidade"], t["servico"]][t["periodo"][0]].append(t)
+                series[t["chave"], t["unidade"], _serie(t["servico"])][t["periodo"][0]].append(t)
     out = []
     for (_, uni, _), meses in series.items():
         s = [(m, g[0]) for m, g in sorted(meses.items()) if len(g) == 1]
@@ -284,6 +296,8 @@ def valor_saltou(ts: list[dict]) -> list[dict]:
             antes, depois = ([t["valor"] for _, t in s[a:i + b]] for a, b in ((i - 3, 0), (i, 3)))
             velho, novo = sorted(antes)[1], sorted(depois)[1]
             if max(antes) > min(antes) * ESTAVEL or max(depois) > min(depois) * ESTAVEL or novo < velho * SALTO or s[i + 2][0] - s[i - 3][0] > 12:
+                continue
+            if any(len(g) > 1 for m, g in meses.items() if s[i - 3][0] <= m <= s[i + 2][0]):      # equipes em termos separados: não se sabe qual é qual
                 continue
             no_novo = [t for _, t in s[i:] if t["valor"] >= novo / ESTAVEL]
             out.append(_achado("valor_saltou", [s[i - 1][1], *no_novo], sum(t["valor"] - velho for t in no_novo),
