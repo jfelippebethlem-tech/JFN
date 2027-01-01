@@ -631,3 +631,46 @@ def test_equipes_separadas_no_mesmo_mes_nao_sao_salto(con):
     tac(con, 9, 1500.0, m="02", s="apoio técnico assistencial")
     tac(con, 10, 1000.0, m="07", s="apoio assistencial")
     assert T.valor_saltou(T.termos(con)) == []
+
+
+def _meses(con, valores, s="apoio assistencial", n0=0, **k):
+    """Um termo por mês cheio, a partir de 01/2026; None pula o mês."""
+    import calendar
+    for i, v in enumerate(valores):
+        a, m = 2026 + i // 12, i % 12 + 1
+        if v:
+            tac(con, n0 + i + 1, v, obj=f"Tem por objeto a indenização pela prestação de serviços de {s}, para o Hospital Estadual Getúlio Vargas - HEGV, "
+                f"no período de 01/{m:02d}/{a} a {calendar.monthrange(a, m)[1]}/{m:02d}/{a}, conforme solicitado", **k)
+    return T.termos(con)
+
+
+def test_servico_que_cresce_mais_de_25_por_cento_sem_contrato(con):
+    """Eco Rio, HEER: R$ 993 mil em 07/2025 e R$ 1,73 mi em 06/2026, subindo mês a mês."""
+    (a,) = T.cresceu_sem_contrato(_meses(con, [1000.0, 1040.0, 1060.0, 1110.0, 1200.0, 1590.0, 1720.0, 1730.0]))
+    assert a["nivel"] == "medio" and "03/2026" in a["texto"] and "65%" in a["texto"]
+    assert a["valor"] == (1590 + 1720 + 1730) - 3 * 1040 * 1.25        # só o que passa do limite de 25%
+
+
+@pytest.mark.parametrize("valores", [
+    [1000.0, 1040.0, 1060.0, 1110.0, 1200.0, 1240.0, 1250.0, 1260.0],                    # cresceu menos que o limite
+    [1000.0, 1040.0, 1700.0, 1110.0, 1000.0, 1590.0, 1000.0, 1730.0],                    # varia, não cresce
+    [1000.0, 1040.0, 1060.0, *[None] * 12, 1590.0, 1720.0, 1730.0],                      # mais de um ano entre as duas pontas
+    [1730.0, 1720.0, 1590.0, 1100.0, 1060.0, 1000.0]])
+def test_servico_que_nao_passou_do_limite(con, valores):
+    assert T.cresceu_sem_contrato(_meses(con, valores)) == []
+
+
+def test_termo_de_outra_equipe_no_mes_nao_e_crescimento(con):
+    _meses(con, [1000.0, 1040.0, 1060.0, 1010.0, 1020.0, 1030.0])
+    ts = _meses(con, [None, None, None, 800.0, 800.0, 800.0], n0=50)
+    assert T.cresceu_sem_contrato(ts) == []
+
+
+def test_crescimento_em_servico_por_demanda_fica_a_conferir(con):
+    (a,) = T.cresceu_sem_contrato(_meses(con, [1000.0, 1040.0, 1060.0, 1590.0, 1720.0, 1730.0], s="manutenção predial preventiva"))
+    assert a["nivel"] == "a_conferir"
+
+
+def test_salto_de_patamar_ja_apontado_nao_sai_de_novo_como_crescimento(con):
+    ts = _meses(con, [1000.0, 1000.0, 1010.0, 1600.0, 1600.0, 1600.0])
+    assert len(T.valor_saltou(ts)) == 1 and T.cresceu_sem_contrato(ts) == []

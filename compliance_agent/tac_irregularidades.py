@@ -16,6 +16,7 @@ Dono: «se debruçar bem em destrinchar os tacs e verificar diversas irregularid
   sancionada_depois    valia na assinatura do termo, mas começou depois do serviço (ou o termo não diz o período)
   divida_antiga        o termo reconhece serviço terminado há mais de cinco anos (Decreto 20.910/1932: prescrição em cinco anos)
   valor_saltou         o valor mensal do mesmo serviço na mesma unidade mudou de patamar para cima, estável antes e depois
+  cresceu_sem_contrato o mesmo serviço na mesma unidade passou de 125% do valor inicial em até doze meses: num contrato, seria o limite do aditivo
   pago_com_atraso      mais de um ano entre o fim do serviço e o primeiro pagamento
 
 Cuidados aprendidos no ensaio: ordens iguais no mesmo dia costumam ser MESES diferentes (olhar a competência); ordem devolvida
@@ -46,18 +47,20 @@ from compliance_agent.vigencia import janelas_contratuais
 
 RAIZ = Path(__file__).resolve().parents[1]
 NIVEL = {"pago_em_dobro": "forte", "sancionada": "forte", "pago_sem_assinatura": "medio", "contrato_vigente": "medio",
-         "divida_antiga": "medio", "valor_saltou": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
+         "divida_antiga": "medio", "valor_saltou": "medio", "cresceu_sem_contrato": "medio", "meses_sem_termo": "medio", "contrato_paralelo": "a_conferir", "dois_termos_no_mes": "a_conferir", "empresa_nova": "a_conferir", "pago_com_atraso": "a_conferir", "sancionada_depois": "a_conferir",
          "contrato_de_outra": "a_conferir"}
 ROTULO = {"pago_em_dobro": "Pago duas vezes", "sancionada": "Empresa punida durante o serviço", "sancionada_depois": "Empresa punida só na assinatura", "pago_sem_assinatura": "Pago antes de assinar",
           "contrato_vigente": "Tinha contrato na mesma unidade", "divida_antiga": "Dívida com mais de 5 anos", "meses_sem_termo": "Meses pagos sem termo publicado",
           "contrato_paralelo": "Contrato em vigor, unidade a conferir", "dois_termos_no_mes": "Dois termos no mesmo mês",
-          "empresa_nova": "Empresa com menos de um ano", "valor_saltou": "Mensalidade subiu de patamar", "pago_com_atraso": "Pago mais de um ano depois",
+          "empresa_nova": "Empresa com menos de um ano", "valor_saltou": "Mensalidade subiu de patamar", "cresceu_sem_contrato": "Cresceu além do limite de aditivo",
+          "pago_com_atraso": "Pago mais de um ano depois",
           "contrato_de_outra": "Outra empresa tinha o contrato"}
 FORCA = {"forte": "Forte", "medio": "Médio", "a_conferir": "A conferir"}
 FOLGA = 1.02                 # o pago pode passar do publicado por arredondamento e reajuste mínimo
 SALTO, ESTAVEL = 1.12, 1.03  # acima do reajuste anual comum; três meses antes e três depois quase iguais (serviço por produção varia todo mês)
 DIAS_NOVA, DIAS_ATRASO, ANOS_PRESCRICAO = 365, 365, 5
 PISO_DOBRO = 5000.0          # abaixo disso o valor igual costuma ser preço de tabela por paciente (caixa cirúrgica)
+LIMITE_ADITIVO = 1.25        # Lei 14.133/2021, art. 125
 _RX_DATA = re.compile(r"(?<![\d/])(?:(\d{1,2})/)?(\d{1,2})/((?:20)\d{2})(?!\d)")
 _RX_SERVICO = re.compile(r"PRESTACAO DE(?: SERVICOS?)?(?: DE| DO| DA)? (.{4,90}?)(?:,| PARA | NO PERIODO| REFERENTE| NO HOSPITAL|$)")
 _VAZIAS = {"PARA", "COMO", "PELA", "PELO", "SERVICO", "SERVICOS", "PRESTACAO", "FORNECIMENTO", "CONTRATACAO", "EMPRESA", "ESPECIALIZADA",
@@ -280,17 +283,22 @@ def divida_antiga(ts: list[dict]) -> list[dict]:
     return out
 
 
-def valor_saltou(ts: list[dict]) -> list[dict]:
-    """01/01/2027, radiologia do HEAL: R$ 223.200,64 por mês em 2023 e R$ 362.444,59 em todos os meses desde 06/2024. Só termo de um
-    mês inteiro e mês com um termo só. O valor é a diferença somada nos meses pagos no patamar novo."""
-    series: dict[tuple, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
+def _series(ts: list[dict]) -> dict[tuple, dict[int, list[dict]]]:
+    """{(empresa, unidade, serviço): {mês: termos do mês inteiro}}."""
+    out: dict[tuple, dict[int, list[dict]]] = defaultdict(lambda: defaultdict(list))
     for t in ts:
         if t["periodo"] and t["periodo"][0] == t["periodo"][1] and t["unidade"] and t["servico"]:
             d = _dias(t["objeto"])
             if not d or (d[1] - d[0]).days >= 26:
-                series[t["chave"], t["unidade"], _serie(t["servico"])][t["periodo"][0]].append(t)
+                out[t["chave"], t["unidade"], _serie(t["servico"])][t["periodo"][0]].append(t)
+    return out
+
+
+def valor_saltou(ts: list[dict]) -> list[dict]:
+    """01/01/2027, radiologia do HEAL: R$ 223.200,64 por mês em 2023 e R$ 362.444,59 em todos os meses desde 06/2024. Só termo de um
+    mês inteiro e mês com um termo só. O valor é a diferença somada nos meses pagos no patamar novo."""
     out = []
-    for (_, uni, _), meses in series.items():
+    for (_, uni, _), meses in _series(ts).items():
         s = [(m, g[0]) for m, g in sorted(meses.items()) if len(g) == 1]
         for i in range(3, len(s) - 2):
             antes, depois = ([t["valor"] for _, t in s[a:i + b]] for a, b in ((i - 3, 0), (i, 3)))
@@ -305,6 +313,45 @@ def valor_saltou(ts: list[dict]) -> list[dict]:
                                f"{TP._mes(s[i][0])}: aumento de {(novo / velho - 1) * 100:.0f}%, em {len(no_novo)} termo(s).",
                                "Comparar a quantidade de postos e equipamentos dos dois períodos: sem aumento do serviço, pedir a pesquisa de preços que sustentou o valor novo."))
             break
+    return out
+
+
+# posto fixo de trabalho: a quantidade é decidida pelo órgão. No resto (manutenção, exame, material) o valor acompanha a demanda
+_RX_POSTO = re.compile(r"ASSISTENCIAL|OPERACIONAL|ADMINISTRATIV|LIMPEZA|VIGILANCIA|PORTARIA|RECEPCAO|MEDIC[AO]S?\b")
+
+
+def cresceu_sem_contrato(ts: list[dict]) -> list[dict]:
+    """01/01/2027, Eco Rio no HEER: R$ 993.717,16 em 07/2025 e R$ 1.730.330,15 em 09/2026, mês a mês, por termo. Num contrato, o acréscimo
+    para em 25% (art. 125 da Lei 14.133/2021). Compara três meses seguidos na série com os três primeiros, em até doze meses; todos os três têm de
+    passar do limite. Mês com mais de um termo vale pelo maior: termo de outra equipe não é crescimento. O valor é só o que passa dos 25%, do patamar novo em diante.
+    Medido na VM-1 sobre `doerj_tac` (14.569 termos): 26 casos. Lido: Bravo no IECAC, 07/2026 (080002/024004/2026), R$ 2.523.247,63 contra
+    R$ 1,28 mi um ano antes, e a CI de cobrança (139793570) diz que o serviço teve «igual teor ao do contrato anteriormente vigente». Falta a medida no acervo inteiro."""
+    ja = {t["processo"] for a in valor_saltou(ts) for t in a["termos"]}
+    out = []
+    for (_, uni, serv), meses in _series(ts).items():
+        s = [(m, max(g, key=lambda t: t["valor"])) for m, g in sorted(meses.items())]
+        melhor = None
+        for i in range(len(s) - 5):
+            base = [t["valor"] for _, t in s[i:i + 3]]
+            for j in range(i + 3, len(s) - 2):
+                if s[j + 2][0] - s[i][0] > 12:
+                    break
+                fim = [t["valor"] for _, t in s[j:j + 3]]
+                r = sorted(fim)[1] / sorted(base)[1]
+                if min(fim) > max(base) * LIMITE_ADITIVO and (not melhor or r > melhor[0]):
+                    melhor = r, i, j
+        if not melhor or ja & {t["processo"] for _, t in s[melhor[2]:melhor[2] + 3]}:
+            continue
+        r, i, j = melhor
+        velho = sorted(t["valor"] for _, t in s[i:i + 3])[1]
+        novo = sorted(t["valor"] for _, t in s[j:j + 3])[1]
+        altos = [t for _, t in s[j:] if t["valor"] > velho * LIMITE_ADITIVO]
+        a = _achado("cresceu_sem_contrato", [s[i][1], *altos], sum(t["valor"] - velho * LIMITE_ADITIVO for t in altos),
+                    f"O mesmo serviço em {uni} custava {_moeda(velho)} por mês entre {TP._mes(s[i][0])} e {TP._mes(s[i + 2][0])} e chegou a "
+                    f"{_moeda(novo)} entre {TP._mes(s[j][0])} e {TP._mes(s[j + 2][0])}: {(r - 1) * 100:.0f}% a mais, sem contrato. "
+                    "Em contrato, o acréscimo não passa de 25% (art. 125 da Lei 14.133/2021).",
+                    "Ver quem autorizou o aumento e com que justificativa: novo setor ou leito aberto explica a quantidade, mas não a falta de contrato.")
+        out.append(a if _RX_POSTO.search(" ".join(serv)) else a | {"nivel": "a_conferir"})
     return out
 
 
@@ -639,7 +686,7 @@ def apurar(con: sqlite3.Connection, lidos: list[dict] | None = None) -> dict:
     ts = termos(con)
     com_cnpj(con, ts)
     pagos = pagamentos(con, {t["processo"] for t in ts})
-    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
+    achados = repetidos(ts, pagos) + do_processo(ts, pagos) + divida_antiga(ts) + valor_saltou(ts) + cresceu_sem_contrato(ts) + contrato_vigente(con, ts) + contrato_de_outra(con, ts) + da_empresa(con, ts)
     lidos = yaml.safe_load((RAIZ / "config" / "tac_conferidos.yaml").read_text(encoding="utf-8")) if lidos is None else lidos
     achados, explicados = conferidos(achados, lidos)
     ordem = {"forte": 0, "medio": 1, "a_conferir": 2}
