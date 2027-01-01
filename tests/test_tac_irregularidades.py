@@ -647,8 +647,8 @@ def _meses(con, valores, s="apoio assistencial", n0=0, **k):
 def test_servico_que_cresce_mais_de_25_por_cento_sem_contrato(con):
     """Eco Rio, HEER: R$ 993 mil em 07/2025 e R$ 1,73 mi em 06/2026, subindo mês a mês."""
     (a,) = T.cresceu_sem_contrato(_meses(con, [1000.0, 1040.0, 1060.0, 1110.0, 1200.0, 1590.0, 1720.0, 1730.0]))
-    assert a["nivel"] == "medio" and "03/2026" in a["texto"] and "65%" in a["texto"]
-    assert a["valor"] == (1590 + 1720 + 1730) - 3 * 1040 * 1.25        # só o que passa do limite de 25%
+    assert a["nivel"] == "medio" and "03/2026" in a["texto"] and "62%" in a["texto"]
+    assert a["valor"] == (1590 + 1720 + 1730) - 3 * 1060 * 1.25        # só o que passa do limite de 25%
 
 
 @pytest.mark.parametrize("valores", [
@@ -727,3 +727,14 @@ def test_contrato_que_nao_serve_de_comparacao(con, valores, contrato, uni):
     for n in (1, 2):                                    # o nome da outra UPA só é conhecido se algum termo a citar
         tac(con, n, 90000.0, s="limpeza", u="UPA 24h Mesquita", m=f"{n:02d}")
     assert T.preco_acima_do_contrato(con, _apoio_na_upa(con, valores, uni=uni)) == []
+
+
+def test_volta_ao_patamar_que_ja_existia_nao_e_crescimento(con):
+    """Eco Rio, HECC: R$ 1,59 mi em 06/2024, R$ 1,25 mi no começo de 2026 e R$ 1,91 mi em 06/2026: 20% acima do que já se pagava, não 53%."""
+    assert T.cresceu_sem_contrato(_meses(con, [1590.0, 1580.0, 1560.0, 1250.0, 1240.0, 1220.0, 1820.0, 1910.0, 1970.0])) == []
+
+
+def test_excesso_conta_do_maior_mes_anterior_e_nao_do_vale(con):
+    """Eco Rio, HEER: R$ 682 mil em 06/2024, queda para R$ 310 mil e R$ 1,03 mi em 2025."""
+    (a,) = T.cresceu_sem_contrato(_meses(con, [680.0, 680.0, 310.0, 460.0, 420.0, 990.0, 1030.0, 1060.0]))
+    assert a["valor"] == (990 + 1030 + 1060) - 3 * 680 * 1.25

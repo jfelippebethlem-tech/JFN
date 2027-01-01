@@ -327,9 +327,9 @@ _RX_POSTO = re.compile(r"ASSISTENCIAL|OPERACIONAL|ADMINISTRATIV|LIMPEZA|VIGILANC
 
 def cresceu_sem_contrato(ts: list[dict]) -> list[dict]:
     """01/01/2027, Eco Rio no HEER: R$ 993.717,16 em 07/2025 e R$ 1.730.330,15 em 09/2026, mês a mês, por termo. Num contrato, o acréscimo
-    para em 25% (art. 125 da Lei 14.133/2021). Compara três meses seguidos na série com os três primeiros, em até doze meses; todos os três têm de
-    passar do limite. Mês com mais de um termo vale pelo maior: termo de outra equipe não é crescimento. O valor é só o que passa dos 25%, do patamar novo em diante.
-    Medido na VM-1 sobre `doerj_tac` (14.569 termos): 26 casos. Lido: Bravo no IECAC, 07/2026 (080002/024004/2026), R$ 2.523.247,63 contra
+    para em 25% (art. 125 da Lei 14.133/2021). Compara três meses da série com três de até doze meses antes, e os três têm de passar do limite
+    contado do MAIOR mês já pago até ali: voltar ao patamar antigo não é crescer (HECC, R$ 1,59 mi em 06/2024 e R$ 1,91 mi em 06/2026). Mês com mais de um termo vale pelo maior: termo de outra equipe não é crescimento. O valor é só o que passa dos 25%, do patamar novo em diante.
+    Medido na VM-1 sobre `doerj_tac` (14.569 termos): 22 casos. Lido: Bravo no IECAC, 07/2026 (080002/024004/2026), R$ 2.523.247,63 contra
     R$ 1,28 mi um ano antes, e a CI de cobrança (139793570) diz que o serviço teve «igual teor ao do contrato anteriormente vigente». Falta a medida no acervo inteiro."""
     ja = {t["processo"] for a in valor_saltou(ts) for t in a["termos"]}
     out = []
@@ -337,22 +337,22 @@ def cresceu_sem_contrato(ts: list[dict]) -> list[dict]:
         s = [(m, max(g, key=lambda t: t["valor"])) for m, g in sorted(meses.items())]
         melhor = None
         for i in range(len(s) - 5):
-            base = [t["valor"] for _, t in s[i:i + 3]]
+            antes = max(t["valor"] for _, t in s[:i + 3])
             for j in range(i + 3, len(s) - 2):
                 if s[j + 2][0] - s[i][0] > 12:
                     break
                 fim = [t["valor"] for _, t in s[j:j + 3]]
-                r = sorted(fim)[1] / sorted(base)[1]
-                if min(fim) > max(base) * LIMITE_ADITIVO and (not melhor or r > melhor[0]):
+                r = sorted(fim)[1] / antes
+                if min(fim) > antes * LIMITE_ADITIVO and (not melhor or r > melhor[0]):
                     melhor = r, i, j
         if not melhor or ja & {t["processo"] for _, t in s[melhor[2]:melhor[2] + 3]}:
             continue
         r, i, j = melhor
-        velho = sorted(t["valor"] for _, t in s[i:i + 3])[1]
+        velho = max(t["valor"] for _, t in s[:i + 3])
         novo = sorted(t["valor"] for _, t in s[j:j + 3])[1]
         altos = [t for _, t in s[j:] if t["valor"] > velho * LIMITE_ADITIVO]
         a = _achado("cresceu_sem_contrato", [s[i][1], *altos], sum(t["valor"] - velho * LIMITE_ADITIVO for t in altos),
-                    f"O mesmo serviço em {uni} custava {_moeda(velho)} por mês entre {TP._mes(s[i][0])} e {TP._mes(s[i + 2][0])} e chegou a "
+                    f"O mesmo serviço em {uni} custava no máximo {_moeda(velho)} por mês até {TP._mes(s[i + 2][0])} e chegou a "
                     f"{_moeda(novo)} entre {TP._mes(s[j][0])} e {TP._mes(s[j + 2][0])}: {(r - 1) * 100:.0f}% a mais, sem contrato. "
                     "Em contrato, o acréscimo não passa de 25% (art. 125 da Lei 14.133/2021).",
                     "Ver quem autorizou o aumento e com que justificativa: novo setor ou leito aberto explica a quantidade, mas não a falta de contrato.")
