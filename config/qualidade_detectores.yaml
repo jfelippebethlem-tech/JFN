@@ -5352,6 +5352,36 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.dias_medidos_acima_do_periodo:
+    modulo: compliance_agent/padroes/dias_medidos_acima_do_periodo.py
+    simbolo: varrer
+    afirma: Itens mensais medidos com mais dias do que o período declarado na própria planilha
+    fonte:
+    - data/sei_arquivo (planilha de medição, atestado, nota fiscal e carta)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/dias_medidos_acima_do_periodo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_dias_medidos_acima_do_periodo.py::test_positivo_dezessete_dias_em_periodo_de_doze
+    controle_negativo: tests/test_padrao_dias_medidos_acima_do_periodo.py::test_negativo_mes_inteiro_rateio_e_data_impossivel
+    hipoteses_inocentes:
+    - hipotese: Mês comercial de 30 dias e período que cobre o mês
+      excluida_por: compliance_agent/padroes/dias_medidos_acima_do_periodo.py:ler
+    - hipotese: Período digitado errado, com serviço no mês todo
+      excluida_por: null
+    - hipotese: Dias anteriores que ficaram sem medir
+      excluida_por: null
+    dominio: 'Planilha com o quadro «PERÍODO CONSIDERADO PARA MEDIÇÃO» (compliance_agent/padroes/dias_medidos_acima_do_periodo.py:ler)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/dias_medidos_acima_do_periodo.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.servico_de_obra_medido_duas_vezes:
     modulo: compliance_agent/padroes/servico_de_obra_medido_duas_vezes.py
     simbolo: varrer
