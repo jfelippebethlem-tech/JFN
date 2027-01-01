@@ -2287,11 +2287,12 @@ rotinas:
   texto_corrente_itcampo:
     estagio: E17
     descricao: 'Textos (E4) em corrente no it-campo: um processo atende muitos documentos da mesma fila, com a mesma conferência (23/12/2026: 11 s por documento, quase todo de abrir Python, e 537 mil na fila)'
-    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, itcampo, --minutos, '25', --paralelo, '8']
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, texto, --no, itcampo, --minutos, '25', --paralelo, '6']   # 31/12/2026: 8→6, a soma das correntes tem de caber nos 16 GB
     nos: [itcampo]
     timeout_s: 2400                 # 28/12/2026: 825 mil na fila; dois terços do tempo é espera de banco e disco, não CPU
     trava: data/locks/texto_corrente.lock
     recursos: [cpu_leve]
+    teto_memoria: 3G   # 31/12/2026: no teto de 1 GB (de um documento), a corrente batia nele 250 mil vezes por rodada e jogava 2 GB na troca; o disco parava as outras e a placa
     agenda:
     - {cron: '*/5 * * * *'}
     prioridade: 25                  # 60 (padrão) ficava atrás dos próprios textos, que ela lê mais depressa
@@ -2306,6 +2307,7 @@ rotinas:
     timeout_s: 1500
     trava: data/locks/texto_corrente.lock
     recursos: [cpu_leve]
+    teto_memoria: 2G
     agenda:
     - {cron: '*/5 * * * *'}
     prioridade: 25
@@ -2319,6 +2321,7 @@ rotinas:
     timeout_s: 21600                # 30/12/2026: 1.102 páginas com 6.192 números passam de 1 h e eram mortas e recomeçadas
     trava: data/locks/ocr_corrente.lock
     recursos: [cpu_leve]
+    teto_memoria: 3G
     agenda:
     - {cron: '1-59/5 * * * *'}
     prioridade: 20
@@ -2332,6 +2335,7 @@ rotinas:
     timeout_s: 21600                # 30/12/2026: 1.102 páginas com 6.192 números passam de 1 h e eram mortas e recomeçadas
     trava: data/locks/confirmar_ocr_corrente.lock
     recursos: [cpu_leve]
+    teto_memoria: 3G
     agenda:
     - {cron: '1-59/5 * * * *'}
     prioridade: 20
@@ -2345,6 +2349,7 @@ rotinas:
     timeout_s: 2400
     trava: data/locks/arquivar_corrente.lock
     recursos: [disco]
+    teto_memoria: 2G
     agenda:
     - {cron: '2-59/5 * * * *'}
     prioridade: 25

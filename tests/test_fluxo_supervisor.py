@@ -903,3 +903,20 @@ def test_corrente_nao_segura_a_troca_de_codigo_e_o_backup_segura():
         return fila.Job(1, tipo, tipo, 1, {"estagio": "E17", "timeout_s": 2460}, ["cpu_leve"], 1, 5)
     assert S.recomeca_sem_perda(job("legado:ocr_corrente_itcampo"))
     assert not S.recomeca_sem_perda(job("legado:backup_db"))
+
+
+def test_corrente_de_varios_bracos_declara_a_propria_memoria():
+    """31/12/2026, it-campo: 4 a 8 braços no teto de UM documento (1 GB): 5,7 mil páginas por segundo de troca, 53% do tempo em
+    espera de disco e a placa a 27%. Com a folga: 494, 10% e 52%. VM-3 inclusa: todo `--paralelo` maior que 2 declara o seu."""
+    g = grafo_mod.carregar()
+    vistas = 0
+    for rid, r in g.rotinas.items():
+        c = r.comando or []
+        if "compliance_agent.fluxo.corrente" not in c or not r.ativa:
+            continue
+        vistas += 1
+        if int(c[c.index("--paralelo") + 1]) > 2:
+            assert r.teto_memoria, rid
+            mem = S.limites_do_job(g.contrato_da_rotina(rid)["recursos"], g.payload(rid))[0]
+            assert S._bytes(mem) >= 2 << 30, (rid, mem)
+    assert vistas >= 5

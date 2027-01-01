@@ -159,6 +159,7 @@ class Rotina(_Base):
     nos: list[str] | None = None
     timeout_s: int | None = Field(default=None, gt=0)
     prioridade: int | None = None
+    teto_memoria: str | None = Field(default=None, pattern=r"^\d+[MG]$")      # rotina de vários braços: o teto do recurso é de UM documento
     concorrencia: list[str] = Field(default_factory=list)
     ritmo: str | None = None                      # tarefa do guarda de ritmo da assinatura (llm/contingencia)
     volta: Volta | None = None                    # nós alternativos SÓ quando a rotina declara (legado é preso)
@@ -549,6 +550,8 @@ class Grafo(_Base):
             p["ritmo"] = self.rotinas[rid].ritmo
         if mont := self.montante(rid):
             p["montante"] = mont
+        if teto := self.rotinas[rid].teto_memoria:
+            p["teto_memoria"] = teto
         return p
 
     def grafo_planejador(self, so_ativas: bool = True) -> dict[str, list[dict]]:
