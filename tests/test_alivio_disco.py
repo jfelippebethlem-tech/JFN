@@ -5,6 +5,8 @@ import os
 import time
 from pathlib import Path
 
+from tests.fluxo_pg import precisa_pg
+from tests.test_estagio_arvore import pg  # noqa: F401 — esquema temporário da captura
 from tools import alivio_disco as AD
 
 
@@ -198,3 +200,20 @@ def test_maquina_que_o_indice_nao_conhece_nao_apaga(monkeypatch, tmp_path, capsy
     monkeypatch.setattr(arvore, "conectar", lambda *a, **k: object())
     monkeypatch.setattr(A, "rodar", lambda *a, **k: (_ for _ in ()).throw(AssertionError("não podia rodar")))
     assert A.main(["--aplicar"]) == 75 and "nó desconhecido" in capsys.readouterr().out
+
+
+@precisa_pg
+def test_origem_regravada_por_outro_documento_nao_autoriza_apagar(pg):  # noqa: F811
+    """01/01/2027: 66 PDFs de 18 processos tinham como único endereço um caminho que a recaptura já tinha regravado."""
+    con, esquema = pg
+    for sha, no, cam, fonte, quando in (("a" * 64, "itcampo", "/o/sei_cache/p/030.pdf", "e3", 2), ("b" * 64, "itcampo", "/o/sei_cache/p/030.pdf", "e3", 1),
+                                        ("c" * 64, "itcampo", "/o/sei_cache/p/031.pdf", "e3", 2), ("a" * 64, "vm2", "/c/a.pdf", "localizador", 1),
+                                        ("c" * 64, "vm2", "/c/c.pdf", "localizador", 1)):
+        con.execute("INSERT INTO binario_onde(sha256, no, caminho, bytes, fonte, visto_em) VALUES (%s,%s,%s,9,%s, now() - %s * interval '1 day')",
+                    (sha, no, cam, fonte, quando))
+
+    class Con:                                           # o alívio lê `public`; o teste mora num esquema temporário
+        def execute(self, sql, par=()):
+            return con.execute(sql.replace("public.", f"{esquema}."), par)
+    assert AD.trazidas(Con(), "vm2") == {"/c/c.pdf": "c" * 64}
+    assert AD.originais(Con(), "vm2") == {"p/030.pdf": ("b" * 64, 9), "p/031.pdf": ("c" * 64, 9)}
