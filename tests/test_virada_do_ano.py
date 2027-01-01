@@ -22,7 +22,7 @@ def test_galaxia_do_ano_novo_so_entra_na_primeira_ob(con):  # noqa: F811
     assert M.anos_com_ob(con, date(2027, 1, 8)) == [2027, 2026, 2025]
 
 
-def _diario(monkeypatch, respostas, mes=1):
+def _diario(monkeypatch, respostas, mes=1, dia=({"ok": True},), log=lambda m: None):
     from compliance_agent import siafe_ob_orcamentaria as O
     pedidos, dias = [], []
 
@@ -37,7 +37,7 @@ def _diario(monkeypatch, respostas, mes=1):
 
     async def por_data(ano, d):
         dias.append((ano, d))
-        return {}
+        return dict(dia[min(len(dias), len(dia)) - 1])
 
     async def pos(ano, minutos):
         return {"ok": True}
@@ -47,7 +47,7 @@ def _diario(monkeypatch, respostas, mes=1):
     monkeypatch.setattr(inteligencia, "atualizar_favorecido_resumo", lambda: {})
     for alvo, nome, v in ((O, "coletar", coletar), (O, "coletar_por_data", por_data), (O, "ingerir", lambda a, h, l: {"ingeridas": a}), (R, "datetime", Relogio),
                           (R, "_acquire", lambda q: True), (R, "_release", lambda: None), (R, "gravar_ultimo", lambda r: None),
-                          (R, "ultimo_ok_iso", lambda: None), (R, "dias_a_verificar", lambda u: [1]), (R, "pos_coleta", pos), (R, "_log", lambda m: None)):
+                          (R, "ultimo_ok_iso", lambda: None), (R, "dias_a_verificar", lambda u: [1]), (R, "pos_coleta", pos), (R, "_log", log)):
         monkeypatch.setattr(alvo, nome, v)
     return asyncio.run(R.atualizar_diario()), pedidos, dias
 
@@ -57,6 +57,15 @@ def test_em_janeiro_sem_exercicio_novo_colhe_o_que_acabou_sem_alarme(monkeypatch
     for fechado in ({"ok": False, "erro": "exercicio_bloqueado"}, {"ok": False, "erro": "exercicio_indisponivel"}, {"ok": True, "n": 0}):
         r, pedidos, dias = _diario(monkeypatch, {2027: fechado, 2026: bom})
         assert r["ok"] and r["exercicio"] == 2026 and pedidos == [2027, 2026] and dias == [(2026, "31/12/2026")]
+
+
+def test_conferencia_do_dia_que_falha_fala_e_tenta_de_novo(monkeypatch):
+    """1º/01/2027: 31/12 ficou com 0 OB, e a falha da conferência saía igual a «dia sem ordem»."""
+    log, resp = [], {2027: {"ok": False, "erro": "exercicio_bloqueado"}, 2026: {"ok": True, "n": 5}}
+    falhou, bom = {"ok": False, "etapa": "filtro_linha1", "erro": "x"}, {"ok": True, "estouro": False, "colhidas": 110}
+    r, _, dias = _diario(monkeypatch, resp, dia=(falhou, bom), log=log.append)
+    assert len(dias) == 2 and r["verificador_dias"]["31/12/2026"]["colhidas"] == 110
+    assert any("filtro_linha1" in m for m in log) and any("'colhidas': 110" in m for m in log)
 
 
 def test_exercicio_novo_aberto_colhe_os_dois(monkeypatch):

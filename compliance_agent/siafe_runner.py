@@ -269,15 +269,22 @@ async def atualizar_diario(exercicio: int | None = None, maxn: int = 1000) -> di
         # por Data Emissão; se estourou (>1000), coletar_por_data subdivide por Número e completa o dia.
         from datetime import timedelta
         verif = {}
-        for delta in dias_a_verificar(ok_anterior):   # ontem e anteontem — ou toda a lacuna desde o último OK
-            d = (datetime.now(timezone.utc) - timedelta(days=delta)).strftime("%d/%m/%Y")
+        dias = [(datetime.now(timezone.utc) - timedelta(days=n)).strftime("%d/%m/%Y")
+                for n in dias_a_verificar(ok_anterior)]      # ontem e anteontem — ou toda a lacuna desde o último OK
+        # 1º/01/2027: a conferência que falhava virava «estouro: None», sem linha no log; 31/12 ficou com 0 OB (229 em 2025) e
+        # ninguém saberia se era zero ou falha. Agora cada dia diz o que achou, e o que falhou é tentado de novo no fim.
+        for d in dias + dias:
+            if verif.get(d, {}).get("ok"):
+                continue
             try:
                 r = await M.coletar_por_data(int(d[-4:]), d)       # em 1º de janeiro, ontem é do outro exercício
-                verif[d] = {"estouro": r.get("estouro"), "ingeridas": r.get("ingeridas")}
-                if r.get("estouro"):
-                    _log(f"diário {ano}: ⚠️ dia {d} teve >1000 OBs — completado por subdivisão (+{r.get('ingeridas')})")
             except Exception as e:  # noqa: BLE001
-                verif[d] = {"erro": f"{type(e).__name__}: {str(e)[:60]}"}
+                r = {"ok": False, "erro": f"{type(e).__name__}: {str(e)[:60]}"}
+            verif[d] = {k: r.get(k) for k in ("ok", "estouro", "colhidas", "declaradas", "ingeridas", "etapa", "erro") if k in r}
+            if r.get("estouro"):
+                _log(f"diário {ano}: ⚠️ dia {d} teve >1000 OBs — completado por subdivisão (+{r.get('ingeridas')})")
+            else:
+                _log(f"diário {ano}: dia {d} conferido: {verif[d]}")
         # CORRELAÇÃO OB↔SEI: propaga o nº de processo SEI (que o SIAFE traz) p/ ordens_bancarias.
         # Roda no fim do diário p/ manter os links frescos automaticamente (insumo do Lex/cruzamento).
         corr = {}
