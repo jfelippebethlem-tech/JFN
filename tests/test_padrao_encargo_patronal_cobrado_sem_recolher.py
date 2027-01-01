@@ -36,9 +36,9 @@ def test_positivo_cobra_vinte_por_cento_e_so_recolhe_a_parte_do_empregado():
 
 
 def test_negativo_empresa_que_mostra_a_patronal_em_qualquer_processo():
-    so = _proc("SEI-1", [SO_SEGURADO], [PLANILHA])
-    assert E.montar([so, _proc("SEI-2", [COMPLETA], [])], {}) == []
-    assert E.montar([so, _proc("SEI-3", [RECIBO], [])], {}) == []                                        # IDESI, SEI-080002/007288/2025: declara a patronal e a compensa
+    so = _proc("SEI-080002/000001/2026", [SO_SEGURADO], [PLANILHA])
+    assert E.montar([so, _proc("SEI-080002/000002/2026", [COMPLETA], [])], {}) == []
+    assert E.montar([so, _proc("SEI-080002/000003/2026", [RECIBO], [])], {}) == []                                        # IDESI, SEI-080002/007288/2025: declara a patronal e a compensa
     assert E.montar([_proc("SEI-4", [SO_SEGURADO], [])], {}) == []                                       # não cobrou o encargo
     assert E.montar([_proc("SEI-5", [SO_SEGURADO], [PLANILHA.replace("35.824.741/0001-71", "11.111.111/0001-11")])], {}) == []        # planilha de outra empresa
     assert E.montar([_proc("SEI-5", [SO_SEGURADO], [PLANILHA.replace("35.824.741/0001-71", "")])], {"SEI-5": {"35824741000171"}}) != []  # sem CNPJ, vale o credor da OB
@@ -61,3 +61,14 @@ def test_positivo_recibo_zerado_e_valor_por_mes():
     (a,) = E.montar([_proc("SEI-080002/015423/2024", [DCTF_HEAL], [HEAL + " " + HEAL])], {})
     assert a["grau"] == "forte" and a["valor_mes"] == 40963.21 and a["postos"] == 29 and a["quantidade_conhecida"]
     assert "outras entidades R$ 0,00" in a["prova"] and "Simples" in a["prova"]
+
+
+def test_patronal_de_outro_ano_nao_apaga_o_ano_do_simples():
+    completa = RECIBO.replace("35.824.741/0001-71", "21.072.857/0001-97")
+    heal = _proc("SEI-080002/015423/2024", [DCTF_HEAL], [HEAL])
+    (a,) = E.montar([heal, _proc("SEI-080002/010073/2026", [completa.replace("03/2025", "03/2026")], [])], {})          # 2026: saiu do Simples, doc 129944007
+    assert a["competencia"] == "05/2024" and "só para o ano do recibo" in a["prova"]
+    assert E.montar([heal, _proc("SEI-080002/000001/2024", [completa.replace("03/2025", "11/2024")], [])], {}) == []      # no mesmo ano, apaga
+    sem_mes = completa.replace("Período de apuração 03/2025", "")
+    assert E.montar([heal, _proc("SEI-080002/000001/2025", [sem_mes], [])], {}) == []                                   # sem mês: vale o ano do processo e o anterior
+    assert len(E.montar([heal, _proc("SEI-080002/023243/2026", [sem_mes], [])], {})) == 1

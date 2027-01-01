@@ -12,7 +12,7 @@ SINAL: no mesmo processo, composição de custo da própria contratada com INSS 
   forte = a composição também cobra terceiros (salário-educação, SESC, SENAC, SEBRAE, INCRA), que não se abatem da retenção de 11% da nota; medio = só os 20%.
   `valor_mes` = encargos de cada quadro da planilha × quantidade do resumo (sem a quantidade, um posto: piso), antes do lucro e dos tributos por cima. Recibo da
   DCTFWeb com segurados e patronal e terceiros zerados vale como guia, e é a prova mais direta.
-FORA (por código): empresa que em QUALQUER processo do acervo mostra a cota patronal em guia ou no recibo da DCTFWeb (o IDESI só junta a guia do segurado, mas o recibo
+FORA (por código): empresa que em QUALQUER processo do acervo (no mesmo ano, se o recibo zerado diz Simples) mostra a cota patronal em guia ou no recibo da DCTFWeb (o IDESI só junta a guia do segurado, mas o recibo
 99287900 declara R$ 1.510.085,96 de patronal: SEI-080002/007288/2025); pesquisa de preços e planilha de outra empresa.
 INOCENTES NÃO EXCLUÍDAS: outra guia que não foi juntada; crédito da retenção de 11% que zera a patronal; desoneração da folha (contribuição sobre a receita, em guia à parte).
 Simples ou imunidade explicam não recolher, mas não explicam COBRAR: o custo que não existe sai do preço. O achado prova o que os autos mostram, não sonegação.
@@ -34,7 +34,7 @@ _COD_PATRONAL = r"1138|1646|1141|1170|1176|1181|1184|1191|1196|1200|1205|1209|12
 _PATRONAL = re.compile(r"(?<![\d.,])(?:" + _COD_PATRONAL + r")[ -]+[A-ZÀ-Ú]|CP PATRONAL(?! ?-? ?RETEN)|CP TERCEIROS", re.I)
 _RECIBO = re.compile(r"Previdenci[áa]ria Segurados R\$ (" + C.MOEDA + r").{0,40}?Previdenci[áa]ria Patronal R\$ (" + C.MOEDA + r")(?:.{0,40}?Outras Entidades e Fundos R\$ (" + C.MOEDA + "))?", re.I)      # DCTFWeb: débito apurado
 _SEGURADO = re.compile(r"(?<![\d.,])1082[ -]+[A-ZÀ-Ú][^\d]{5,80}(" + C.MOEDA + ")")
-_PA = re.compile(r"(?:PA|Per[ií]odo de apura[çc][ãa]o):? ?(\d{2}/20\d{2})", re.I)
+_PA = re.compile(r"(?:PA|Per[ií]odo (?:de )?apura[çc][ãa]o(?: D[ée]bito)?):? ?(\d{2}/20\d{2})", re.I)
 _INSS = re.compile(r"(?:\bINSS\b|Seguro Social)[^%]{0,40}?(?:20(?:[.,]0+)? ?% ?(?:R\$ ?)?(" + C.MOEDA + r")|(" + C.MOEDA + r") 20(?:[.,]0+)? ?%)", re.I)
 _TERCEIROS = re.compile(r"Sal[áa]rio[ -]Educa[çc][ãa]o[^%]{0,20}?2[.,]50? ?%|SEBRAE[^%]{0,20}?0[.,]60? ?%", re.I)
 
@@ -109,15 +109,21 @@ def _do_processo(pasta, man, sel) -> tuple[list[dict], dict]:
 def montar(brutos: list[dict], credores: dict[str, set[str]]) -> list[dict]:
     """Achados por processo. `credores` = CNPJ das OB pagas de cada processo, para a planilha que não traz CNPJ."""
     recolhe = {g["cnpj"][:8] for b in brutos for g in b["guias"] if g["patronal"]}
+    # guia sem mês legível: vale para o ano do processo e o anterior
+    no_ano = {(g["cnpj"][:8], a) for b in brutos for g in b["guias"] if g["patronal"]
+              for a in ([g["pa"][-4:]] if g["pa"] else [b["processo"][-4:], str(int(b["processo"][-4:]) - 1)])}
     out = []
     for b in brutos:
         for cnpj in sorted({g["cnpj"] for g in b["guias"]}):
-            if cnpj[:8] in recolhe:
+            gs = [g for g in b["guias"] if g["cnpj"] == cnpj]
+            if cnpj[:8] in recolhe:          # a opção pelo Simples vale por ano: o recibo zerado de 2024 não se explica pela patronal declarada em 2026 (HEAL)
+                gs = [g for g in gs if g["zerado"] and g["simples"] and g["pa"] and (cnpj[:8], g["pa"][-4:]) not in no_ano]
+            if not gs:
                 continue
             ps = [p for p in b["planilhas"] if cnpj in p["cnpjs"] or (not p["cnpjs"] and cnpj in credores.get(b["processo"], ()))]
             if not ps:
                 continue
-            p, g = max(ps, key=lambda p: (p["terceiros"], len(p["postos"]))), max((g for g in b["guias"] if g["cnpj"] == cnpj), key=lambda g: (g["zerado"], g["simples"]))
+            p, g = max(ps, key=lambda p: (p["terceiros"], len(p["postos"]))), max(gs, key=lambda g: (g["zerado"], g["simples"]))
             mostra = (f"recibo da DCTFWeb{' de ' + g['pa'] if g['pa'] else ''} com patronal e outras entidades R$ 0,00 e R$ {C.fmt(g['segurado'])} de segurados" if g["zerado"] else
                       f"guia{' de ' + g['pa'] if g['pa'] else ''} só com a parte do empregado (código 1082, R$ {C.fmt(g['segurado'])})")
             out.append({
@@ -126,7 +132,7 @@ def montar(brutos: list[dict], credores: dict[str, set[str]]) -> list[dict]:
                 "postos": sum(x["quantidade"] or 1 for x in p["postos"]) or None, "quantidade_conhecida": bool(p["postos"]) and all(x["quantidade"] for x in p["postos"]), "fato": f"{b['processo']}|{cnpj}",
                 "prova": (f"{p['doc']}: a composição de custo cobra INSS de 20% (R$ {C.fmt(p['inss'])} no primeiro posto)" + (" e contribuição a terceiros" if p["terceiros"] else "")
                           + f"; {g['doc']}: {mostra}" + (", no Simples com previdência substituída" if g["simples"] else "")
-                          + (" e PIS sobre a folha, próprio de entidade sem fins lucrativos" if g["pis_folha"] else "") + "; nenhuma guia dela no acervo traz a cota patronal"),
+                          + (" e PIS sobre a folha, próprio de entidade sem fins lucrativos" if g["pis_folha"] else "") + ("; em outro ano ela declara a cota patronal: o indício vale só para o ano do recibo" if cnpj[:8] in recolhe else "; nenhuma guia dela no acervo traz a cota patronal")),
                 "porque": ("o Estado paga no preço um encargo que os autos não mostram recolhido. Inocentes não excluídas: outra guia não juntada, crédito da retenção de 11%, desoneração da "
                            "folha. Pedir a DCTFWeb do mês e, se houver imunidade ou Simples, tirar o encargo do preço e devolver"),
                 "fonte": "composição de custo × guia federal da contratada (data/sei_arquivo)"})
