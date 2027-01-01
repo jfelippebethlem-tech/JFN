@@ -259,7 +259,9 @@ def devolver_memoria() -> None:
 def _filho(tipo: str, no: str, ate: float, sinal, saida, pacote: int, max_pacotes: int, turma=None,
            eu: int = 0) -> None:
     from compliance_agent.aplicacao.estagios.arvore import reaproveitar_conexoes
+    from compliance_agent.aplicacao.estagios.texto import manter_canal_aberto
     reaproveitar_conexoes()
+    manter_canal_aberto()
     devolver_memoria()
     saida.put(trabalhar(tipo, no, ate, sinal, pacote=pacote, max_pacotes=max_pacotes, turma=turma, eu=eu))
 

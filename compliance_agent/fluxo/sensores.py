@@ -520,15 +520,12 @@ def g_fila(ctx: Ctx) -> list[Leitura]:
     c = ctx.con
     if c is None:
         raise RuntimeError("sem PG: fluxo.jobs inacessível")
-    # uma contagem por índice parcial: numa consulta só, com FILTER, o banco lia a tabela inteira (1,4 mi de linhas) a cada ciclo
-    r = c.execute(
-        "SELECT f.n, coalesce(extract(epoch FROM now() - f.mais_antigo), 0), "
-        "(SELECT count(*) FROM jobs WHERE estado = 'quarentena'), "
+    # a fila elegível (1,3 milhão) é lida uma vez, na dos percentis; as outras contagens, cada uma pelo seu índice parcial
+    eleg, idade, espera = _percentis_espera(c)
+    quar, orf, feitos = (float(x or 0) for x in c.execute(
+        "SELECT (SELECT count(*) FROM jobs WHERE estado = 'quarentena'), "
         "(SELECT count(*) FROM jobs WHERE estado = 'reservado' AND prazo < now()), "
-        "(SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval '1 hour') "
-        "FROM (SELECT count(*) AS n, min(disponivel_em) AS mais_antigo FROM jobs "
-        "WHERE estado = 'fila' AND disponivel_em <= now()) f").fetchone()
-    eleg, idade, quar, orf, feitos = (float(x or 0) for x in r)
+        "(SELECT count(*) FROM jobs WHERE estado = 'feito' AND concluido_em > now() - interval '1 hour')").fetchone())
     por = c.execute("SELECT tipo, estado, count(*), extract(epoch FROM now() - min(criado_em)) FROM jobs "
                     "WHERE estado IN ('fila', 'reservado') GROUP BY tipo, estado ORDER BY 4 DESC LIMIT 50").fetchall()
     vazia = {"fila_vazia": True} if eleg == 0 else {}
@@ -537,35 +534,37 @@ def g_fila(ctx: Ctx) -> list[Leitura]:
     out += [Leitura("fila.idade_s.por_tipo", round(float(i or 0), 1),
                     rotulos={"detalhe_de": "fila.idade_max_s", "tipo": t, "estado_job": e, "jobs": n})
             for t, e, n, i in por]
-    out += _percentis_espera(c)
+    out += espera
     vivos = {x[0] for x in c.execute("SELECT no FROM nos WHERE heartbeat_em > now() - make_interval(secs => %s)",
                                      (NO_SEM_HEARTBEAT_S,))}
     fora = [n for n in NOS_FLUXO if n not in vivos]
-    out.append(rotinas_paradas(c))
+    out += [rotinas_paradas(c), rotinas_sem_vigia()]
     out.append(Leitura("fluxo.nos_sem_heartbeat", float(len(fora)), rotulos={"fora": fora, "vivos": sorted(vivos)}))
     return out
 
 
 # o total e os tipos na mesma leitura: duas ordenações da fila inteira a cada ciclo eram 37 GB de temporário em 3 dias (1º/01/2027)
 _SQL_PERCENTIS = ("SELECT tipo, count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY e), "
-                  "percentile_cont(0.95) WITHIN GROUP (ORDER BY e) FROM (SELECT tipo, extract(epoch FROM now() - "
+                  "percentile_cont(0.95) WITHIN GROUP (ORDER BY e), max(e) FROM (SELECT tipo, extract(epoch FROM now() - "
                   "disponivel_em) AS e FROM jobs WHERE estado = 'fila' AND disponivel_em <= now()) x "
                   "GROUP BY GROUPING SETS ((), (tipo)) ORDER BY grouping(tipo) DESC, 4 DESC LIMIT 51")
 
 
-def _percentis_espera(c) -> list[Leitura]:
-    """Espera dos jobs ELEGÍVEIS (now − disponivel_em): p50/p95 global (o p95 tem SLO) e por tipo (detalhe). Fila
+def _percentis_espera(c) -> tuple[float, float, list[Leitura]]:
+    """(elegíveis, espera do mais antigo, leituras).
+
+    Espera dos jobs ELEGÍVEIS (now − disponivel_em): p50/p95 global (o p95 tem SLO) e por tipo (detalhe). Fila
     vazia = espera 0 MEDIDA (ninguém esperando), com `fila_vazia` — não é ausência de medida."""
-    (_, n, p50, p95), *por_tipo = c.execute(_SQL_PERCENTIS).fetchall()
+    (_, n, p50, p95, maior), *por_tipo = c.execute(_SQL_PERCENTIS).fetchall()
     vazia = {"fila_vazia": True} if not n else {}
     out = [Leitura("fila.espera_p95_s", round(float(p95 or 0), 1), rotulos={"jobs": int(n or 0), **vazia}),
            Leitura("fila.espera_p50_s", round(float(p50 or 0), 1),
                    rotulos={"detalhe_de": "fila.espera_p95_s", "jobs": int(n or 0), **vazia})]
-    for tipo, k, q50, q95 in por_tipo:
+    for tipo, k, q50, q95, _ in por_tipo:
         rot = {"detalhe_de": "fila.espera_p95_s", "tipo": tipo, "jobs": k}
         out += [Leitura("fila.espera_p50_s.por_tipo", round(float(q50), 1), rotulos=rot),
                 Leitura("fila.espera_p95_s.por_tipo", round(float(q95), 1), rotulos=rot)]
-    return out
+    return float(n or 0), float(maior or 0), out
 
 
 def g_wal_pg(ctx: Ctx) -> list[Leitura]:
@@ -1047,6 +1046,17 @@ def rotinas_paradas(c) -> Leitura:
                    rotulos={"paradas": ruins, "esperando_cota": [x[0] for x in r if x[1]], "maquina_desligada": espera_no})
 
 
+def rotinas_sem_vigia(rotinas: dict | None = None) -> Leitura:
+    """Rotina agendada que só se confere pelo código de saída: termina «bem» mesmo sem produzir nada. É a lista única do que
+    ainda falta vigiar (pedidos 48 e 68 do dono, 01/01/2027); encolhe quando a rotina declara `efeito` próprio no fluxo.yaml."""
+    if rotinas is None:
+        from compliance_agent.fluxo import grafo
+        rotinas = {i: r.model_dump() for i, r in grafo.carregar().rotinas.items()}
+    cegas = sorted(i for i, r in rotinas.items() if r.get("agenda") and r.get("ativa", True) is not False
+                   and (not r.get("efeito") or r["efeito"].get("so_rc")))
+    return Leitura("rotinas.sem_vigia", float(len(cegas)), rotulos={"rotinas": cegas})
+
+
 _RX_PASSO_RC = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d)[^\]]*\] (?:\[[\w.-]+\] )?([^=/\n]{1,60}?)[ :(]+rc=(-?\d+)", re.M)
 PASSO_JANELA_S = 3 * 86400
 _RX_EXECUCAO = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d):\d\d job ", re.M)   # cabeçalho que estagios/legado.py escreve
@@ -1400,7 +1410,7 @@ GRUPOS: dict[str, Grupo] = {
     "painel": Grupo(g_painel, ("painel.latencia_ms",)),
     "painel_malformed": Grupo(g_painel_malformed, ("painel.rotas_malformed",), intervalo_s=1800),
     "fila": Grupo(g_fila, ("fila.idade_max_s", "fila.elegiveis", "fila.quarentena", "fila.orfaos",
-                           "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s", "rotinas.paradas")),
+                           "fila.conclusoes_h", "fluxo.nos_sem_heartbeat", "fila.espera_p95_s", "rotinas.paradas", "rotinas.sem_vigia")),
     "wal_pg": Grupo(g_wal_pg, ("wal.pg_arquivo_atraso_s",)),
     "pg_saude": Grupo(g_pg_saude, ("pg.snapshot_mais_velho_s", "pg.fluxo_jobs_mortas_pct")),
     "recarga": Grupo(g_recarga, ("fluxo.recarga_atraso_max_s",), intervalo_s=900),

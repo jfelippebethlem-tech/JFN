@@ -6184,6 +6184,35 @@ detectores:
     tier_motivo: n=4<30; amostra_nao_estratificada; ponto=50.0%>15%; ic95_sup=85.0%>25%; cobertura_desconhecida
     fp_ic95: [0.15, 0.85]
     manchete_efetiva: false
+  padrao.mesma_conta_bancaria:
+    modulo: compliance_agent/padroes/mesma_conta_bancaria.py
+    simbolo: varrer
+    afirma: Ordem Bancária paga em conta de CNPJ diferente do credor, ou duas empresas pagas na mesma conta
+    fonte:
+    - data/sei_arquivo (Ordem Bancária) × Receita × OB SIAFE
+    grava: data/padroes/mesma_conta_bancaria.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_mesma_conta_bancaria.py::test_positivo_duas_empresas_na_mesma_conta_com_zeros_e_rotulo_diferentes
+    controle_negativo: tests/test_padrao_mesma_conta_bancaria.py::test_negativo_conta_de_orgao_e_conta_coletora
+    hipoteses_inocentes:
+    - hipotese: Matriz e filial, órgão público ou conta coletora (depósito judicial, instituição de pagamento)
+      excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:cruzar
+    - hipotese: Boleto, retenção ou pagamento a pessoa física
+      excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:ler
+    - hipotese: Credor errado no empenho, cessão de crédito, sucessão, consórcio pago na conta da líder ou conta digitada errada e devolvida
+      excluida_por: null
+    dominio: OB orçamentária juntada aos autos, com um só credor e a conta em texto legível
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/mesma_conta_bancaria.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mesma_equipe_em_dois_contratos:
     modulo: compliance_agent/padroes/mesma_equipe_em_dois_contratos.py
     simbolo: varrer

@@ -362,3 +362,21 @@ def test_recaptura_no_lugar_do_legado_nao_e_o_original(tmp_path, monkeypatch):
     assert E7.conferir(None, ef)["ok"] is True
     assert E7.conferir(None, ef | {"sha256": T.sha256_arquivo(p)})["sem_original_local"] is False
     assert E7.conferir(None, ef | {"sha256": ""})["sem_original_local"] is False      # sem sha não há como distinguir
+
+
+def test_indice_ocupado_espera_sem_gastar_tentativa_e_outro_erro_do_indice_aparece(monkeypatch):
+    import sqlite3
+    from types import SimpleNamespace
+
+    from compliance_agent.fluxo.fila import Adiado
+    erro = ["database is locked"]
+
+    def conectar(*a):
+        raise sqlite3.OperationalError(erro[0])
+    monkeypatch.setattr(E7.T, "conectar", conectar)
+    payload = {"processo": PROC, "doc_id": "sei:1", "sha256": "a" * 64}
+    with pytest.raises(Adiado):
+        E7._handler(payload, SimpleNamespace(no="itcampo", chave=f"arquivar:{PROC}|sei:1|" + "a" * 16))
+    erro[0] = "no such table: unidades"
+    with pytest.raises(sqlite3.OperationalError):
+        E7._handler(payload, SimpleNamespace(no="itcampo", chave=f"arquivar:{PROC}|sei:1|" + "a" * 16))
