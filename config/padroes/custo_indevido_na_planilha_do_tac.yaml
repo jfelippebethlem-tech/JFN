@@ -1,0 +1,27 @@
+id: custo_indevido_na_planilha_do_tac
+nome: Planilha de custos da contratada com parcela que a escala, a folha de pagamento ou o próprio percentual não explicam
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/011075/2026
+  caso: Fundação Saúde, composição 130506392 com R$ 578,59 de adicional noturno por posto e folha 130505904 com R$ 229,68 no máximo para o mesmo salário
+norma:
+  - "CLT art. 73, §§ 1º, 2º e 5º (hora noturna de 52 minutos e 30 segundos, das 22h às 5h, e prorrogação)"
+  - "CLT arts. 192 e 195 (insalubridade depende de perícia)"
+  - "Lei 14.133/2021 art. 149 (a nulidade não dispensa indenizar o executado)"
+  - "Lei 4.320/1964 art. 63, §1º, II (a liquidação apura a importância exata a pagar)"
+sinal: >
+  Termo de ajuste de contas com a composição de custo por posto, só quando o preço do posto é, no centavo, o da medição do mesmo processo e a folha é de quem recebeu a ordem bancária.
+  Parcelas: adicional noturno de plantão de 24 horas acima do que a folha de pagamento juntada mostra, ou acima do que cabe das 22h às 7h; adicional noturno em diarista; insalubridade em posto
+  administrativo; percentual declarado diferente do aplicado; provisão para rescisão. Forte: R$ 10.000,00 por mês ou mais provados pela folha de pagamento, pelo percentual ou pela escala de dia.
+  Médio: R$ 1.000,00, somada a insalubridade.
+  Fraco: menos, só a conta das 22h às 7h sem folha de pagamento, ou só a provisão a partir de R$ 10.000,00.
+explicacoes_inocentes:
+  - "Planilha de empresa não contratada, juntada como pesquisa de preços (excluído)"
+  - "Insalubridade paga acima da cobrada, que compensa o adicional noturno (excluído onde a folha de pagamento é legível)"
+  - "Dobra de plantão (excluído: só se compara quem fez de 32 a 48 horas noturnas)"
+  - "Convenção coletiva com adicional noturno maior que 20%"
+  - "Laudo de insalubridade da unidade"
+  - "Modelo de planilha imposto pela Administração"
+  - "Desconto dado na fatura ou glosa na liquidação"
+controle_positivo: SEI-080002/011075/2026 — composição 130506392 × medição 130507154 × folha 130505904
+controle_negativo: SEI-080002/013072/2024 — a folha 77199278 paga R$ 564,80 de insalubridade contra R$ 260,40 cobrados, e a soma fecha
