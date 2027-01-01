@@ -1,0 +1,19 @@
+id: ir_da_nota_nao_retido
+nome: Imposto de renda declarado na nota e não retido no pagamento
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-030001/070479/2025
+  caso: Duas liquidações pagas pelo valor cheio, com R$ 123.766,51 de IR declarado nas notas
+norma:
+  - Constituição Federal, art. 157, I (o IR retido na fonte pelo Estado é do Estado); STF, Tema 1130
+  - IN RFB 1.234/2012 (alíquotas)
+  - Lei 4.320/1964 arts. 62 e 63
+sinal: >
+  Nota de Liquidação em que todas as notas declaram IR, sem esse valor entre as retenções. Forte: a Ordem Bancária daquela NL saiu sem o desconto, ao
+  centavo, e a soma é de R$ 1.000 ou mais. Médio: valor menor, ou Ordem Bancária que não fecha. Fraco: ainda não paga.
+explicacoes_inocentes:
+  - "Fornecedor imune ou isento que preencheu o campo da nota"
+  - "Recolhimento posterior por outra via"
+  - "IR retido por outra alíquota legal, em outra NL, ou abaixo de R$ 10 (excluídos por código)"
+controle_positivo: SEI-030001/070479/2025 — 2025NL13656 e 2025NL13654
+controle_negativo: SEI-270006/033371/2026 — IR de R$ 7.071,50 retido

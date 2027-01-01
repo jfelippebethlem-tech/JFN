@@ -5699,6 +5699,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.ir_da_nota_nao_retido:
+    modulo: compliance_agent/padroes/ir_da_nota_nao_retido.py
+    simbolo: varrer
+    afirma: IR declarado na nota fiscal, ausente das retenções da liquidação e pago junto na Ordem Bancária
+    fonte:
+    - data/sei_arquivo (notas de liquidação e notas fiscais)
+    - compliance.db/ob_orcamentaria_siafe (valor pago por NL)
+    grava: data/padroes/ir_da_nota_nao_retido.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_ir_da_nota_nao_retido.py::test_positivo_ir_declarado_e_nao_retido
+    controle_negativo: tests/test_padrao_ir_da_nota_nao_retido.py::test_negativo_retido_outra_aliquota_e_ob_com_desconto
+    hipoteses_inocentes:
+    - hipotese: IR retido por outra alíquota legal ou em outra NL do processo
+      excluida_por: compliance_agent/padroes/ir_da_nota_nao_retido.py:falta
+    - hipotese: Desconto feito na Ordem Bancária
+      excluida_por: compliance_agent/padroes/ir_da_nota_nao_retido.py:pela_ob
+    - hipotese: Optante do Simples
+      excluida_por: compliance_agent/padroes/ir_da_nota_nao_retido.py:ir_da_nota
+    - hipotese: Fornecedor imune ou isento que preencheu o campo
+      excluida_por: null
+    dominio: 'Processo com NL do SIAFE e nota fiscal com IR legíveis (compliance_agent/padroes/ir_da_nota_nao_retido.py:_do_processo)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/ir_da_nota_nao_retido.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.iss_declarado_retido_nao_retido:
     modulo: compliance_agent/padroes/iss_declarado_retido_nao_retido.py
     simbolo: varrer
