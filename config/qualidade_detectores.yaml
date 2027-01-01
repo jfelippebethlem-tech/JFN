@@ -5318,6 +5318,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.memoria_de_calculo_nao_fecha:
+    modulo: compliance_agent/padroes/memoria_de_calculo_nao_fecha.py
+    simbolo: varrer
+    afirma: Percentual declarado na memória de cálculo e não aplicado à quantidade lançada
+    fonte:
+    - data/sei_arquivo (memórias de cálculo e boletins de medição)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/memoria_de_calculo_nao_fecha.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_memoria_de_calculo_nao_fecha.py::test_positivo_fator_declarado_e_nao_aplicado
+    controle_negativo: tests/test_padrao_memoria_de_calculo_nao_fecha.py::test_negativo_arredondamento_fator_oculto_e_formula
+    hipoteses_inocentes:
+    - hipotese: Arredondamento dos fatores
+      excluida_por: compliance_agent/padroes/memoria_de_calculo_nao_fecha.py:contas
+    - hipotese: Fator que o texto não mostra em todo o documento
+      excluida_por: compliance_agent/padroes/memoria_de_calculo_nao_fecha.py:avaliar
+    - hipotese: Multiplicador que a planilha não escreve
+      excluida_por: compliance_agent/padroes/memoria_de_calculo_nao_fecha.py:avaliar
+    - hipotese: Duas peças iguais sem dizer, no percentual de 50%
+      excluida_por: null
+    - hipotese: Erro só na memória, com a quantidade certa na planilha
+      excluida_por: null
+    dominio: 'Processo com memória de cálculo de 10 linhas ou mais no formato a x b = r (compliance_agent/padroes/memoria_de_calculo_nao_fecha.py:contas)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/memoria_de_calculo_nao_fecha.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mesmo_link_cobrado_duas_vezes:
     modulo: compliance_agent/padroes/mesmo_link_cobrado_duas_vezes.py
     simbolo: varrer

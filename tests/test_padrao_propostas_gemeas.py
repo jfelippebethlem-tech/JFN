@@ -29,3 +29,23 @@ def test_negativo_numero_do_orgao_numero_curto_e_tres_empresas():
     outra = ("129102000", "Proposta C (129102000)", RJ.replace("23.211.605/0001-27 RJMULTISERV", "37.532.648/0001-19 RCOM"))
     assert PA.do_processo([A, B, outra])["indicios"] == []                           # três com o mesmo número: veio de fora
     assert PA.mesmo_numero(VIX, RJ.replace("19/02/2026", "20/03/2026")) is None        # data diferente
+
+
+def _peca(titulo, texto):
+    return {"peca": {"titulo": titulo}, "texto": texto}
+
+
+def test_tabela_oficial_lote_e_a_mesma_empresa_nao_contam():
+    """1º/01/2027: 27 dos 50 primeiros achados eram dois laboratórios com o preço da tabela SUS."""
+    assert PA.tabela_oficial("exames conforme Tabela SUS") and PA.tabela_oficial(" ".join(f"02.02.01.0{n}-3" for n in range(10, 16)))
+    assert PA.tabela_oficial("TOTAL R$ 6.902.193,12 PORCENTAGEM DO DESCONTO: 1%")
+    assert PA.tabela_oficial(" ".join(f"12.003.008{n}-A" for n in range(6))) and not PA.tabela_oficial("CNPJ 32.907.831/0001-38 R$ 10,00")
+    assert PA.nao_disputam(_peca("Proposta X - LOTE 2", ""), _peca("Proposta Y - LOTE 7", "")) == "lotes diferentes"
+    u = "URBANACON CONSTRUÇÕES LTDA"
+    assert PA.nao_disputam(_peca("PROPOSTA - URBANACON", u), _peca("Planilha URBANACON", u)) == "a mesma empresa"
+    assert PA.nao_disputam(_peca("PROPOSTA EQUIP MATERNIDADE", "maternidade"), _peca("Orçamento maternidade MLK", "MLK LTDA")) == ""
+    assert PA.nao_disputam(_peca("Anexo PROPOSTA - URBANACON - PARTE 1/2 (117400362)", ""), _peca("Anexo PROPOSTA - URBANACON - PARTE 2/2 (117399967)", ""))
+    assert PA.nao_disputam(_peca("Proposta de Fornecedor - New Life (68693000)", ""), _peca("Proposta de Fornecedor - New Life Ret (69712558)", ""))
+    assert PA.nao_disputam(_peca("Proposta (108728316)", ""), _peca("Proposta (108744857)", "")) == ""
+    junto = {**_peca("Anexo cotações recebidas de fornecedor (53388215)", "CNPJ 46.841.451/0001-52")}
+    assert PA.nao_disputam(junto, {"peca": {"titulo": "Proposta COMERCIAL BRUTAL BITE", "cnpj": "46841451000152"}, "texto": ""}) == "a compilação contém a outra"

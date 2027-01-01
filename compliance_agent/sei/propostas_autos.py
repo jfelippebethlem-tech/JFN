@@ -258,6 +258,53 @@ def _frases(texto: str) -> set[str]:
     return {f for p in CP._paragrafos(texto, 12) if not _RX_CHAVAO.search(f := CP._n(p))}
 
 
+# 1º/01/2027, primeira passada no acervo inteiro (1.696 processos, 50 achados): 27 eram dois laboratórios que cotam pela tabela SUS (080002/028381/2026).
+# Preço de tabela oficial é igual nas duas por ofício. Outros 7 eram planilha com o preço dado, em que se disputa só o desconto:
+# mesmo total de R$ 6.902.193,12, um com 1% e o outro com 20% (080002/004811/2026). Desconto linear sobre a EMOP dá diferença fixa entre quaisquer duas (270042/001138/2021).
+_RX_TABELA = re.compile(r"\b0[2-8]\.?\d{2}\.?\d{2}\.?\d{3}-?\d\b|\b\d{2}\.\d{3}\.\d{4}-[\dA-Z]\b")       # código SIGTAP; código EMOP
+_RX_TABELA_NOME = re.compile(r"\bSIGTAP\b|TABELA (?:DO )?SUS|SIA/SUS|\bEMOP\b|\bSINAPI\b|\bSCO-?RIO\b"
+                             r"|PORCENTAGEM DO DESCONTO|PERCENTUAL DE DESCONTO (?:OFERTADO|SOBRE)|MAIOR DESCONTO|DESCONTO (?:LINEAR )?SOBRE A TABELA")
+# posto de trabalho sai do mesmo piso salarial vezes os encargos de cada empresa: a diferença quase fixa pode ser da conta (080002/031568/2026, 46 postos
+# a -14,72%); o sinal fica marcado e quem dá o grau decide
+_RX_POSTO = re.compile(r"\bPISO SALARIAL\b|\bSALARIO\b|\bPLANTONISTA\b|\bPL \d{2} ?[XH]|\bDIARISTA\b|ENCARGOS SOCIAIS|\b12 ?X ?36\b")
+_RX_LOTE = re.compile(r"\bLOTE\s*(?:N\S*\s*)?0*(\d+)")
+
+
+def tabela_oficial(texto: str) -> bool:
+    """O preço da lista é dado (SUS, EMOP, SINAPI, planilha do órgão com desconto): cita a tabela pelo nome, disputa no desconto ou traz 5 códigos dela."""
+    return bool(_RX_TABELA_NOME.search(nz(texto))) or len(set(_RX_TABELA.findall(texto))) >= 5
+
+
+_GENERICAS = frozenset("PROPOSTA PROPOSTAS COMERCIAL PRECO PRECOS TECNICA ANEXO DOCUMENTO DOCUMENTOS ORCAMENTO COTACAO PESQUISA FORNECEDOR EMPRESA AJUSTADA "
+                       "DE DO DA DOS DAS E".split())
+
+
+def _nome_da_peca(titulo: str) -> tuple:
+    """O título sem número, sem «parte n/m» e sem «retificada»; vazio quando só sobra palavra genérica («Proposta (123)»)."""
+    w = tuple(re.findall(r"[A-Z]+", re.sub(r"\bPARTE\b.*|\bRET(?:IFICAD[AO])?\b.*|\(\d*\)?", " ", titulo)))
+    return w if set(w) - _GENERICAS else ()
+
+
+def nao_disputam(a: dict, b: dict) -> str:
+    """Por que as duas peças não são de concorrentes: lotes diferentes ou a mesma empresa em duas partes, com CNPJ lido errado numa delas
+    (Urbanacon 1/2 e 2/2, 490001/001075/2024; New Life, 080001/000059/2024). Vazio = disputam."""
+    ta, tb = nz(a["peca"]["titulo"]), nz(b["peca"]["titulo"])
+    la, lb = _RX_LOTE.search(ta), _RX_LOTE.search(tb)
+    if la and lb and la[1] != lb[1]:
+        return "lotes diferentes"
+    ra, rb = _nome_da_peca(ta), _nome_da_peca(tb)
+    if ra and ra == rb:
+        return "a mesma peça em partes ou refeita"
+    for x, tx, y in ((a, ta, b), (b, tb, a)):           # as cotações recebidas, juntas num anexo, contêm a própria proposta (270042/000257/2023)
+        if re.search(r"COTACOES|PROPOSTAS RECEBIDAS|PESQUISA DE PRECOS$", tx) and y["peca"].get("cnpj") and y["peca"]["cnpj"][:8] in {c[:8] for c in _cnpjs(x["texto"])}:
+            return "a compilação contém a outra"
+    for w in set(re.findall(r"[A-Z]{4,}", ta)) & set(re.findall(r"[A-Z]{4,}", tb)):
+        rx = re.compile(rf"\b{w}\b[A-Z0-9 .&-]{{0,60}}\b(?:LTDA|EIRELI|EPP|S[./]?A|ME)\b")
+        if all(rx.search(re.sub(r"\s+", " ", nz(d["texto"]))) for d in (a, b)):
+            return "a mesma empresa"
+    return ""
+
+
 def _casados(a: list[dict], b: list[dict]) -> tuple[list[dict], list[dict]]:
     """Os itens que são o MESMO nas duas, já numerados (o casamento por semelhança roda uma vez, não uma por medida).
     Vazio com menos de 5 preços distintos de cada lado: um preço só repetido em 12 lotes regionais (030029/010224/2021)
@@ -310,6 +357,10 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
         x, y = dados[a], dados[b]
         if a in y["cnpjs"] and b in x["cnpjs"]:      # cada peça traz as duas: são pacotes com as MESMAS cotações dentro
             continue
+        if nao_disputam(x, y):
+            continue
+        tabelado = tabela_oficial(x["texto"]) and tabela_oficial(y["texto"])
+        postos = all(len(_RX_POSTO.findall(nz(d["texto"]))) >= 5 for d in (x, y))
         base = {"a": x["peca"]["titulo"], "b": y["peca"]["titulo"], "doc_a": x["peca"]["id"], "doc_b": y["peca"]["id"]}
         ate = max(_num(base["doc_a"]), _num(base["doc_b"]))
         ref = set().union(*(v for n, v in referencias or () if n < ate))
@@ -318,6 +369,8 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
                         ("markup_linear", CP.markup_linear(ia, ib, MIN_ITENS_PCT)),
                         ("precos_identicos", CP.precos_identicos(ia, ib, MIN_ITENS_PCT)),
                         ("valores_em_comum", valores_em_comum(x["valores"], y["valores"], v3 | ref))):
+            if tabelado:
+                break
             if r and tipo.startswith("markup") and r["n_itens"] < COBERTURA_PCT * min(len(x["itens"]), len(y["itens"])):
                 continue
             if r and tipo == "valores_em_comum":
@@ -327,7 +380,7 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
                     continue
             if r and not (tipo == "markup_linear" and any(i["tipo"] == "markup_uniforme" and i["doc_a"] == base["doc_a"]
                                                           and i["doc_b"] == base["doc_b"] for i in ind)):
-                ind.append({"tipo": tipo, **base, **r})
+                ind.append({"tipo": tipo, **base, **r, **({"postos": True} if postos else {})})
         if (n := mesmo_numero(x["texto"], y["texto"], texto_do_orgao)) and sum(re.sub(r"[^\dA-Z]", "", n["numero"]) in numeros(d["texto"]) for d in dados.values()) == 2:
             ind.append({"tipo": "mesmo_numero", **base, **n})
         fr = sorted((x["frases"] & y["frases"]) - do_orgao - f3, key=len, reverse=True)

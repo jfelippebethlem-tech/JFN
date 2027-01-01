@@ -10,10 +10,13 @@ SINAL, entre peças de CNPJ diferentes no mesmo processo:
   · percentual fixo ou fator constante em 5 itens ou mais;
   · preços unitários iguais, ou 40% dos valores com centavos repetidos (concorrentes de verdade: até 11%);
   · o mesmo número de orçamento com a mesma data, que o órgão não escreve em peça dele.
-  forte = percentual fixo, fator constante ou dois sinais no mesmo par; medio = um sinal só.
-FORA (por código, em `propostas_autos`): formulário e preço do próprio edital; o que 3 ou mais empresas trazem (convenção, tabela oficial); versão refeita
+  forte = percentual fixo, fator constante ou dois sinais no mesmo par; medio = um sinal só, ou percentual fixo em planilha
+  de postos de trabalho (o piso salarial é o mesmo, e a diferença pode ser só a dos encargos).
+FORA (por código, em `propostas_autos`): lista de preço oficial nas duas (SUS, EMOP, SINAPI); lotes diferentes; a mesma empresa em duas partes; formulário e preço do próprio edital; o que 3 ou mais empresas trazem (convenção, tabela oficial); versão refeita
 da mesma empresa; mapa montado pelo órgão; pacotes que trazem as mesmas cotações dentro; trecho igual sozinho.
 INOCENTES NÃO EXCLUÍDAS: tabela de fabricante comum; mesmo grupo econômico declarado; programa de orçamento com modelo pronto.
+MEDIÇÃO (1º/01/2027, 42.922 pastas, 1.696 com duas propostas de CNPJ lido): 50 achados na primeira passada, 27 deles o mesmo par de laboratórios com preço
+da tabela SUS, que saiu. Conferidos nos autos: 080001/011663/2024 (83 itens a +2,98%), 100005/007407/2025 (três empresas), 040014/019624/2025.
 IRMÃS: `concorrentes_mesma_autoria`, `concorrentes_mesmo_contato`, `cotantes_ligados`, `cotacoes_diferenca_fixa`.
 Norma: Lei 14.133/2021 art. 23; Lei 12.529/2011 art. 36, §3º, I, d; Código Penal art. 337-F.
 """
@@ -49,9 +52,9 @@ def montar(b: dict) -> dict:
     for i in b["indicios"]:
         pares[(i["doc_a"], i["doc_b"])].append(i)
     ordem = sorted(pares.values(), key=lambda v: (-len({i["tipo"] for i in v} & _FORTES), -len(v)))
-    forte = any({i["tipo"] for i in v} & _FORTES or len({i["tipo"] for i in v} - {"frases_identicas"}) >= 2 for v in ordem)
+    forte = any({i["tipo"] for i in v if not i.get("postos")} & _FORTES or len({i["tipo"] for i in v} - {"frases_identicas"}) >= 2 for v in ordem)
     return {
-        "processo": b["processo"], "grau": "forte" if forte else "medio", "valor_pago_ob": b.get("valor_pago_ob"), "credor": b.get("credor"),
+        "processo": b["processo"], "fato": " ".join(sorted({d for k in pares for d in k})), "grau": "forte" if forte else "medio", "valor_pago_ob": b.get("valor_pago_ob"), "credor": b.get("credor"),
         "pares": len(ordem), "tipos": sorted({i["tipo"] for i in b["indicios"]}), "docs": sorted({d for k in pares for d in k})[:20],
         "prova": " | ".join(f"{v[0]['a'][:60]} ({v[0]['doc_a']}) × {v[0]['b'][:60]} ({v[0]['doc_b']}): " + "; ".join(PA._DIZ[i["tipo"]](i) for i in v)
                             for v in ordem[:3]) + (f" | e mais {len(ordem) - 3} par(es)" if len(ordem) > 3 else ""),

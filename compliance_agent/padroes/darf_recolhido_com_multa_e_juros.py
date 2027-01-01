@@ -5,10 +5,11 @@ ORIGEM (perícia, conferido em 1º/01/2027): SEI-510001/000074/2026, doc 1429178
 R$ 3.655,06, multa R$ 229,17 e juros R$ 36,55; SEI-080002/023620/2025, doc 125314506: «1345 MULTA ATRASO ENTREGA DCTF 31.548,60».
 
 SINAL: documento de arrecadação ou comprovante da Receita cuja linha «Totais» FECHA (principal + multa + juros = total), com encargo maior que zero, ou
-linha «MULTA ATRASO ENTREGA …». No comprovante essa multa já vem na coluna de multa («- 31.548,60 - 31.548,60») e está no total; na guia avulsa ela é
+linha «MULTA ATRASO ENTREGA …». Guia reemitida conta uma vez. No comprovante essa multa já vem na coluna de multa («- 31.548,60 - 31.548,60») e está no total; na guia avulsa ela é
 o principal, e só então se soma. O contribuinte tem de ser órgão do Estado, pela natureza jurídica do CNPJ na Receita. O mesmo número de documento
 (guia e comprovante) conta uma vez.
-  forte = R$ 100.000,00 ou mais no processo; medio = de R$ 1.000,00 até isso, ou guia de parcelamento; fraco = menos.
+  forte = R$ 100.000,00 ou mais no processo; medio = de R$ 1.000,00 até isso, ou guia de parcelamento ou dívida ativa (FAETEC,
+  260005/009047/2023: o atraso é de anos antes); fraco = menos.
 FORA: guia da empresa contratada (prova de encargo trabalhista dela); processo que a irmã `multa_de_tributo_recolhido_tarde` já mede pela nota de
 liquidação (subitem 97), para o mesmo encargo não contar duas vezes; guia cuja soma não fecha (só contada).
 INOCENTES NÃO EXCLUÍDAS: nota entregue tarde pela empresa, que então deve o encargo; instabilidade do sistema da Receita; falta de limite financeiro;
@@ -54,7 +55,7 @@ def guia(texto: str) -> dict | None:
     return {"cnpj": cnpj[1], "numero": re.sub(r"\D", "", n[1]) if n else "", "principal": v[0], "encargo": round(sum(v[1:-1]) + no_principal, 2) if fecha else 0.0,
             "multa_declaracao": round(sum(x for _, x, _ in decl), 2), "declaracao": decl[0][0] if decl else "", "fecha": fecha,
             "vencimento": venc[1] if venc else "", "comprovado": bool(re.search(r"Comprovante de Arrecada", t, re.I)),
-            "parcelamento": bool(re.search(r"parcelamento|\bTJLP\b", t, re.I)), "trecho": C.trecho(t, alvo.start(), alvo.end(), 0)}
+            "parcelamento": bool(re.search(r"parcelamento|\bTJLP\b|SISPAR|D[IÍ]V\.? ?ATIVA", t, re.I)), "trecho": C.trecho(t, alvo.start(), alvo.end(), 0)}
 
 
 def _do_processo(pasta, man, sel):
@@ -66,8 +67,12 @@ def _do_processo(pasta, man, sel):
         cob["guias_lidas"] += 1
         cob["guia_que_nao_fecha"] += not g["fecha"]
         if g["encargo"] > 0:
-            k = g["numero"] or (g["cnpj"], g["principal"], g["encargo"])
+            # a guia vencida é reemitida com mais juros e número novo: a dívida é a mesma (260006/012021/2026, 138635640 e 142132146). Vale a
+            # recolhida; sem comprovante, a última
+            k = (g["cnpj"], g["principal"], g["vencimento"])
             ja = por.get(k)
+            if ja and ja["comprovado"] and ja["numero"] != g["numero"]:
+                continue
             por[k] = {**g, "doc": C.numero_doc(d), "comprovado": g["comprovado"] or bool(ja and ja["comprovado"])}
     return ([{"processo": C.processo(pasta.name), "guias": list(por.values())}] if por else []), cob
 

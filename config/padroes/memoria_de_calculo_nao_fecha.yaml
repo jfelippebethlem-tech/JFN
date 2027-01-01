@@ -1,0 +1,18 @@
+id: memoria_de_calculo_nao_fecha
+nome: Percentual declarado na memória de cálculo e não aplicado na medição
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-260007/013202/2026
+  caso: Alvenaria medida com a área cheia, quando a memória declara o fator de 70%
+norma:
+  - Lei 4.320/1964 art. 63 (liquidação pelo que foi executado)
+  - Lei 14.133/2021 arts. 117 e 140 (fiscalização e recebimento)
+sinal: >
+  Linha «a x b x p% = r» com r igual ao produto sem o percentual, em documento com 10 linhas ou mais e 85% delas fechando. Forte: duas linhas ou mais
+  com percentual que nenhum multiplicador inteiro compensa. Médio: uma linha, ou percentual de 50%, 25%, 20% ou 10%.
+explicacoes_inocentes:
+  - "Linha que vale por peças iguais sem dizer"
+  - "Erro só na memória, com a quantidade certa na planilha de medição"
+  - "Fator que o texto não mostra, como lados e demãos (excluído quando o documento inteiro não fecha)"
+controle_positivo: SEI-260007/013202/2026 — documento 143713637, item 9.1
+controle_negativo: SEI-020001/001898/2026 — documento 133445604, 102 linhas que fecham

@@ -27,6 +27,17 @@ def test_positivo_guia_vencida_e_comprovante_com_multa_da_dctf(monkeypatch, tmp_
     assert a["valor_encargo"] == a["comprovado"] == 265.72 and a["guias"] == 1 and a["grau"] == "fraco"                  # guia e comprovante: uma vez
 
 
+def test_guia_reemitida_e_a_mesma_divida_e_divida_ativa_nao_e_forte(monkeypatch, tmp_path):
+    base = ("Documento de Arrecadação de Receitas Federais 33.540.014/0001-57 UERJ Número do Documento {n} Vencimento 20/04/2026 Totais 463.151,19 {j} 92.630,23 {t}")
+    a, b = base.format(n="07.16.26222.4049094-0", j="20.424,96", t="576.206,38"), base.format(n="07.16.26265.6018046-5", j="25.473,31", t="581.254,73")
+    textos = {"1": a, "2": b}
+    monkeypatch.setattr(D.C, "ler", lambda p, m, d, teto=None: textos[d["n"]])
+    monkeypatch.setattr(D.C, "numero_doc", lambda d: "doc " + d["n"])
+    (r,), _ = D._do_processo(tmp_path / "260006_012021_2026", {}, [{"n": "1"}, {"n": "2"}])
+    assert [g["encargo"] for g in r["guias"]] == [118103.54] and D.grau(r["guias"]) == "forte"
+    assert D.grau([D.guia(b + " PGFN-SISPAR 4156 DIV.ATIVA-CONTR. EMPREGADOR")]) == "medio"
+
+
 def test_negativo_guia_em_dia_de_empresa_e_ja_medida_pela_irma():
     assert D.guia(EM_DIA)["encargo"] == 0
     assert D.guia(VENCIDA.replace("Totais 3.655,06 36,55", "Totais 3.655,06 99,99"))["encargo"] == 0                      # soma não fecha
