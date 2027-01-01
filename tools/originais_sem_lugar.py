@@ -50,9 +50,15 @@ def resumo(linhas) -> dict:
 
 
 def livre_gb() -> float:
-    """No it-campo o disco do Linux cresce dentro do C: do Windows: é o C: que acaba."""
+    """Espaço no disco para onde os pacotes são trazidos. No it-campo é o HD2 (`JFN_CACHE_FRIO`, no fluxo.yaml); desligado, 0: gravar na
+    pasta vazia do ponto de montagem encheria o C:."""
     import shutil
-    return min(shutil.disk_usage(d).free for d in (RAIZ, Path("/mnt/c")) if d.exists()) / 1e9
+    from compliance_agent.armazenamento import cache_frio
+    d = cache_frio()
+    if str(d).startswith("/mnt/f/") and not os.path.ismount("/mnt/f"):
+        return 0.0
+    d.mkdir(parents=True, exist_ok=True)
+    return min(shutil.disk_usage(x).free for x in (d, *(() if str(d).startswith("/mnt/f/") else (Path("/mnt/c"),))) if x.exists()) / 1e9
 
 
 def _arquivar(con, processo: str, doc_id: str, sha: str) -> None:

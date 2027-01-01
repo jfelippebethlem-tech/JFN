@@ -107,3 +107,9 @@ def test_tira_do_cache_so_o_que_ela_mesma_trouxe(tmp_path):
     time.sleep(.05)
     O.procurar(_Con(), [("1/2/2026", "sei:1", "f" * 64, None)], guardados=guardados, pedir=lambda *a: None, livre=lambda: 99)
     assert [x.name for x in base.iterdir()] == ["antigo.pdf"]
+
+
+def test_hd2_desligado_e_espaco_zero(monkeypatch):
+    monkeypatch.setenv("JFN_CACHE_FRIO", "/mnt/f/JFN-Frio/_procura/jfn-frio")
+    monkeypatch.setattr(O.os.path, "ismount", lambda p: False)
+    assert O.livre_gb() == 0.0
