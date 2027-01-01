@@ -15,8 +15,9 @@ SINAL, sempre com os dois itens medidos (quantidade x preço = total) no mesmo d
 FORA (por código): pintura «SOBRE SUPERFICIE JA PREPARADA … EXCLUSIVE ESTE PREPARO» (17.018.0031) e pintura sem massa; item com quantidade zero no mês;
 caminhão com volume maior que o das caçambas (parte foi de um jeito, parte de outro); andaime vezes dois (ida e volta); planilha com colunas de contrato, mês e
 acumulado (o leitor só aceita preço, quantidade e total).
-MEDIÇÃO (1º/01/2027, 95 pastas da FAETEC guardadas na VM-1, 374 boletins): 12 processos fortes e 5 médios. Lidos no original: em 011066/2025 (1.733,44 m²) e
-001660/2025 (255,00 m²) as duas memórias trazem as mesmas medidas linha a linha.
+MEDIÇÃO (1º/01/2027, acervo inteiro: 43.734 pastas, 4.512 boletins): 22 processos fortes, 12 médios e 1 fraco, da FAETEC e da EMOP; repetido por inteiro,
+R$ 421.829,35. Lidos no original: 011066/2025 (1.733,44 m²) e 001660/2025 (255,00 m²) trazem as mesmas medidas linha a linha nas duas memórias; em
+SEI-330003/002361/2025 a memória da pintura diz «REFERENCIA AREA 17.018.0060-A 111,44», isto é, copia a área do preparo.
 INOCENTES NÃO EXCLUÍDAS: o preparo é de outra parede com a mesma área; o caminhão levou outro material (terra, fresado) de volume igual; o andaime fez várias
 viagens; estorno em medição seguinte. Conferir a memória dos dois itens e o diário de obra.
 IRMÃS: `memoria_de_calculo_nao_fecha`, `marcacao_de_quadra_pela_area_cheia`. Norma: Lei 4.320/1964 art. 63; Lei 14.133/2021 arts. 117 e 140; catálogo EMOP.

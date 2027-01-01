@@ -9,7 +9,7 @@ SINAL: dias medidos maiores que os dias corridos do período impresso na mesma p
 FORA (por código): período que cobre o mês; rateio menor que o período; data impossível ou invertida.
 INOCENTES NÃO EXCLUÍDAS: período digitado errado, com serviço no mês todo (em 000737 os relatórios fotográficos trazem 01/02 a 28/02); dias do começo do mês
 ainda não medidos antes. Conferir a medição anterior e o diário de obra.
-MEDIÇÃO (1º/01/2027, 95 pastas da EMOP guardadas na VM-1): 37 planilhas com período declarado, 1 caso, forte.
+MEDIÇÃO (1º/01/2027, acervo inteiro: 43.734 pastas): 226 planilhas com período declarado, 1 caso, forte.
 IRMÃS: `medicao_acima_do_ritmo`, `memoria_de_calculo_nao_fecha`. Norma: Lei 4.320/1964 art. 63; Lei 14.133/2021 arts. 117 e 140.
 """
 from __future__ import annotations
