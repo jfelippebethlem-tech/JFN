@@ -567,3 +567,65 @@ def test_nota_cancelada_ou_substituida_nao_conta(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"docs": docs}), encoding="utf-8")
     nfs, _, _ = D.ler_nfs_do_processo(tmp_path)
     assert [n["bruto"] for n in nfs] == [2939.90]
+
+
+# ── leitor por rótulos (1º/01/2027): municípios sem leitor próprio. Trechos reais, sem nome de pessoa nem de empresa ──
+NFEI_CAXIAS = ("NOTA FISCAL ELETRÔNICA INTELIGENTE-NFeI®\nNúmero da nota\n1834\nVALOR R$13.855,68\nVl. Serviços (R$):\n13.855,68\nRETENÇÕES FEDERAIS\nPIS (R$):\nCOFINS (R$):\n"
+               "INSS (R$):\nIR (R$):\nCSLL (R$):\nOUTRAS RETENÇÕES (R$):\n0,00\n0,00\n1.524,12\n0,00\n0,00\n0,00\nISS (R$):\n692,78\nDeduções (R$):\nISS Retido (R$):\n0,00\n0,00\n"
+               "Desconto Condicionado (R$):\nDesconto Incondicionado (R$):\n0,00\n0,00\nBase de Cálculo (R$):\nValor Líquido (R$):\nAlíquota(%):\nValor total da nota (R$):\n"
+               "5,00\n13.855,68\n12.331,56\n13.855,68\n")                                                             # SEI-040002/000490/2026, doc 126968601
+GESTAOISS = ("RETENÇÕES FEDERAIS\nPIS (R$)\n0,00\nCOFINS (R$)\n0,00\nINSS (R$)\n0,00\nIR (R$)\n889,92\nCSLL (R$)\n0,00\nOutras Retenções (R$)\n0,00\nVALORES\nValor dos Serviços (R$)\n"
+             "Deduções (R$)\nDesconto Incondicionado (R$)\nBase de Cálculo (R$)\nAlíquota (%)\n18.540,00\n0,00\n0,00\n18.540,00\n4,00\nISS (R$)\nISS Retido (R$)\n"
+             "Desconto Condicionado (R$)\nValor Líquido (R$)\nValor Total da Nota (R$)\n741,60\n*****\n0,00\n17.650,08\n18.540,00\n")    # SEI-070001/000702/2025
+VISUALIZADOR = ("Identificação da NFS-e\nChave de acesso\n330\nValor do Serviço\nR$\n60.808,30\nBase de Cálculo\nR$\n60.808,30\nAlíquota\n5,00\n%\nValor do ISSQN\nR$\n3.040,42\n"
+                "Retenção\n2 - Retido pelo Tomador\nTributação Federal\nPIS - Alíquota\n0,00\n%\nPIS - Valor do imposto\nR$\n395,25\nCOFINS - Alíquota\n0,00\n%\nCOFINS - Valor do imposto\n"
+                "R$\n1.824,25\nValor Retido IRRF\nR$\n2.918,80\nValor Retido CSLL\nR$\n608,08\nValor Retido CP\nR$\n6.688,91\n")               # SEI-030001/032232/2026, doc 130121675
+NACIONAL_V2 = ("Retenção do ISSQN\nRetido pelo Tomador\nBC ISSQN\nR$ 7.309,20\nAlíquota Aplicada\n2,00%\nISSQN Apurado\nR$ 146,18\nIRRF\nR$ -\nContribuição Previdenciária - Retida\nR$ -\n"
+               "PIS - Débito Apuração Própria\nR$ 120,60\nVALOR DA OPERAÇÃO / SERVIÇO\nR$ 7.309,20\nTotal das Retenções (ISSQN / Federais )\nR$ -\n"
+               "VALOR LÍQUIDO DA NFS-e\nR$ 7.163,02\n")                                                                                     # SEI-040002/004264/2026, doc 148035480
+GISS = ("NOTA FISCAL ELETRÔNICA DE SERVIÇOS\nRetenção de\nIRRF de 1,2% (R$ 245,59)\nPIS (R$)\nR$ 0,00\nCSLL (R$)\nR$ 0,00\nCOFINS (R$)\nR$ 0,00\nIR (R$)\nR$ 245,59\nINSS (R$)\nR$ 0,00\n"
+        "Valor do Serviço (R$)\nR$ 20.465,82\n(-) Retenções Federais\nR$ 245,59\n(-) ISSQN Retido\nR$ 0,00\n(=) Valor Líquido (R$)\nR$ 20.220,23\nBase de Cálculo\nR$ 20.465,82\n"
+        "(x) Alíquota (%)\n2,00\n(-) ISSQN Retido\n() Sim (X) Não\n(=) Valor do ISSQN (R$)\nR$ 409,32\n")                                      # SEI-030001/011369/2026, doc 130208186
+
+
+def test_rotulos_nota_sem_retencao_de_iss():
+    for texto, bruto, liq, comps in ((NFEI_CAXIAS, 13855.68, 12331.56, {"INSS": 1524.12}), (GESTAOISS, 18540.0, 17650.08, {"IRRF": 889.92}), (GISS, 20465.82, 20220.23, {"IRRF": 245.59})):
+        (n,) = D.extrair_nfs(texto)
+        assert (n["formato"], n["bruto"], n["liquido_nf"], n["iss_retido_tomador"], n["componentes"]) == ("rotulos", bruto, liq, False, comps)
+
+
+def test_rotulos_nota_com_iss_retido():
+    (v,), (n,) = D.extrair_nfs(VISUALIZADOR), D.extrair_nfs(NACIONAL_V2)
+    assert (v["bruto"], v["iss"], v["aliquota"], v["iss_retido_tomador"], v["liquido_nf"]) == (60808.30, 3040.42, 5.0, True, None)
+    assert v["componentes"] == {"IRRF": 2918.80, "CSLL": 608.08, "INSS": 6688.91}                                    # o PIS e a COFINS são os próprios da empresa
+    assert (n["bruto"], n["iss"], n["liquido_nf"], n["iss_retido_tomador"], n["componentes"]) == (7309.20, 146.18, 7163.02, True, {})
+
+
+def test_rotulos_nao_le_o_que_nao_fecha_nem_o_que_se_contradiz():
+    assert D.extrair_nfs(NACIONAL_V2.replace("7.163,02", "7.100,00")) == []                                         # líquido impresso não fecha
+    assert D.extrair_nfs(NACIONAL_V2.replace("146,18", "164,18")) == []                                             # base × alíquota não dá o ISS
+    assert D.extrair_nfs(NFEI_CAXIAS.replace("Número da nota", "O ISS desta NFS-e será RETIDO pelo Tomador\nNúmero da nota")) == []
+    assert [n["bruto"] for n in D.extrair_nfs(VISUALIZADOR + VISUALIZADOR.replace("60.808,30", "10.000,00").replace("3.040,42", "500,00"))] == [60808.30, 10000.0]
+
+
+def test_rotulos_valor_colado_base_reduzida_e_pergunta_do_formulario():
+    colado = NACIONAL_V2.replace("IRRF\nR$ -\nContribuição Previdenciária - Retida\nR$ -", "IRRF\nR$ 100,00\nTotal Deduções/Reduções\nContribuição Previdenciária - Retida\nR$ 50,00").replace("7.163,02", "7.013,02")
+    assert D.extrair_nfs(colado)[0]["componentes"] == {"INSS": 50.0, "IRRF": 100.0}                                # SEI-020001/000646/2026, documento 133 da árvore
+    reduzida = NACIONAL_V2.replace("SERVIÇO\nR$ 7.309,20", "SERVIÇO\nR$ 14.618,40").replace("7.163,02", "14.472,22")
+    assert D.extrair_nfs(reduzida)[0]["bruto"] == 14618.40                                                         # o material sai da base do ISS
+    pergunta = NFEI_CAXIAS.replace("Número da nota", "imposto retido pelo tomador?\nNão\nNúmero da nota")           # Paracambi, SEI-020001/000958/2025
+    assert D.extrair_nfs(pergunta)[0]["iss_retido_tomador"] is False
+
+
+def test_mesma_nota_em_duas_vias_conta_uma_vez(tmp_path):
+    """SEI-030001/032232/2026: a nota do portal (com número) e a do visualizador (sem número) são a mesma; duas numeradas de igual valor são duas."""
+    import json
+    (tmp_path / "texto").mkdir()
+    numerada = NACIONAL_V2.replace("Retenção do ISSQN", "Número da NFS-e 77\nRetenção do ISSQN", 1)
+    for ordem, esperado in (((numerada, NACIONAL_V2), 1), ((NACIONAL_V2, numerada), 1), ((numerada, numerada.replace("77", "78")), 2)):
+        docs = []
+        for i, texto in enumerate(ordem):
+            (tmp_path / "texto" / f"{i}.txt").write_text(texto, encoding="utf-8")
+            docs.append({"i": i, "titulo": f"Nota Fiscal - NF ({i})", "texto": f"texto/{i}.txt"})
+        (tmp_path / "manifest.json").write_text(json.dumps({"docs": docs}), encoding="utf-8")
+        assert len(D.ler_nfs_do_processo(tmp_path)[0]) == esperado

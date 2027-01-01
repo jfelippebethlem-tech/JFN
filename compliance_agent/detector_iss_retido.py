@@ -389,13 +389,94 @@ def _nacional(texto: str) -> list[dict]:
     return out
 
 
+# Leitor por RÓTULOS, para os municípios sem leitor próprio (Caxias NFeI, GestãoISS, GISS, São Paulo, Paracambi, visualizador da nacional). Cada sistema arruma
+# os campos de um jeito, mas todos imprimem rótulo e valor: uma fila de rótulos seguida de uma fila de valores casa na ordem. A prova continua sendo a conta.
+_ROTULOS = (
+    ("iss_ret", r"(?:VALOR\s+|VL\.?\s*)?ISS(?:QN)?\s+RETIDO(?:\s+PELO\s+TOMADOR)?"),
+    ("proprio", r"(?:PIS|COFINS)\s*-\s*(?:D[ÉE]BITO|AL[ÍI]QUOTA|VALOR\s+DO\s+IMPOSTO)[^\n]{0,30}"),        # contribuição da própria empresa, não retenção
+    ("PIS", r"(?<!/)\bPIS(?:/PASEP)?\b(?!\s*/)"), ("COFINS", r"(?<!/)\bCOFINS\b(?!\s*/)"), ("CSLL", r"(?<!/)\bCSLL\b|CONTRIBUI[ÇC][ÕO]ES\s+SOCIAIS\s*-\s*RETID[AO]S"),
+    ("INSS", r"\bINSS\b|RETIDO\s+CP\b|\bCP\s+RETIDO|CONTRIB(?:UI[ÇC][ÃA]O|\.)\s+PREVIDENCI[ÁA]RIA\s*-\s*RETIDA"), ("IRRF", r"\bIRRF\b|\bIR\b"),
+    ("OUTRAS", r"OUTRAS\s+RETEN[ÇC][ÕO]ES(?!\s*:?\s*\n\s*PIS)"),
+    ("bruto", r"(?:VALOR|VL\.?)\s+(?:TOTAL\s+)?D[AEO]S?\s+(?:OPERA[ÇC][ÃA]O\s*/\s*)?SERVI[ÇC]OS?|(?:VALOR|VL\.?)\s*SERVI[ÇC]OS|VALOR\s+(?:TOTAL|BRUTO)\s+DA\s+NOTA(?:\s+FISCAL)?|VALOR\s+DA\s+OPERA[ÇC][ÃA]O\s*/\s*SERVI[ÇC]O"),
+    ("liquido", r"(?:VALOR|VL\.?)\s+L[ÍI]QUIDO(?:\s+DA\s+N(?:FS-?E|OTA(?:\s+FISCAL)?))?"),
+    ("iss", r"(?:VALOR|VL\.?)\s+(?:DO\s+)?ISS(?:QN)?\b|ISSQN\s+APURADO|(?<!AL[ÍI]QUOTA )(?<!C[ÁA]LCULO )\bISS\b(?=\s*\(R)"),
+    ("x", r"DEDU[ÇC][ÕO]ES(?:\s+DA\s+BASE)?|DESC(?:ONTO|\.)\s*(?:IN)?COND(?:ICIONA(?:DO|L)|\.)|(?:BASE\s+DE\s+C[ÁA]LCULO|BC)(?:\s+(?:DO\s+)?ISS(?:QN)?)?|AL[ÍI]QUOTA(?:\s+(?:ISS|APLICADA))?"
+          r"|(?:TOTAL\s+DAS\s+)?RETEN[ÇC][ÕO]ES\s+FEDERAIS(?=[\s:()R$]*\d)|TOTAL\s+DAS\s+RETEN[ÇC][ÕO]ES|CR[ÉE]DITO|\bIPI\b"),
+)
+_RE_FICHA = re.compile("|".join(f"(?P<{n}>{r})" for n, r in _ROTULOS) + r"|(?P<valor>(?<![\d.,])(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2,4}(?![\d,])|\*{3,}|(?<=[\s$])-{1,3}(?=\s*(?:\n|$)))", re.I)
+_RE_CABECALHO = re.compile(r"(?=Identifica[çc][ãa]o\s+da\s+NFS-e\b)|(?=NOTA\s+FISCAL\s+(?:DE\s+SERVI[ÇC]OS\s+)?ELETR[ÔO]NICA)|(?=DANFSe\s+v)|(?=CHAVE\s+DE\s+ACESSO\s+DA\s+NFS-e\s*\n)", re.I)
+_RE_TOMADOR_RETEM = re.compile(r"(?<!ISSQN )(?<!ISS )(?<!imposto )Retido\s+pelo\s+Tomador\b(?!\s*\?)|ser[áa]\s+RETIDO\s+pelo\s+Tomador", re.I)
+_RE_TOMADOR_NAO_RETEM = re.compile(r"\(\s*\)\s*Sim\s*\(\s*X\s*\)\s*N[ãa]o|\bISS(?:QN)?\b[^\n]{0,20}\bN[ãa]o\s+Retido\b|ISS\s+A\s+RECOLHER", re.I)
+_FEDERAIS = ("PIS", "COFINS", "CSLL", "INSS", "IRRF", "OUTRAS")
+
+
+def _casar_rotulos(seg: str) -> dict[str, list[float | None]]:
+    """{rótulo: [valores]}: cada fila de k rótulos casa com os k primeiros valores seguintes; «*****» e «-» são None."""
+    out, fila, vals = defaultdict(list), [], []
+    fichas = [(m.lastgroup, m.group()) for m in _RE_FICHA.finditer(seg)] + [("fim", "")]
+    for tipo, s in fichas:
+        if tipo == "valor":
+            vals.append(_num(s) if s[0].isdigit() else None)
+            continue
+        if vals:
+            if len(vals) == 1:
+                fila = fila[-1:]                                            # valor solto é do rótulo que está colado nele
+            if fila and len(vals) >= len(fila):
+                for r, v in zip(fila, vals):
+                    out[r].append(v)
+            fila, vals = [], []
+        fila.append(tipo)
+    return out
+
+
+def _rotulos(texto: str) -> list[dict]:
+    out = []
+    for seg in _RE_CABECALHO.split(texto):
+        r = _casar_rotulos(seg)
+        zero = bool(r["iss_ret"]) and not any(r["iss_ret"])
+        pos = bool(_RE_TOMADOR_RETEM.search(seg)) or any(r["iss_ret"])
+        if pos == (zero or bool(_RE_TOMADOR_NAO_RETEM.search(seg))):       # calada ou contraditória
+            continue
+        comps = {k: v for k in _FEDERAIS if (v := next((x for x in reversed(r[k]) if x), None))}
+        vals = {_num(x) for x in re.findall(_MOEDA, seg)}
+        campo = {*r["iss"], *r["iss_ret"]}
+        conta = {c for c in _iss_do_bloco(seg) | _iss_por_campo(vals, campo) if c[2] >= 1} if pos else {(0.0, None, 0.0)}
+        conta = {c for c in conta if c[2] in campo} or conta
+        # só PIS, COFINS e CSLL podem sobrar da conta: alguns municípios imprimem ali a contribuição da própria empresa
+        subs = [s for k in range(len(comps), -1, -1) for s in itertools.combinations(comps, k) if not {"INSS", "IRRF", "OUTRAS"} & (set(comps) - set(s))]
+        fecha = {}
+        for base, aliq, iss in sorted(conta, key=lambda c: -c[0]):
+            for b in sorted({v for v in r["bruto"] if v and v > base} | ({base} if pos else set()), reverse=True):
+                achou = next(((q, s) for s in subs for q in vals if abs(b - sum(comps[c] for c in s) - iss - q) <= 0.011), None)
+                if achou and iss not in fecha:
+                    fecha[iss] = (b, aliq, *achou)
+        if len(fecha) == 1:
+            (iss, (bruto, aliq, liq, sub)), = fecha.items()
+            comps = {c: comps[c] for c in sub}
+        elif fecha or any(r["liquido"]) or re.search(r"L[ÍI]QUIDO[^\d]{0,40}" + _MOEDA, seg, re.I) or len({i for *_, i in conta}) != 1:
+            continue
+        else:                                                                                # a nota não imprime o líquido: só com o ISS no campo dele
+            base, aliq, iss = max(conta, key=lambda c: c[0])
+            bruto, liq = max([v for v in r["bruto"] if v] + [base]), None
+            if not bruto or (pos and iss not in campo):
+                continue
+        mn = re.search(r"N[úu]mero\s+da\s+(?:NFS-?e|Nota(?:\s+Fiscal)?)\s*:?\s*(\d+)\b", seg, re.I)
+        out.append(_nf("rotulos", mn.group(1).lstrip("0") if mn else None, bruto, iss or 0.0, aliq, pos, comps, liq, seg))
+    return out
+
+
+def _iss_por_campo(vals: set[float], campo: set) -> set[tuple[float, float, float]]:
+    """Alíquota sem «%» ao lado: só vale a conta que dá o ISS do próprio campo."""
+    return {(b, a, i) for i in campo if i for b in vals for a in vals if b > i and _iss_confere(b, a, i)}
+
+
 def extrair_nfs(texto: str) -> list[dict]:
     """NFs de serviço lidas e conferidas num texto. Formato que não fecha a própria conta não entra."""
     for f in (_danfse, _futurize, _issnet, _issnet2, _mage, _govbr, _nacional):
         r = f(texto)
         if r:
             return r
-    return _carioca(texto)
+    return _carioca(texto) or _rotulos(texto)
 
 
 # Prova de que o ISS foi RECOLHIDO por alguém (o prestador com guia própria, ou o Estado em PD de retenção): rebaixa a
@@ -562,7 +643,7 @@ def ler_nfs_do_processo(pasta: Path) -> tuple[list[dict], int, list[str]]:
         man = json.loads((pasta / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [], 0, []
-    vistos, nfs, nao_lidos = set(), [], 0
+    vistos, valores, sem_numero, nfs, nao_lidos = set(), set(), set(), [], 0
     for d in man.get("docs") or []:
         if not isinstance(d, dict) or not d.get("texto"):
             continue
@@ -579,9 +660,17 @@ def ler_nfs_do_processo(pasta: Path) -> tuple[list[dict], int, list[str]]:
             nao_lidos += 1
         for n in lidas:
             chave = (n["numero"], n["bruto"], n["iss"]) if n["numero"] else (None, n["bruto"], n["iss"])
-            if chave in vistos:
+            valor = (n["bruto"], n["iss"])
+            if chave in vistos or (not n["numero"] and valor in valores):
+                continue
+            if n["numero"] and valor in sem_numero:       # outra via da nota que já entrou sem número
+                sem_numero.discard(valor)
+                vistos.add(chave)
                 continue
             vistos.add(chave)
+            valores.add(valor)
+            if not n["numero"]:
+                sem_numero.add(valor)
             nfs.append({**n, "documento": f"{pasta.name}/{d['texto']}", "titulo_sei": str(d.get("titulo") or "")[:160]})
     provas: list[str] = []
     if any(n["iss_retido_tomador"] for n in nfs):
