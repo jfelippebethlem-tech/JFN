@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -205,7 +206,6 @@ def na_porta_legado(rel: str, bancos: list | None = None) -> dict | None:
     8/12/2026: 121 jobs do E7 iam à quarentena «original não está no disco e não há arquivamento» — o zelador da VM-2
     tinha guardado o PDF (índice vm2.db, hd2 ok), o OCR do it-campo leu da porta e o evento do OCR criou o E7, que só
     olhava o disco e o PG. Casa pelo sufixo `/<rel>` (integra_<tag>/NNN.pdf), o mesmo nome em qualquer raiz."""
-    import sqlite3
     if bancos is None:
         from compliance_agent import armazenamento as AR
         bancos = AR.indices_para([p for p in [AR.processo_de(rel)] if p])
@@ -233,7 +233,6 @@ def na_porta_pelo_indice(con, sha: str, bancos: list | None = None, md5: str | N
     24/12/2026: quando só resta a cópia do cache, casa pelo md5 do conteúdo (o nome em `conteudo/<md5>.pdf`, ou o do
     arquivo conferido aqui): 106 de 128 presos já estavam guardados, em pacote de outra pasta.
     `md5` conhecido: só ele vale (o nome `688.pdf` é outro documento em cada captura)."""
-    import sqlite3
     todos = [str(c) for _, c in BO.copias(con, sha)]
     caminhos = [c for c in todos if "/jfn-frio/" not in c]
     md5s = {Path(c).stem for c in todos if "/jfn-frio/conteudo/" in c}
@@ -333,6 +332,17 @@ def original_de_volta(porta: dict, sha: str) -> bool:
 
 
 def _handler(payload: dict, ctx: Contexto) -> Resultado:
+    """Índice da nuvem ocupado por outra gravação é espera, não falha do documento. 1º/01/2027: 178 documentos em 24 h gastaram
+    tentativa com «database is locked»; quem segura o índice por mais de 60 s não foi apurado."""
+    try:
+        return _arquivar(payload, ctx)
+    except sqlite3.OperationalError as e:
+        if "database is locked" not in str(e):
+            raise
+        raise Adiado(f"índice da nuvem ocupado por outra gravação em {ctx.no}") from e
+
+
+def _arquivar(payload: dict, ctx: Contexto) -> Resultado:
     processo, doc_id, sha = T.alvo_do(payload, ctx)
     raiz = Path(payload["raiz_texto"]) if payload.get("raiz_texto") else None
     apagar = payload.get("apagar", True) is not False
