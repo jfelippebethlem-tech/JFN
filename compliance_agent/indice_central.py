@@ -172,6 +172,9 @@ def recorte(maquina: str, processos=(), chaves=(), md5s=(), pg=None) -> Path | N
     os.close(fd)
     con = sqlite3.connect(nome)
     try:
+        # o arquivo é descartável: 1º/01/2027, no it-campo, esperar o disco a cada tabela custava de 0,07 a 5,1 s, três vezes por documento
+        con.execute("PRAGMA synchronous = OFF")
+        con.execute("PRAGMA journal_mode = MEMORY")
         con.executescript(A.ESQUEMA)
         for u, cs in unid:
             for tabela, linha in [("unidades", u), *(("copias", c) for c in cs)]:

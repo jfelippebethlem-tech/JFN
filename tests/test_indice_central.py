@@ -107,3 +107,19 @@ def test_o_que_uma_maquina_guarda_a_outra_acha_na_hora(pg, tmp_path):  # noqa: F
     I.publicar(vm3, "vm3", pg=con)
     assert con.execute("SELECT count(*) FROM guardado_membros").fetchone()[0] == 1
 
+
+
+@precisa_pg
+def test_o_recorte_descartavel_nao_espera_o_disco(pg, tmp_path, monkeypatch):  # noqa: F811
+    """1º/01/2027, it-campo: cada CREATE confirmava no disco, de 0,07 a 5,1 s por recorte e três recortes por documento."""
+    con, dito, abrir = pg[0] if isinstance(pg, tuple) else pg, [], sqlite3.connect
+
+    def rastreado(*a, **k):
+        c = abrir(*a, **k)
+        c.set_trace_callback(dito.append)
+        return c
+    for m in set(I.MAQUINAS) - {"itcampo"}:
+        con.execute("INSERT INTO guardado_unidades(maquina, chave, unidade, copias) VALUES (%s, %s, '{}', '[]')", (m, I.COMPLETO))
+    monkeypatch.setattr(I.sqlite3, "connect", rastreado)
+    assert I.recorte("itcampo", [P], pg=con)
+    assert dito[0] == "PRAGMA synchronous = OFF" and any("CREATE" in x.upper() for x in dito)
