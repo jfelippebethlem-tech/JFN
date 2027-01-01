@@ -2,8 +2,8 @@
 """Serviço encomendado sem contrato: o ofício manda a empresa seguir servindo e já garante a indenização por termo de ajuste de contas.
 
 ORIGEM (TACs da Fundação Saúde, 01/01/2027): SEI-080002/010765/2026, Nova Rodovia no HEAL: o ofício 199 (130248384), de 27/02/2026, requisita o serviço «garantindo-se a
-indenização por Termo de Ajuste de Contas, no período de 01 à 31 de março de 2026» e fala em «prestação ora autorizada»; 2026OB17533, R$ 1.098.322,64.
-Também SEI-080002/019031/2024, ofício 563 (79683255), de julho, para agosto/2024.
+indenização por Termo de Ajuste de Contas, no período de 01 à 31 de março de 2026» e fala em «prestação ora autorizada»; 2026OB17533, R$ 1.098.322,64 (médio: a captura não traz a assinatura).
+Forte: SEI-080002/019031/2024, ofício 563 (81748043), assinado em 30/07/2024 para agosto; 2024OB27725, R$ 957.373,45.
 
 POR QUE IMPORTA: a indenização é para o serviço que já aconteceu sem contrato. Aqui a falta de contrato foi decidida antes de o serviço começar, por quem podia contratar: é
 contratação verbal com preço a definir depois, e quem deu causa está escrito no ofício.
