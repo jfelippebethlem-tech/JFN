@@ -41,6 +41,7 @@ SOZINHO = 600          # segundos com um modelo só depois de faltar memória co
 PRAZO_CLIENTE = 300    # segundos: o `timeout` do pedido em `ocr_recorte.LeitorVLM._pedir`
 TURNO = 10         # segundos: até aqui, lotes prontos seguem na mesma vez da placa (cada vez espera as páginas em curso)
 LOTE = 16          # um a um a fila parou (24/12/2026): 3 s por recorte e todo documento esperando a vez; em lote, 0,8 s
+POR_IMAGEM = 0.26     # segundos de leitura por recorte (1º/01/2027: 14.383 em 3.713 s)
 LOTE_PRESO = 120       # segundos: lote normal leva até 15, com a carga do modelo até 60; preso, o processo sai e o systemd religa
 ESQUECIDO = PRAZO_CLIENTE + 120     # segundos sem ler nada, com pedido na fila
 LOTE_PX = 2_500_000   # pixels por passada. 28/12/2026: 16 recortes grandes (8 Mpx) faziam o GLM reservar 5,9 GB; com o leitor de
@@ -119,6 +120,11 @@ class Placa:
     def pausa(self) -> float:
         return max(PAUSA, self._custo)
 
+    def vale_trocar(self) -> float:
+        """Recortes do outro modelo que pagam a troca. 1º/01/2027, medido: 16 recortes (4 s) bastavam para uma troca de 15 s; 150
+        trocas em 4,8 h releram 456 GB, e o disco do nó passou 70% do tempo parado. Troca barata (2 s) continua em um lote."""
+        return max(LOTE, self._custo / POR_IMAGEM)
+
     def espera_max(self) -> float:
         """Até 4 trocas de espera, com folga para a troca, o lote em curso e a resposta caberem no prazo do cliente."""
         return max(ESPERA_MAX, min(4 * self._custo, PRAZO_CLIENTE - 2 * self._custo - 30))
@@ -134,7 +140,7 @@ class Placa:
                 do_outro = sum(len(p.dados) for p in self._fila if p.nome != self.nome)
                 if any(p.nome == self.nome for p in self._fila):
                     nome = self.nome
-                elif do_outro < LOTE and agora - self._uso < self.pausa():
+                elif do_outro < self.vale_trocar() and agora - self._uso < self.pausa():
                     return []
             lote, n = [], 0
             for p in [p for p in self._fila if p.nome == nome]:

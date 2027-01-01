@@ -169,6 +169,21 @@ def test_lote_cheio_do_outro_modelo_nao_espera_a_pausa():
     assert p.ler("a", [b"1"]) == ["a"] and p.ler("b", [b"1"] * S.LOTE) == ["b"] * S.LOTE
 
 
+@pytest.mark.parametrize("recortes,espera", [(S.LOTE, 15), (60, 0)])
+def test_troca_cara_so_com_trabalho_que_a_pague(recortes, espera):
+    """1º/01/2027: 16 recortes (4 s de leitura) pagavam 15 s de carga; 150 trocas em 4,8 h releram 456 GB do disco."""
+    agora = [0.0]
+
+    def carregar(n):
+        agora[0] += 15
+        return lambda ds: [n] * len(ds)
+    p = S.Placa(carregar, relogio=lambda: agora[0], dorme=lambda s: agora.__setitem__(0, agora[0] + 1))
+    p.ler("a", [b"1"])
+    antes = agora[0]
+    assert p.ler("b", [b"1"] * recortes) == ["b"] * recortes
+    assert agora[0] - antes - 15 == espera
+
+
 def test_imagem_ruim_so_derruba_o_pedido_dela():
     _, r, _ = _placa_ocupada([("a", [b"1"]), ("a", [b"ruim"]), ("a", [b"3"])])
     assert r[1] == ["a:1"] and r[2] == "imagem ruim" and r[3] == ["a:3"]
