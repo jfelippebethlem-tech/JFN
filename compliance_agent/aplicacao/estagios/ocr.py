@@ -929,6 +929,39 @@ def registrar(con, processo: str, doc_id: str, sha: str, ocr: dict, lateral: Pat
             "versao": VERSAO, "gravado": True}
 
 
+def ja_lido(con, sha: str) -> bool:
+    """Algum processo já tem este arquivo lido por esta versão: `reusar_documento` resolve sem o PDF."""
+    return con.execute("SELECT 1 FROM transformacao WHERE entrada_sha = %s AND tipo = %s AND versao_estagio = %s LIMIT 1",
+                       (sha, TIPO_TRANSFORMACAO, VERSAO)).fetchone() is not None
+
+
+def reusar_documento(con, processo: str, doc_id: str, sha: str, raiz: Path | None) -> tuple[dict, Path, str] | None:
+    """O MESMO arquivo (sha256) já lido em outro processo por esta versão: copia a leitura conferida, sem abrir o PDF nem
+    ocupar a placa. Medido em 01/01/2027: 494 mil das 2,1 milhões de páginas da fila eram cópia de outra da fila, e cada
+    cópia de 93 páginas tomava uma vaga por ~100 s (o reuso por imagem só vale depois de desenhar a página). Lateral
+    ausente ou com sha diferente do gravado no PG não serve: lê de novo."""
+    if not sha:
+        return None
+    for lateral, lateral_sha, saida in con.execute(
+            "SELECT parametros->>'lateral', parametros->>'lateral_sha', saida_sha FROM transformacao WHERE entrada_sha = %s "
+            "AND tipo = %s AND versao_estagio = %s AND NOT (processo = %s AND doc_id = %s) ORDER BY id DESC LIMIT 3",
+            (sha, TIPO_TRANSFORMACAO, VERSAO, processo, doc_id)).fetchall():
+        origem = T.lateral_local(lateral)
+        try:
+            lido = T.ler_lateral(origem) if origem else None
+        except T.TextoIndisponivel:
+            continue
+        if lido is None or lido[1] != lateral_sha:
+            continue
+        d = lido[0]
+        if d.get("entrada_sha") != sha or d.get("texto_sha") != saida or d.get("pendentes") or not d.get("alvo"):
+            continue
+        d.update(processo=processo, doc_id=doc_id)
+        lat = T.caminho_lateral(processo, doc_id, sha, "e5", raiz)
+        return d, lat, T.gravar_lateral(lat, d)
+    return None
+
+
 A_CAMINHO = "arquivo a caminho"
 A_CAMINHO_S = 1800          # se a busca antecipada não passar por ele até lá, o trabalho confere de novo
 
@@ -949,37 +982,42 @@ def _handler(payload: dict, ctx: Contexto) -> Resultado:
     raiz = Path(payload["raiz_texto"]) if payload.get("raiz_texto") else None
     con = T.conectar(payload.get("dsn"), payload.get("esquema"))
     try:
-        exigir_aqui(con, sha, payload, ctx.no)
-        pdf = localizar_pdf(con, processo, doc_id, sha, payload, ctx.no)
-        sha = sha or T.sha256_arquivo(pdf)                    # item legado: a versão é o arquivo achado
-        e4 = e4_do(con, processo, doc_id, sha, pdf, raiz)
-        if not any(pg["perfil"] == T.ESCANEADA for pg in e4["paginas"]):
-            # 3/12/2026: a fila LEGADA mandou ao E5 documento só com páginas nativas (24/h iam à quarentena). Sem página
-            # escaneada não há OCR a fazer: conclui como o E4 concluiria — `texto/sem_ocr` leva ao E7 (arquivar).
-            # 4/12/2026: vale para QUALQUER origem (evento do E4 de outra versão/nó também chegava aqui).
-            det = {"sha256": sha, **({"rel": str(payload["rel"])} if payload.get("rel") else {})}
-            return Resultado(efeito={"sem_escaneadas": True, "processo": processo, "doc_id": doc_id,
-                                     "entrada_sha": sha, "pdf": str(pdf), "versao": VERSAO},
-                             eventos=[{"fonte": "texto", "tipo": "sem_ocr", "chave": f"{processo}|{doc_id}",
-                                       "detalhe": det}])
-        principal, segundo = obter_executores(ctx.no)
-        cache = CacheImagem((raiz or T.raiz_texto()) / PASTA_DEDUP)
-        with rasterizacao_unica(ORCAMENTO_RASTER_E5) as ras:
-            ocr = ocr_documento(pdf, e4, principal, segundo, cache)
-        rasterizacao = ras.resumo()
-        cache_reusadas = ocr.pop("cache_reusadas")
-        lat = T.caminho_lateral(processo, doc_id, sha, "e5", raiz)
-        nat = {str(p["pagina"]): p.get("texto") or "" for p in e4["paginas"]}
-        lat_sha = T.gravar_lateral(lat, {"versao": VERSAO, "processo": processo, "doc_id": doc_id, "entrada_sha": sha,
-                                         "e4_texto_sha": e4.get("texto_sha"), "e4_implicito": e4["e4_implicito"],
-                                         "nativo": nat, "perfis": {str(p["pagina"]): p["perfil"]
-                                                                   for p in e4["paginas"]}, **ocr})
-        if ocr["pendentes"]:
-            # vazio NUNCA vira feito: nada no PG; o efeito falha e o job volta (ou vai à quarentena, visível)
-            ef = {"processo": processo, "doc_id": doc_id, "entrada_sha": sha, "texto_sha": ocr["texto_sha"],
-                  "pendentes": ocr["pendentes"], "lateral": str(lat), "gravado": False, "versao": VERSAO,
-                  **rasterizacao}
-            return Resultado(efeito=ef, eventos=[])
+        reuso = reusar_documento(con, processo, doc_id, sha, raiz)
+        if reuso:
+            ocr, lat, lat_sha = reuso
+            cache_reusadas, rasterizacao = len(ocr["paginas"]), {"documento_reusado": True}
+        else:
+            exigir_aqui(con, sha, payload, ctx.no)
+            pdf = localizar_pdf(con, processo, doc_id, sha, payload, ctx.no)
+            sha = sha or T.sha256_arquivo(pdf)                    # item legado: a versão é o arquivo achado
+            e4 = e4_do(con, processo, doc_id, sha, pdf, raiz)
+            if not any(pg["perfil"] == T.ESCANEADA for pg in e4["paginas"]):
+                # 3/12/2026: a fila LEGADA mandou ao E5 documento só com páginas nativas (24/h iam à quarentena). Sem página
+                # escaneada não há OCR a fazer: conclui como o E4 concluiria — `texto/sem_ocr` leva ao E7 (arquivar).
+                # 4/12/2026: vale para QUALQUER origem (evento do E4 de outra versão/nó também chegava aqui).
+                det = {"sha256": sha, **({"rel": str(payload["rel"])} if payload.get("rel") else {})}
+                return Resultado(efeito={"sem_escaneadas": True, "processo": processo, "doc_id": doc_id,
+                                         "entrada_sha": sha, "pdf": str(pdf), "versao": VERSAO},
+                                 eventos=[{"fonte": "texto", "tipo": "sem_ocr", "chave": f"{processo}|{doc_id}",
+                                           "detalhe": det}])
+            principal, segundo = obter_executores(ctx.no)
+            cache = CacheImagem((raiz or T.raiz_texto()) / PASTA_DEDUP)
+            with rasterizacao_unica(ORCAMENTO_RASTER_E5) as ras:
+                ocr = ocr_documento(pdf, e4, principal, segundo, cache)
+            rasterizacao = ras.resumo()
+            cache_reusadas = ocr.pop("cache_reusadas")
+            lat = T.caminho_lateral(processo, doc_id, sha, "e5", raiz)
+            nat = {str(p["pagina"]): p.get("texto") or "" for p in e4["paginas"]}
+            lat_sha = T.gravar_lateral(lat, {"versao": VERSAO, "processo": processo, "doc_id": doc_id, "entrada_sha": sha,
+                                             "e4_texto_sha": e4.get("texto_sha"), "e4_implicito": e4["e4_implicito"],
+                                             "nativo": nat, "perfis": {str(p["pagina"]): p["perfil"]
+                                                                       for p in e4["paginas"]}, **ocr})
+            if ocr["pendentes"]:
+                # vazio NUNCA vira feito: nada no PG; o efeito falha e o job volta (ou vai à quarentena, visível)
+                ef = {"processo": processo, "doc_id": doc_id, "entrada_sha": sha, "texto_sha": ocr["texto_sha"],
+                      "pendentes": ocr["pendentes"], "lateral": str(lat), "gravado": False, "versao": VERSAO,
+                      **rasterizacao}
+                return Resultado(efeito=ef, eventos=[])
         ef = registrar(con, processo, doc_id, sha, ocr, lat, lat_sha, ctx)
     finally:
         con.close()

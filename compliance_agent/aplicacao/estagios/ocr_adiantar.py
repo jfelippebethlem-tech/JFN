@@ -49,7 +49,7 @@ MARCA = f"%{O.A_CAMINHO}%"
 def adiantar(con, no: str, quantos: int, segundos: float, relogio=time.monotonic, abrir=None, paralelo: int = 1) -> dict:
     """`abrir` = uma conexão por braço (sem ele, um braço só, na `con`)."""
     fim = relogio() + segundos
-    conta = {"na_fila": 0, "ja_aqui": 0, "trazidos": 0, "falhas": 0}
+    conta = {"na_fila": 0, "ja_aqui": 0, "ja_lidos": 0, "trazidos": 0, "falhas": 0}
     grupos: dict[str, list] = {}
     vistos = set()
     for sql, par in ((_SQL_A_CAMINHO, (MARCA, no, quantos)), (_SQL, (no, quantos))):
@@ -64,6 +64,8 @@ def adiantar(con, no: str, quantos: int, segundos: float, relogio=time.monotonic
         veio = True
         if BO.neste_no(c, sha, T.A.RAIZ) is not None:
             conta["ja_aqui"] += 1
+        elif O.ja_lido(c, sha):                      # cópia de arquivo já lido: o estágio reusa a leitura, sem o PDF
+            conta["ja_lidos"] += 1
         else:
             try:
                 O.localizar_pdf(c, processo, doc_id, sha, payload, no)

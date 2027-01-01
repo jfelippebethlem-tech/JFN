@@ -21,8 +21,9 @@ class Con:
         return self._r
 
 
-def _preparar(monkeypatch, aqui=(), quebra=()):
+def _preparar(monkeypatch, aqui=(), quebra=(), lidos=()):
     buscados = []
+    monkeypatch.setattr(OA.O, "ja_lido", lambda con, sha: int(sha, 16) in lidos)
     monkeypatch.setattr(OA.BO, "neste_no", lambda con, sha, raiz: Path("x") if int(sha, 16) in aqui else None)
 
     def localizar(con, processo, doc_id, sha, payload, no):
@@ -38,7 +39,7 @@ def test_busca_so_o_que_falta_e_segue_depois_da_falha(monkeypatch):
     con = Con(5)
     c = OA.adiantar(con, "itcampo", 5, 60)
     assert buscados == ["sei:2", "sei:4"] and con.pedidos == [(OA.MARCA, "itcampo", 5), ("itcampo", 5)]
-    assert c == {"na_fila": 5, "ja_aqui": 2, "trazidos": 2, "falhas": 1}
+    assert c == {"na_fila": 5, "ja_aqui": 2, "ja_lidos": 0, "trazidos": 2, "falhas": 1}
     # o que veio volta já à fila; o que não veio volta marcado, e o estágio mostra o erro
     assert [v[0] for v in con.voltas] == ["{}", '{"buscar_na_vaga": true}', "{}", "{}", "{}"]
 
@@ -90,3 +91,11 @@ def test_um_braco_por_processo_cada_um_com_a_sua_conexao(monkeypatch):
         return abertas[-1]
     c = OA.adiantar(con, "itcampo", 5, 60, abrir=abrir, paralelo=2)
     assert c["trazidos"] == 4 and len(buscados) == 4 and len(abertas) == 2 and not con.voltas
+
+
+def test_copia_de_arquivo_ja_lido_volta_a_fila_sem_ser_buscada(monkeypatch):
+    buscados = _preparar(monkeypatch, lidos={1})
+    con = Con(3)
+    c = OA.adiantar(con, "itcampo", 10, 60)
+    assert c["ja_lidos"] == 1 and c["trazidos"] == 2 and "sei:1" not in str(buscados)
+    assert ("{}", "ocr:p|sei:1|x") in con.voltas

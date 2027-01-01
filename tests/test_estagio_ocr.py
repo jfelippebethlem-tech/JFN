@@ -4,6 +4,9 @@ inteiro e primeiro), VAZIO NÃO É FEITO (sem 2º motor: nada no PG e efeito fal
 `vazia_conferida`), erro de inferência é erro, bbox e motor@versão no lateral, idempotência no PG, escolha do
 executor (GPU só no it-campo; volta CPU) e a migração das filas legadas (plano puro + replay num esquema temporário
 do fluxo, idempotente, 0 perda). Executores FALSOS: nenhum OCR de verdade roda aqui."""
+import dataclasses
+from pathlib import Path
+
 import pytest
 
 from compliance_agent.aplicacao.estagios import ErroPermanente, estagio_de
@@ -181,6 +184,30 @@ def test_e5_refeito_com_lateral_novo_confere_e_folha_em_branco_nao_reprova(pg, t
     assert O._efeito({"dsn": DSN, "esquema": nome}, ctx("ocr", "sei:111", sha), r), r.efeito["conferencia"]
     con.execute("DELETE FROM versoes WHERE hash_de = 'texto' AND sha256 = %s", (r.efeito["texto_sha"],))
     assert not O._efeito({"dsn": DSN, "esquema": nome}, ctx("ocr", "sei:111", sha), r)
+
+
+@precisa_pg
+def test_e5_mesmo_arquivo_em_outro_processo_reusa_a_leitura(pg, tmp_path, monkeypatch):  # noqa: F811
+    """01/01/2027: 494 mil páginas da fila eram cópia de outra da própria fila. A cópia não abre o PDF nem usa a placa."""
+    con, nome = pg
+    pdf = pdf_de(tmp_path / "001.pdf", ["nativa", "escaneada"])
+    rodar_e4(nome, tmp_path, pdf)
+    sha = T.sha256_arquivo(pdf)
+    r1, ok = _e5(nome, tmp_path, pdf, sha, (Falso("rapidocr", {2: "CNPJ 11.222.333/0001-81 valor R$ 1.234,56"}), None), monkeypatch)
+    assert ok, r1.efeito["conferencia"]
+    motor = Falso("rapidocr", {2: "não deveria ler"})
+    monkeypatch.setattr(O, "obter_executores", lambda no: (motor, None))
+    monkeypatch.setattr(O, "localizar_pdf", lambda *a, **k: (_ for _ in ()).throw(AssertionError("abriu o PDF")))
+    pl = {"processo": "080007/019877/2022", "doc_id": "sei:999", "sha256": sha, "dsn": DSN, "esquema": nome, "raiz_texto": str(tmp_path / "texto")}
+    c = dataclasses.replace(ctx("ocr", "sei:999", sha, 9), chave=T.chave_job("ocr", "080007/019877/2022", "sei:999", sha))
+    r2 = O._handler(pl, c)
+    assert O._efeito(pl, c, r2), r2.efeito.get("conferencia")
+    assert motor.pedidas == [] and r2.efeito["documento_reusado"] and r2.efeito["texto_sha"] == r1.efeito["texto_sha"]
+    assert [e["tipo"] for e in r2.eventos] == ["texto_novo", "numero_ia"] and r2.eventos[0]["chave"] == "080007/019877/2022|sei:999"
+    # lateral de origem mexido (sha diferente do gravado no PG) não serve de fonte
+    Path(r1.efeito["lateral"]).write_text("{}", encoding="utf-8")
+    Path(r2.efeito["lateral"]).write_text("{}", encoding="utf-8")
+    assert O.reusar_documento(con, "010101/000001/2026", "sei:1", sha, tmp_path / "texto") is None
 
 
 @precisa_pg
@@ -551,6 +578,7 @@ def test_item_legado_so_nativo_conclui_sem_ocr_e_vai_ao_e7(monkeypatch, tmp_path
     monkeypatch.setattr(O, "obter_executores", lambda no: (_ for _ in ()).throw(AssertionError("não lê OCR")))
     pl = {"processo": PROC, "doc_id": "sei:1", "sha256": sha, "rel": "integra_x/001.pdf",
           "raiz_texto": str(tmp_path / "texto")}
+    monkeypatch.setattr(O, "reusar_documento", lambda *a: None)
     r = O._handler(pl, ctx("ocr", "sei:1", sha, 1))
     assert [(e["fonte"], e["tipo"], e["detalhe"]["rel"]) for e in r.eventos] == [("texto", "sem_ocr", "integra_x/001.pdf")]
     assert O.conferir(None, r.efeito)["ok"]
@@ -608,6 +636,7 @@ def test_evento_sem_pagina_escaneada_conclui_sem_ocr_qualquer_origem(monkeypatch
     monkeypatch.setattr(O.T, "conectar", lambda *a, **k: type("C", (), {"close": lambda s: None})())
     monkeypatch.setattr(O, "obter_executores", lambda no: (_ for _ in ()).throw(AssertionError("não lê OCR")))
     pl = {"processo": PROC, "doc_id": "sei:2", "sha256": sha, "raiz_texto": str(tmp_path / "texto")}
+    monkeypatch.setattr(O, "reusar_documento", lambda *a: None)
     r = O._handler(pl, ctx("ocr", "sei:2", sha, 1))
     assert [(e["tipo"], "rel" in e["detalhe"]) for e in r.eventos] == [("sem_ocr", False)]
 
