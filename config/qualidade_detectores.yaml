@@ -8275,6 +8275,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.agua_cobrada_pela_media:
+    modulo: compliance_agent/padroes/agua_cobrada_pela_media.py
+    simbolo: varrer
+    afirma: Conta de água cobrada pela média apesar de haver leitura, ou com o hidrômetro parado por três meses seguidos ou mais
+    fonte:
+    - data/sei_arquivo (contas de água)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago no processo)
+    grava: data/padroes/agua_cobrada_pela_media.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_agua_cobrada_pela_media.py::test_positivo_leitura_feita_e_conta_pela_media
+    controle_negativo: tests/test_padrao_agua_cobrada_pela_media.py::test_negativo_media_acertada_na_leitura_seguinte
+    hipoteses_inocentes:
+    - hipotese: Média acertada na leitura seguinte
+      excluida_por: compliance_agent/padroes/agua_cobrada_pela_media.py:_acertada
+    - hipotese: Tarifa mínima por economia
+      excluida_por: compliance_agent/padroes/agua_cobrada_pela_media.py:_acima
+    - hipotese: Aparelho trocado no mês
+      excluida_por: compliance_agent/padroes/agua_cobrada_pela_media.py:_acima
+    - hipotese: Segunda via da mesma conta
+      excluida_por: compliance_agent/padroes/agua_cobrada_pela_media.py:juntar
+    - hipotese: Outro hidrômetro na unidade, não mostrado na conta
+      excluida_por: null
+    - hipotese: Acesso ao hidrômetro impedido pelo próprio órgão
+      excluida_por: null
+    dominio: 'Processo com conta individual da Águas do Rio com leitura anterior e atual (compliance_agent/padroes/agua_cobrada_pela_media.py:contas)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/agua_cobrada_pela_media.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.atesto_assinado_depois_da_ob:
     modulo: compliance_agent/padroes/atesto_assinado_depois_da_ob.py
     simbolo: varrer

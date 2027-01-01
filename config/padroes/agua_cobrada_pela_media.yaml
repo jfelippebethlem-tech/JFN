@@ -1,0 +1,20 @@
+id: agua_cobrada_pela_media
+nome: Conta de água cobrada pela média com a leitura feita, ou com o hidrômetro parado por três meses
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-360017/000178/2026
+  caso: Polícia Civil × Águas do Rio, 56 m³ lidos e 1.264 m³ cobrados na conta de abril de 2026 (131327738)
+norma:
+  - "Lei 4.320/1964 art. 63, §1º, II (a liquidação apura a importância exata a pagar)"
+  - "Lei 14.133/2021 art. 117 (a fiscalização anota e manda corrigir a falha)"
+sinal: >
+  Conta individual da Águas do Rio. A: tipo «leitura normal», o hidrômetro andou e o cobrado é a média, acima de 1,2 vez o lido. B: tipo «média consumo» em três meses
+  seguidos ou mais com a mesma leitura. Forte: A em duas contas ou mais, somando R$ 10.000,00. Médio: A ou B de R$ 10.000,00 ou mais. Fraco: menos.
+explicacoes_inocentes:
+  - "Outro hidrômetro na unidade, não mostrado na conta"
+  - "Acerto em conta que não está nos autos"
+  - "Acesso ao hidrômetro impedido pelo próprio órgão"
+  - "Média acertada na leitura seguinte (excluído)"
+  - "Tarifa mínima por economia, aparelho trocado e segunda via (excluído)"
+controle_positivo: SEI-210001/017173/2025 — conta 129479525, 397 m³ lidos e 888 cobrados
+controle_negativo: SEI-030002/001009/2025 — média de março de 2025 descontada na leitura de abril
