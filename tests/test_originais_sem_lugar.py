@@ -21,6 +21,7 @@ def _versao(con, doc, sha, quando="now()"):
 @precisa_pg
 def test_lista_so_o_documento_sem_nenhuma_versao_guardada(pg):  # noqa: F811
     con, _ = pg
+    con.execute("CREATE TABLE IF NOT EXISTS arquivamento (processo text, doc_id text, sha256 text)")
     con.execute("INSERT INTO documentos(processo, doc_id, visto_em) SELECT '1/2/2026', x, now() FROM unnest(ARRAY['sei:1','sei:2','sei:3']) x")
     _versao(con, "sei:1", "a" * 64)                                     # sem lugar
     _versao(con, "sei:2", "b" * 64, "now() - interval '1 day'")         # antiga sem lugar, mas a nova está guardada
