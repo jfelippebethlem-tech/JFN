@@ -123,23 +123,32 @@ def adiantar_fatos(con, contratados, chave) -> int:
 
 
 FALTA_POUCO = ((20, 28), (100, 31), (500, 32), (3000, 34))      # textos e páginas que faltam ao processo → prioridade do que falta
+# 1º/01/2027 (medido): juntar os processos da frente com a fila lia o 1,6 milhão de tarefas à espera, 84 s por faixa e 10% do tempo do
+# banco. O LATERAL com limite obriga a ir processo a processo pelo índice.
 _SQL_MONTANTE = """WITH f AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'
-        AND prioridade <= %(topo)s),
-    g AS MATERIALIZED (SELECT f.p FROM f JOIN jobs j ON j.payload->>'processo' = f.p WHERE j.estado = 'fila'
-        AND j.tipo = ANY(%(tipos)s) GROUP BY 1 HAVING sum(GREATEST(1, COALESCE((j.payload->>'paginas_ocr')::int, 1))) BETWEEN %(de)s AND %(ate)s),
-    l AS (SELECT j.id FROM g JOIN jobs j ON j.payload->>'processo' = g.p WHERE j.estado = 'fila' AND j.tipo = ANY(%(tipos)s)
-        AND j.prioridade > %(pr)s ORDER BY j.id FOR UPDATE OF j SKIP LOCKED)
-    UPDATE jobs SET prioridade = %(pr)s WHERE id IN (SELECT id FROM l)"""
+        AND prioridade <= %s)
+    SELECT f.p, x.n FROM f CROSS JOIN LATERAL (SELECT sum(GREATEST(1, COALESCE((j.payload->>'paginas_ocr')::int, 1))) AS n FROM (
+        SELECT payload FROM jobs WHERE estado = 'fila' AND payload->>'processo' = f.p AND tipo = ANY(%s) LIMIT %s) j) x WHERE x.n > 0"""
+_SQL_SOBE = """UPDATE jobs SET prioridade = %(pr)s WHERE id IN (SELECT id FROM jobs WHERE estado = 'fila' AND tipo = ANY(%(tipos)s)
+    AND payload->>'processo' = ANY(%(procs)s) AND prioridade > %(pr)s ORDER BY id FOR UPDATE SKIP LOCKED)"""
+
+
+_SQL_DA_PERICIA = """WITH d AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'periciar' AND estado = 'fila')
+    SELECT x.id, d.p, x.disponivel_em FROM d CROSS JOIN LATERAL (SELECT id, disponivel_em FROM jobs WHERE estado = 'fila'
+        AND payload->>'processo' = d.p AND tipo = %s AND disponivel_em <= now() LIMIT 1000000) x"""
 
 
 def adiantar_o_que_falta(con) -> int:
     """28/12/2026: 154 leituras da frente voltaram da porta porque o texto delas estava no fim de 800 mil. O que falta ao processo
     adiantado sobe junto, primeiro o de quem falta pouco; acima de 3.000 (texto conta 1; OCR, as páginas) espera a vez."""
-    n, de = 0, 1
-    for ate, pr in FALTA_POUCO:
-        with con.transaction():
-            n += con.execute(_SQL_MONTANTE, {"topo": FAIXAS_FATOS[-1][1], "tipos": list(MONTANTE), "de": de, "ate": ate, "pr": pr}).rowcount
-        de = ate + 1
+    faixas: dict[int, list[str]] = {}
+    for proc, falta in con.execute(_SQL_MONTANTE, (FAIXAS_FATOS[-1][1], list(MONTANTE), FALTA_POUCO[-1][0] + 1)).fetchall():
+        if pr := next((pr for ate, pr in FALTA_POUCO if falta <= ate), None):
+            faixas.setdefault(pr, []).append(proc)
+    n = 0
+    for pr, procs in sorted(faixas.items()):
+        for i in range(0, len(procs), 20):
+            n += con.execute(_SQL_SOBE, {"pr": pr, "tipos": list(MONTANTE), "procs": procs[i:i + 20]}).rowcount
     return n
 
 
@@ -178,11 +187,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"texto e OCR: {adiantar_o_que_falta(con)} peças que faltam a esses processos passam à frente")
         for tipo in TIPOS + MONTANTE:
             so_da_pericia = tipo in MONTANTE
-            rs = con.execute("SELECT id, payload->>'processo', disponivel_em FROM jobs j WHERE tipo = %s AND estado = 'fila' "
-                             "AND disponivel_em <= now()" + (
-                                 " AND EXISTS (SELECT 1 FROM jobs d WHERE d.tipo = 'periciar' AND d.estado = 'fila' "
-                                 "AND d.payload->>'processo' = j.payload->>'processo')" if so_da_pericia else ""),
-                             (tipo,)).fetchall()
+            rs = con.execute(_SQL_DA_PERICIA if so_da_pericia else "SELECT id, payload->>'processo', disponivel_em FROM jobs WHERE "
+                             "tipo = %s AND estado = 'fila' AND disponivel_em <= now()", (tipo,)).fetchall()
             if not rs:
                 print(f"{tipo}: nada elegível"); continue
             procs = sorted({r[1] for r in rs if r[1]})

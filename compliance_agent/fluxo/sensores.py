@@ -546,21 +546,22 @@ def g_fila(ctx: Ctx) -> list[Leitura]:
     return out
 
 
-_SQL_PERCENTIS = ("SELECT {grupo} count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY e), "
+# o total e os tipos na mesma leitura: duas ordenações da fila inteira a cada ciclo eram 37 GB de temporário em 3 dias (1º/01/2027)
+_SQL_PERCENTIS = ("SELECT tipo, count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY e), "
                   "percentile_cont(0.95) WITHIN GROUP (ORDER BY e) FROM (SELECT tipo, extract(epoch FROM now() - "
-                  "disponivel_em) AS e FROM jobs WHERE estado = 'fila' AND disponivel_em <= now()) x {por}")
+                  "disponivel_em) AS e FROM jobs WHERE estado = 'fila' AND disponivel_em <= now()) x "
+                  "GROUP BY GROUPING SETS ((), (tipo)) ORDER BY grouping(tipo) DESC, 4 DESC LIMIT 51")
 
 
 def _percentis_espera(c) -> list[Leitura]:
     """Espera dos jobs ELEGÍVEIS (now − disponivel_em): p50/p95 global (o p95 tem SLO) e por tipo (detalhe). Fila
     vazia = espera 0 MEDIDA (ninguém esperando), com `fila_vazia` — não é ausência de medida."""
-    n, p50, p95 = c.execute(_SQL_PERCENTIS.format(grupo="", por="")).fetchone()
+    (_, n, p50, p95), *por_tipo = c.execute(_SQL_PERCENTIS).fetchall()
     vazia = {"fila_vazia": True} if not n else {}
     out = [Leitura("fila.espera_p95_s", round(float(p95 or 0), 1), rotulos={"jobs": int(n or 0), **vazia}),
            Leitura("fila.espera_p50_s", round(float(p50 or 0), 1),
                    rotulos={"detalhe_de": "fila.espera_p95_s", "jobs": int(n or 0), **vazia})]
-    for tipo, k, q50, q95 in c.execute(_SQL_PERCENTIS.format(grupo="tipo,", por="GROUP BY tipo ORDER BY 4 DESC "
-                                                                                  "LIMIT 50")):
+    for tipo, k, q50, q95 in por_tipo:
         rot = {"detalhe_de": "fila.espera_p95_s", "tipo": tipo, "jobs": k}
         out += [Leitura("fila.espera_p50_s.por_tipo", round(float(q50), 1), rotulos=rot),
                 Leitura("fila.espera_p95_s.por_tipo", round(float(q95), 1), rotulos=rot)]

@@ -59,3 +59,43 @@ def test_negativo_periodo_corrente_decreto_repasse_e_tac():
     assert periodo_ja_encerrado(_ne("Competência janeiro de 2026", natureza="334041")) is None
     assert periodo_ja_encerrado(_ne("Competência janeiro de 2026", emissao="10/22/26")) is None
     assert achado_do_periodo("x", {"2026NE1": {"data": "2026-02-10", "reforco": True, "doc": 1, "titulo": "NE", "periodo": None}}, "autos") is None
+
+
+def test_processo_que_nao_mudou_nao_e_relido(tmp_path, monkeypatch):
+    """1º/01/2027: 55 min por rodada relendo 2 milhões de textos iguais."""
+    from pathlib import Path
+
+    from compliance_agent.padroes import despesa_sem_previo_empenho as D
+    monkeypatch.setattr(D.C, "ARQUIVO", tmp_path / "arq")
+    monkeypatch.setattr(D.C, "CACHE", tmp_path / "cache")
+    pasta = tmp_path / "arq" / "T" / "texto"
+    pasta.mkdir(parents=True)
+    (pasta / "1.txt").write_text("despesa sem prévio empenho", encoding="utf-8")
+    (pasta / "2.txt").write_text("nada aqui", encoding="utf-8")
+    lidos, ler = [], Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda p: lidos.append(p.name) or ler(p))
+    vistos = {}
+
+    def roda():
+        lidos.clear()
+        return [a.name for a, _ in D.com_a_frase("T", vistos)], sorted(lidos)
+    assert roda() == (["1.txt"], ["1.txt", "2.txt"])
+    assert roda() == (["1.txt"], ["1.txt"])                                  # só o que tem a frase, para achar o trecho
+    (pasta / "2.txt").write_text("executada sem prévio empenho", encoding="utf-8")
+    assert roda() == (["1.txt", "2.txt"], ["1.txt", "2.txt"])                # mudou: relê
+    assert D.com_a_frase("SEM_PASTA", vistos) == []
+
+
+def test_arquivo_ilegivel_nao_vira_sem_a_frase(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from compliance_agent.padroes import despesa_sem_previo_empenho as D
+    monkeypatch.setattr(D.C, "ARQUIVO", tmp_path / "arq")
+    monkeypatch.setattr(D.C, "CACHE", tmp_path / "cache")
+    (tmp_path / "cache" / "integra_T").mkdir(parents=True)
+    (tmp_path / "cache" / "integra_T" / "1.txt").write_text("sem prévio empenho", encoding="utf-8")
+    vistos = {}
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_bytes", lambda p: (_ for _ in ()).throw(OSError("disco")))
+        assert D.com_a_frase("T", vistos) == [] and not vistos
+    assert len(D.com_a_frase("T", vistos)) == 1

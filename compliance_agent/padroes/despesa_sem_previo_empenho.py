@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import hashlib
+import json
+import os
 import re
 from pathlib import Path
 
@@ -128,10 +131,48 @@ def confissoes(texto: str) -> list[str]:
     return out
 
 
-def _arquivos_de(tag: str):
-    for base in (C.ARQUIVO / tag / "texto", C.CACHE / f"integra_{tag}"):
-        if base.is_dir():
-            yield from base.glob("*.txt")
+# 1º/01/2027, it-campo: 148 de 170 s eram reler 2 milhões de textos que não mudaram (55 min por rodada; com o disco ocupado, estourava o
+# prazo de todas as regras). Fica anotado, por processo, quais arquivos têm a frase; só relê se nome, tamanho ou data de algum mudou.
+VISTOS = C.RAIZ / "data" / "padroes" / "_previo_empenho_vistos.json"
+GRAVAR_A_CADA = 2000
+
+
+def _pastas_de(tag: str) -> tuple[Path, Path]:
+    return C.ARQUIVO / tag / "texto", C.CACHE / f"integra_{tag}"
+
+
+def com_a_frase(tag: str, vistos: dict) -> list[tuple[Path, bytes]]:
+    """[(arquivo, conteúdo)] dos .txt do processo que falam em prévio empenho; `vistos` = {tag: [assinatura, [pasta/arquivo]]}."""
+    pastas, ha = _pastas_de(tag), []
+    for n, base in enumerate(pastas):
+        try:
+            with os.scandir(base) as it:
+                ha += [(n, e.name, (x := e.stat()).st_size, x.st_mtime_ns) for e in it if e.name.endswith(".txt")]
+        except FileNotFoundError:
+            continue
+    ha.sort()
+    assinatura = hashlib.sha1(repr((_PRE.pattern, ha)).encode()).hexdigest()
+    sabe = vistos.get(tag)
+    alvo = sabe[1] if sabe and sabe[0] == assinatura else [[n, nome] for n, nome, _, _ in ha]
+    out, leu = [], True
+    for n, nome in alvo:
+        try:
+            b = (pastas[n] / nome).read_bytes()
+        except OSError:                                            # não lido não é «sem a frase»: o processo fica fora da memória
+            leu = False
+            continue
+        if _PRE.search(b):
+            out.append((n, nome, b))
+    if leu:
+        vistos[tag] = [assinatura, [[n, nome] for n, nome, _ in out]]
+    return [(pastas[n] / nome, b) for n, nome, b in out]
+
+
+def _gravar_vistos(vistos: dict) -> None:
+    VISTOS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = VISTOS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(vistos), encoding="utf-8")
+    tmp.replace(VISTOS)
 
 
 def _doc_do_arquivo(docs: list[dict], arq: Path) -> dict | None:
@@ -219,16 +260,13 @@ def varrer(limite: int | None = None) -> dict:
     funil = {"processos": len(idx), "com_frase_previo_empenho": 0, "confissao": 0, "normativo_descartado": 0,
              "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "ne_original_posterior_a_nf": 0}
     cob = {"nota": "(a) varre todo .txt do processo (arquivo + cache); (b) só processos com NF e NE ORIGINAL juntadas"}
-    achados = []
-    for tag, p in idx.items():
+    achados, vistos = [], C._ler_json(VISTOS) or {}
+    for i, (tag, p) in enumerate(idx.items(), 1):
         prova_a, docs_a = [], set()
-        for arq in _arquivos_de(tag):
-            try:
-                b = arq.read_bytes()
-            except OSError:
-                continue
-            if not _PRE.search(b):
-                continue
+        achou = com_a_frase(tag, vistos)
+        if i % GRAVAR_A_CADA == 0 or i == len(idx):                # cortada pelo prazo, a próxima rodada continua daqui
+            _gravar_vistos(vistos)
+        for arq, b in achou:
             funil["com_frase_previo_empenho"] += 1
             d = _doc_do_arquivo(p["docs"], arq)
             if d is not None and d.get("alheio"):
