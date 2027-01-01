@@ -1,0 +1,19 @@
+id: medicao_acima_da_ordem_de_servico
+nome: Medição acumulada acima do valor da ordem de serviço
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-270006/016375/2026
+  caso: Corpo de Bombeiros, OS 064/2025 de R$ 1.602.875,60 com R$ 2.016.141,91 medidos na 8ª medição (125,78%)
+norma:
+  - "Lei 14.133/2021 arts. 132 e 140"
+  - "Lei 8.666/1993 art. 60, parágrafo único"
+  - "Lei 4.320/1964 art. 63"
+sinal: >
+  Na linha do valor total da ordem de serviço, o acumulado passa do valor da ordem (e do valor revisto, se houver) e o percentual impresso confirma a conta. Forte: excesso de
+  R$ 50.000,00 ou mais, com OB paga e sem aditivo entre os títulos. Médio: excesso de R$ 10.000,00 ou mais. Fraco: menos.
+explicacoes_inocentes:
+  - "Ordem de serviço ampliada em outro processo"
+  - "Estorno do excesso em medição posterior"
+  - "Acumulado dentro do valor revisto da ordem (excluído)"
+controle_positivo: SEI-270006/016375/2026 — 133622808
+controle_negativo: SEI-270006/001698/2024 — 100,74% da ordem original, dentro da revista

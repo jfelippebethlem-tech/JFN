@@ -8345,6 +8345,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.medicao_acima_da_ordem_de_servico:
+    modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
+    simbolo: varrer
+    afirma: Planilha de medição cujo acumulado passa do valor da ordem de serviço, confirmado pelo percentual impresso
+    fonte:
+    - data/sei_arquivo (planilhas de medição do Corpo de Bombeiros)
+    - compliance.db/ob_orcamentaria_siafe (credor e valor pago no processo)
+    grava: data/padroes/medicao_acima_da_ordem_de_servico.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_medicao_acima_da_ordem_de_servico.py::test_positivo_acumulado_passa_da_ordem_de_servico
+    controle_negativo: tests/test_padrao_medicao_acima_da_ordem_de_servico.py::test_negativo_dentro_da_ordem_ou_da_ordem_revista
+    hipoteses_inocentes:
+    - hipotese: Acumulado dentro do valor revisto da ordem
+      excluida_por: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py:ler
+    - hipotese: Número lido partido
+      excluida_por: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py:ler
+    - hipotese: Aditivo ou apostila no processo
+      excluida_por: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py:grau
+    - hipotese: Ordem de serviço ampliada em outro processo
+      excluida_por: null
+    - hipotese: Estorno em medição posterior
+      excluida_por: null
+    dominio: 'Processo com planilha que traz a linha do valor total da ordem de serviço (compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py:ler)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/medicao_acima_da_ordem_de_servico.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.encargo_patronal_cobrado_sem_recolher:
     modulo: compliance_agent/padroes/encargo_patronal_cobrado_sem_recolher.py
     simbolo: varrer
