@@ -838,6 +838,16 @@ rotinas:
     nos: [itcampo]
     timeout_s: 21600
     efeito: {descricao: 'linha de resultado: por leitor, versões, notas antes e depois e o que foi trocado, recusado ou voltou', log_contem: 'atualizar_ocr: '}
+  novidades:
+    estagio: E17
+    descricao: 'Radar SEMANAL de modelos, repositórios e programas abertos que ainda não usamos (dono 1º/01/2027: «Ve se ha modelos melhores tambem com certa regularidade. Ou mesmo novos gits e programas»): consulta pública, sem IA e sem instalar nada; escreve a nota radar-modelos-e-programas do vault'
+    comando: ['{py}', -m, tools.novidades]
+    agenda:
+    - {cron: '20 6 * * 0'}
+    origem: [dono-01-01-2027-radar]
+    nos: [vm1]
+    timeout_s: 900
+    efeito: {descricao: 'linha de resultado: candidatos novos, quantos listados e as fontes que falharam', log_contem: 'novidades: '}
   atualizar_dependencias:
     estagio: E17
     descricao: 'Atualização SEMANAL das bibliotecas Python: refaz as travas com o que já tem 7 dias de publicado e só publica se a suíte passar no portão, já com as versões novas (dono 24/12/2026: «sempre temos que buscar atualizações de tudo que usamos e fazer automaticamente»)'
