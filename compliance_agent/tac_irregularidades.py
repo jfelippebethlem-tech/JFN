@@ -612,7 +612,7 @@ def preco_acima_do_contrato(con: sqlite3.Connection, ts: list[dict]) -> list[dic
     return [_achado("acima_do_contrato", [t for _, t in g], sum(d for d, _ in g),
                     f"{len(g)} termos custaram em média {_moeda(sum(t['valor'] for _, t in g) / len(g))} por mês; o contrato {c[3]} ({_ate(c[4], 50)}, {c[0]:%d/%m/%Y} a "
                     f"{c[1]:%d/%m/%Y}), do mesmo serviço na mesma unidade, sai por {_moeda(c[2])}.",
-                    "Comparar os postos do termo com os do contrato: se a quantidade é a mesma, a diferença é sobrepreço; se não é, falta quem autorizou o acréscimo.")
+                    "Comparar os postos do termo com os do contrato: se a quantidade é a mesma, a diferença é indício de sobrepreço; se não é, falta quem autorizou o acréscimo.")
             for (c, _), g in grupos.items() if len({t["periodo"] for _, t in g}) >= 2]
 
 

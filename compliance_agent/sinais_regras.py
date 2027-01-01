@@ -24,7 +24,7 @@ MAX_POR_REGRA = 3               # a mesma regra repetida no processo: os mais fo
 MAX_SINAIS = 12                # o prompt leva até 30 no total, com os do E10
 _FORCA = {"forte": 3, "medio": 2, "médio": 2, "fraco": 1}
 # Só dizem que houve termo de ajuste: não contam como «a regra já cobre este caso» nem adiantam a perícia (o grave já está provado)
-SO_TAC = ("pago_por_tac", "tac_em_curso")
+SO_TAC = ("pago_por_tac", "tac_em_curso", "tac_encomendado")
 _RX_PROC = re.compile(r"\d{6}/\d{6}/\d{4}")
 _RX_INOCENTE = re.compile(r"\binocentes?\b[^:]{0,40}:\s*(.+)", re.I | re.S)
 DDL = """CREATE TABLE IF NOT EXISTS {t}(
