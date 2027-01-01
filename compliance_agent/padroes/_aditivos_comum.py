@@ -363,6 +363,11 @@ def _sem_fim(n: int) -> str:
 
 
 RE_PCT_ACRESCIMO = re.compile(r"acr[ée]scimo(?!\s+de\s+valor)" + _sem_fim(400) + r"percentual\s+de\s+" + _N, re.I)
+# «Acréscimo … perfazendo o valor de R$ 35.599.432,94 … equivalente a 47,554 % do valor inicial atualizado do Contrato» (SECID, 510001/000907/2026, lido em 01/01/2027)
+RE_PCT_DO_VALOR = re.compile(r"(?:equivale(?:nte|ndo)?s?|correspond(?:e|ente|endo)s?|representa(?:ndo)?|perfaz(?:endo)?|percentual|acr[ée]scimo|consistente)"
+                             r"(?:\s+(?:a|ao|de|em|aproximadamente|cerca|percentual|um|total|contratual)){0,5}\s+" + _N + r"\s*(?:\([^()]{3,120}\)\s*)?"
+                             r"(?:,\s*)?(?:do|sobre\s+o)\s+valor\s+(?:inicial|original|global|total|contratual|do\s+contrato)", re.I)
+_RE_SENTIDO = re.compile(r"acr[ée]scimo|acrescid|supress[ãa]o|suprimid|redu[çc][ãa]o|decr[ée]scimo|exclus[õoã]", re.I)
 RE_PCT_SUPRESSAO = re.compile(r"(?:supress[ãa]o|redu[çc][ãa]o)" + _sem_fim(200) + r"percentual\s+de\s+" + _N, re.I)
 RE_VALOR_TERMO = re.compile(r"(?:d[áa]-se\s+ao\s+(?:presente\s+)?termo\s+aditivo\s+o\s+valor(?:\s+total)?\s+de|"
                             r"pagar\s+a\s+quantia\s+total\s+de)\s*R\$\s*([\d.]{1,15},\d{2})", re.I)
@@ -440,7 +445,12 @@ def declaracoes_de_acrescimo(texto: str) -> list[dict]:
     pos}. Só no corpo (não extrato do DOERJ). Termo compilado (1º ao 5º TA numa peça) devolve um item por termo."""
     texto = sem_rodape(texto)
     out = []
-    for m in RE_PCT_ACRESCIMO.finditer(texto):
+    achados = list(RE_PCT_ACRESCIMO.finditer(texto))
+    for m in RE_PCT_DO_VALOR.finditer(texto):              # a outra redação, só onde a primeira não leu o mesmo número
+        sentido = _RE_SENTIDO.findall(texto[max(0, m.start() - 700): m.start(1)])
+        if sentido and sentido[-1].lower().startswith("acr") and all(a.group(1) != m.group(1) for a in achados):
+            achados.append(m)
+    for m in sorted(achados, key=lambda x: x.start()):
         if not no_corpo(texto, m.start()):
             continue
         # "O somatório do acréscimo de itens existentes e novos corresponde ao percentual de 17,78%" (Hydra
@@ -496,6 +506,9 @@ def declaracoes_do_processo(termos: list[tuple[dict, str]]) -> dict[str, list[di
                 grupo.append({**x, "doc": d["i"], "titulo": d["titulo"], "fonte": d["fonte"]})
             elif not igual["data"] and x["data"]:
                 igual.update({**x, "doc": d["i"], "titulo": d["titulo"], "fonte": d["fonte"]})
+    for c, g in por.items():           # o total escrito ao lado das parcelas não se soma a elas (170002/001894/2023: 1,88% + 32,69% = 34,57%)
+        if len(g) >= 3 and (m := max(g, key=lambda x: x["pct"])) and abs(sum(x["pct"] for x in g) - 2 * m["pct"]) <= 0.02:
+            g.remove(m)
     return {c: sorted(g, key=lambda x: (x["data"] or "9999", x["doc"])) for c, g in por.items()}
 
 

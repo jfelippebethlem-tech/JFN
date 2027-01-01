@@ -13,6 +13,8 @@ Acórdão 749/2010-Plenário): compensar acréscimo com supressão para caber no
 SINAL: soma das declarações DISTINTAS de "acréscimo ... percentual de X%" nos termos aditivos do processo, por
 contrato aditado. GRAU: forte = soma bruta acima do teto; medio = soma dentro de [teto − 1 p.p., teto] (encostado:
 indício de cálculo ajustado ao limite, não prova); fraco = nunca emitido.
+LEITURA (01/01/2027): «equivalente a 47,554 % do valor inicial atualizado» não era lido; 420 → 481 processos, nenhum perdido. Três contratos de recuperação de
+pavimentação da mesma secretaria (510001/000848, 000864 e 001016/2026) com 47,47%, 47,50% e 47,55%, R$ 66.255.321,56 acrescidos, sob teto de 25%.
 EXPLICAÇÕES INOCENTES: percentuais sobre bases diferentes (cada termo mede sobre o valor inicial atualizado da sua
 data — a soma é aproximação); termo de reajuste que fala em "acréscimo" (excluído: janela com reajuste/IPCA/INCC/
 repactuação); o mesmo termo repetido em várias peças (deduplicado por percentual+data).

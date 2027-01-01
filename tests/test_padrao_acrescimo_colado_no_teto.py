@@ -64,3 +64,26 @@ def test_mesmo_termo_com_e_sem_data_conta_uma_vez():
 def test_reforma_possivel_rebaixa_para_medio():
     v = avaliar([{"pct": 47.18, "trecho": "acréscimo"}], "adequação e modernização dos complexos esportivos")
     assert v["grau"] == "medio" and "50%" in v["motivo"]
+
+
+SECID = ("Termo Aditivo ao Contrato nº 36/2025, RECUPERAÇÃO DE PAVIMENTAÇÃO ASFÁLTICA. CLÁUSULA PRIMEIRA 1.1.1 Acréscimo qualitativo e quantitativo consistente em 38,068 % de "
+         "itens novos equivalente a R$ 28.498.166,25 e 9,486% de itens acrescidos equivalente a R$ 7.101.266,69, perfazendo o valor de R$ 35.599.432,94 (trinta e cinco "
+         "milhões) equivalente a 47,554 % do valor inicial atualizado do Contrato. 1.1.2 Supressão quantitativa consistente em -4,090% do valor inicial atualizado do Contrato")
+
+
+def test_acrescimo_equivalente_a_x_do_valor_inicial():
+    """510001/000907/2026, lido no original: R$ 35,6 milhões de acréscimo que a leitura por «percentual de» não via."""
+    d = declaracoes_de_acrescimo(SECID)
+    assert [x["pct"] for x in d] == [47.554]
+    assert avaliar(d, SECID)["grau"] == "forte"
+
+
+def test_decrescimo_e_total_ao_lado_das_parcelas_nao_somam():
+    der = ("CLÁUSULA SEGUNDA: 1 - Alteração (Acréscimo + Novos) - totalizando R$16.947.177,60, correspondendo a 23,54% do valor original contratado R$ 71.995.092,81. "
+           "2 - Alteração (Decréscimo + Exclusões) - totalizando R$ 7.788.201,14, correspondendo a 10,82% do valor original contratado")
+    assert 10.82 not in [x["pct"] for x in declaracoes_de_acrescimo(der)]                     # 330002/028903/2025
+    t = ("CLÁUSULA PRIMEIRA Acréscimo qualitativo equivalente a 1,88% do valor do contrato; e o Acréscimo quantitativo equivalente a 32,69% do valor do contrato, "
+         "e o acréscimo no percentual de 34,57% do valor do contrato")
+    from compliance_agent.padroes import _aditivos_comum as C
+    (g,) = C.declaracoes_do_processo([({"i": 1, "titulo": "Termo Aditivo", "fonte": "arquivo"}, t)]).values()
+    assert sorted(x["pct"] for x in g) == [1.88, 32.69]                                     # 170002/001894/2023
