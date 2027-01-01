@@ -226,3 +226,7 @@
    nota: 'Guerreiro, UPA Nova Iguaçu II, só os 4 primeiros dias: no SIGA, o contrato do lote 2 (2024009112) vai de 11/11/2024 a 10/11/2025, e o termo começa em 07/11/2025. Parte dos dias sobrepostos, por proporção: R$ 65.388,16. Nenhuma peça do termo cita o contrato; falta ler os autos dele.'}
 - {regra: contrato_paralelo, processos: [080002/032027/2025, 080002/032078/2025, 080002/032358/2025], resultado: explicado, em: 2026-12-26,
    nota: 'Guerreiro, UPAs Santa Cruz, Marechal Hermes e Bangu, novembro/2025: os termos começam depois do fim dos contratos dos lotes 3, 4 e 6 (um ano da assinatura em 11/11/2024 no primeiro; 05/11/2025 no SIGA nos outros dois). Ressalva: no PNCP o de Santa Cruz iria até 27/11/2025.'}
+- {regra: dois_termos_no_mes, processos: [080002/020439/2026, 080002/019812/2026], resultado: explicado, em: 2027-01-01,
+   nota: 'Eco Rio, HECC, junho/2026: a NF 262 (R$ 1.020.073,51) é o CTI, só intensivistas na planilha (doc 137164473); a NF 256 (R$ 1.912.384,76), o resto do hospital, sem intensivistas na planilha de custos da nota (doc 138128092).'}
+- {regra: dois_termos_no_mes, processos: [080002/028910/2024, 080002/027946/2024], resultado: explicado, em: 2027-01-01,
+   nota: 'Nova Rodovia, UPA Maré: são dois meses. O termo 2947/2024 (NF 5915) escreve outubro, mas o efetivo (doc 89266225), a comunicação de abertura (doc 89266222) e o parecer 4240 (doc 89933252) dizem novembro/2024; o parecer apontou o erro e o termo saiu no Diário sem corrigir.'}
