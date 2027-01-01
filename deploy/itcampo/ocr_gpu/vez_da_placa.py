@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 
 FOLGA = 2.0            # 2 = no máximo um terço da placa para a conferência enquanto houver página
+SEM_PAGINA = 2.0       # segundos seguidos sem página para a conferência furar o descanso. 1º/01/2027, medido em 200 s: um respiro de 0,1 s
+                       # entre duas páginas bastava; ela segurava a placa 58% do tempo, e os leitores, 73% do tempo parados
 DESCANSO_MAX = 60.0    # segundos: carregar um modelo pode levar 50 s, e o cliente dela espera 300
 PRESO = 240.0          # segundos: página comum leva 1 a 2; a primeira de um processo novo, com a carga do modelo, até 60
 
@@ -60,7 +62,10 @@ class Vez:
     def lote(self):
         """A porta barra página nova enquanto as que já estão na placa terminam. Uma thread por vez (quem chama garante)."""
         with self._porta.open("a") as porta, self._trava.open("a") as trava:
-            while self._relogio() < self._volta and not _livre(trava):
+            ultima = self._relogio()                           # a última vez em que havia página na placa
+            while (agora := self._relogio()) < self._volta and agora - ultima < SEM_PAGINA:
+                if not _livre(trava):
+                    ultima = agora
                 self._dorme(0.1)
             fcntl.flock(porta, fcntl.LOCK_EX)
             fcntl.flock(trava, fcntl.LOCK_EX)
@@ -75,6 +80,7 @@ class Vez:
 def _livre(trava) -> bool:
     try:
         fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(trava, fcntl.LOCK_UN)                      # só pergunta: com ela na mão, a página nova não entraria
         return True
     except BlockingIOError:
         return False

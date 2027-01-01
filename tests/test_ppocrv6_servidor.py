@@ -192,3 +192,19 @@ def test_leitor_da_o_mesmo_resultado_com_a_pagina_ja_reduzida(monkeypatch):
     assert S.grande(dados)
     assert S._ler_pagina(dados) == S._ler_pagina(S.abrir(dados))
     assert np.array_equal(*vistos)
+
+
+def test_pagina_grande_so_pede_a_placa_quando_nao_cabe():
+    """1º/01/2027: toda página acima de 4,2 Mpx descarregava a conferência, e recarregá-la custava 14 s."""
+    assert S.cabe_sem_pedir(5_000_000, 3200)
+    assert not S.cabe_sem_pedir(7_800_000, 3200)                 # A3 a 200 dpi: pico de 4.390 MB
+    assert not S.cabe_sem_pedir(5_000_000, None)                 # sem medida, pede
+
+
+def test_memoria_livre_sem_resposta_da_placa_e_indisponivel(monkeypatch):
+    import subprocess
+
+    def falha(*a, **k):
+        raise FileNotFoundError("nvidia-smi")
+    monkeypatch.setattr(subprocess, "run", falha)
+    assert S.livre_na_placa() is None

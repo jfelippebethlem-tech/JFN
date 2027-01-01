@@ -36,6 +36,7 @@ DPI = int(os.environ.get("JFN_OCR_DPI", "200"))
 PROCESSOS = max(1, int(os.environ.get("JFN_PPOCRV6_PROCESSOS", "1")))
 PAGINAS_POR_PROCESSO = 3000     # o paddle vaza ~0,2 GB/h (18/12/2026): o leitor é trocado sem parar o servidor
 MB_POR_LEITOR = int(os.environ.get("JFN_PPOCRV6_MB_LEITOR", "1900"))     # passou disso, só ele é trocado
+MB_POR_MPX = 560                # pico de uma página na placa, medido em 1º/01/2027: 3,9 Mpx 2.075 MB; 7,8 Mpx (A3) 4.390; 10 Mpx 5.595
 PIXELS_JUNTOS = 4_200_000       # A4 a 200 dpi (3,9 Mpx) pede 2,5 GB da placa; a de 4000 px pede 6,4 GB: essa lê sozinha
 _ler = None                     # motor do processo leitor
 
@@ -74,6 +75,23 @@ def pedir_a_placa(url: str = os.environ.get("JFN_OCR_VLM_URL", "http://127.0.0.1
     import urllib.request
     with contextlib.suppress(OSError):
         urllib.request.urlopen(urllib.request.Request(f"{url}/soltar", data=b""), timeout=60).close()
+
+
+def cabe_sem_pedir(pixels: int, livre_mb: int | None) -> bool:
+    """A página gigante cabe no que está livre? 1º/01/2027: toda página acima de 4,2 Mpx mandava a conferência largar os modelos,
+    e recarregá-los custava 14 s com a placa reservada (5 recargas em 200 s). Sem medida, pede."""
+    return livre_mb is not None and livre_mb >= pixels / 1e6 * MB_POR_MPX + 300
+
+
+def livre_na_placa() -> int | None:
+    import shutil
+    import subprocess
+    smi = shutil.which("nvidia-smi") or "/usr/lib/wsl/lib/nvidia-smi"        # o PATH do systemd não tem a pasta do WSL
+    try:
+        r = subprocess.run([smi, "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)
+        return int(r.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
 
 
 def _motor_nome() -> str:
@@ -292,7 +310,7 @@ def main() -> None:
                         dados = abrir(dados)
                 chegou = time.monotonic()
                 with porta.passar(gigante), leitores.vaga() as eu, vez.pagina():      # a vaga antes da vez: quem só espera leitor não a segura
-                    if gigante:
+                    if gigante and not cabe_sem_pedir(dados[0].shape[0] * dados[0].shape[1], livre_na_placa()):
                         pedir_a_placa()
                     t0 = time.monotonic()
                     with em_curso.medir():

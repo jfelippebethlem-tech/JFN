@@ -67,9 +67,10 @@ def test_a_conferencia_descansa_com_pagina_na_placa_e_segue_direto_sem(tmp_path)
     v = V.Vez(str(tmp_path), relogio=lambda: agora[0], dorme=dorme)
     with v.lote():
         agora[0] += 7
-    with v.lote():                                             # sem página: não espera
-        assert agora[0] == 7
-        agora[0] += 7
+    with v.lote():                                             # placa sem página por SEM_PAGINA: não espera o descanso todo
+        assert 7 + V.SEM_PAGINA <= agora[0] < 7 + V.SEM_PAGINA + 0.5
+        agora[0] = 14.0
+    v._volta = 14 + 7 * V.FOLGA
     soltou = []
 
     def dorme_e_solta(s):                                      # a página sai só depois do descanso
@@ -84,6 +85,24 @@ def test_a_conferencia_descansa_com_pagina_na_placa_e_segue_direto_sem(tmp_path)
         assert agora[0] >= 14 + 7 * V.FOLGA
         agora[0] += 1000                                       # modelo relido do disco: o descanso tem teto
     assert v._volta - agora[0] == V.DESCANSO_MAX
+
+
+def test_respiro_entre_duas_paginas_nao_fura_o_descanso(tmp_path):
+    """1º/01/2027: um respiro de 0,1 s bastava, e a conferência segurava a placa 58% do tempo."""
+    agora, passos, pag = [0.0], [0], []
+    v = V.Vez(str(tmp_path), relogio=lambda: agora[0])
+
+    def dorme(s):                                              # 0,5 s de página, 0,2 s de respiro, até o fim do descanso
+        agora[0] += s
+        passos[0] += 1
+        if pag and (passos[0] % 7 == 6 or agora[0] >= 20):
+            pag.pop().__exit__(None, None, None)
+        elif not pag and passos[0] % 7 == 1 and agora[0] < 19:
+            pag.append(v.pagina())
+            pag[-1].__enter__()
+    v._dorme, v._volta = dorme, 20.0
+    with v.lote():
+        assert agora[0] >= 20
 
 
 def test_pagina_gigante_pede_a_memoria_sem_travar_com_o_lote_que_espera(tmp_path):
