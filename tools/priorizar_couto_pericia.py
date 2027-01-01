@@ -122,11 +122,11 @@ def adiantar_fatos(con, contratados, chave) -> int:
     return n
 
 
-FALTA_POUCO = ((20, 28), (100, 31), (500, 32))      # textos e páginas que faltam ao processo → prioridade do que falta
+FALTA_POUCO = ((20, 28), (100, 31), (500, 32), (3000, 34))      # textos e páginas que faltam ao processo → prioridade do que falta
 _SQL_MONTANTE = """WITH f AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'
         AND prioridade <= %(topo)s),
-    g AS MATERIALIZED (SELECT f.p, count(*) n FROM f JOIN jobs j ON j.payload->>'processo' = f.p WHERE j.estado = 'fila'
-        AND j.tipo = ANY(%(tipos)s) GROUP BY 1 HAVING count(*) BETWEEN %(de)s AND %(ate)s),
+    g AS MATERIALIZED (SELECT f.p FROM f JOIN jobs j ON j.payload->>'processo' = f.p WHERE j.estado = 'fila'
+        AND j.tipo = ANY(%(tipos)s) GROUP BY 1 HAVING sum(GREATEST(1, COALESCE((j.payload->>'paginas_ocr')::int, 1))) BETWEEN %(de)s AND %(ate)s),
     l AS (SELECT j.id FROM g JOIN jobs j ON j.payload->>'processo' = g.p WHERE j.estado = 'fila' AND j.tipo = ANY(%(tipos)s)
         AND j.prioridade > %(pr)s ORDER BY j.id FOR UPDATE OF j SKIP LOCKED)
     UPDATE jobs SET prioridade = %(pr)s WHERE id IN (SELECT id FROM l)"""
@@ -134,7 +134,7 @@ _SQL_MONTANTE = """WITH f AS MATERIALIZED (SELECT DISTINCT payload->>'processo' 
 
 def adiantar_o_que_falta(con) -> int:
     """28/12/2026: 154 leituras da frente voltaram da porta porque o texto delas estava no fim de 800 mil. O que falta ao processo
-    adiantado sobe junto, primeiro o de quem falta pouco; acima de 500 peças espera a vez."""
+    adiantado sobe junto, primeiro o de quem falta pouco; acima de 3.000 (texto conta 1; OCR, as páginas) espera a vez."""
     n, de = 0, 1
     for ate, pr in FALTA_POUCO:
         with con.transaction():

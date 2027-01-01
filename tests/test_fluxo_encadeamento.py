@@ -120,6 +120,7 @@ def test_jobs_nativos_por_forma():
     assert P.jobs_nativos({"tipo": "fatos", "forma": "processo"}, "p1|sei:9", {})[0][1] == "fatos:p1"
     assert P.jobs_nativos({"tipo": "ocr", "forma": "documento"}, "p1|sei:9", {"sha256": SHA}) == [
         ("ocr", f"ocr:p1|sei:9|{SHA[:16]}", {"processo": "p1", "doc_id": "sei:9", "sha256": SHA})]
+    assert P.jobs_nativos({"tipo": "ocr", "forma": "documento"}, "p1|sei:9", {"sha256": SHA, "paginas": [1, 4]})[0][2]["paginas_ocr"] == 2
     assert P.jobs_nativos({"tipo": "texto", "forma": "aquisicao"}, "p1", {"aquisicao_id": "aq-7"}) == [
         ("expandir:texto", "expandir:texto:aq-7", {"aquisicao_id": "aq-7", "processo": "p1"})]
     assert P.jobs_nativos({"tipo": "elegibilidade", "forma": "unidade"}, "ob_siafe", {})[0][1] == \

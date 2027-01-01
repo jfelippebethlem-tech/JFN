@@ -45,3 +45,13 @@ def test_o_texto_que_falta_sobe_junto(con):
     assert sorted(con.execute("SELECT chave, prioridade FROM jobs WHERE tipo <> 'fatos'").fetchall()) == [
         ("arquivar:A", 59), ("texto:A:0", 28), ("texto:A:1", 28), ("texto:A:2", 28), ("texto:B:0", 59), ("texto:B:1", 59)]
     assert P.adiantar_o_que_falta(con) == 0
+
+
+@precisa_pg
+def test_o_que_falta_conta_as_paginas_do_ocr(con):
+    for p, n in (("UMA", 1), ("MUITAS", 300), ("DEMAIS", 5000)):
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=13)
+        fila.enfileirar(con, "ocr", f"ocr:{p}", {"processo": p, "paginas_ocr": n}, prioridade=55)
+    assert P.adiantar_o_que_falta(con) == 2
+    assert dict(con.execute("SELECT chave, prioridade FROM jobs WHERE tipo = 'ocr'").fetchall()) == {
+        "ocr:UMA": 28, "ocr:MUITAS": 32, "ocr:DEMAIS": 55}

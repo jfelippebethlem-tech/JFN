@@ -119,6 +119,17 @@ def test_quem_esta_a_um_documento_de_ficar_pronto_passa_na_frente(con):
     assert PU.adiantar_quase_prontos(con) == 0                                                  # idempotente
 
 
+def test_ocr_conta_por_pagina_e_o_longo_volta_ao_contrato(con):
+    """31/12/2026: um documento de mil páginas passava na frente de quem tinha uma só."""
+    for p, pags in (("curto", 1), ("medio", 20), ("longo", 1000), ("longo_de_valor", 1000)):
+        fila.enfileirar(con, "fatos", f"fatos:{p}", {"processo": p}, prioridade=13 if p == "longo_de_valor" else 45)
+        fila.enfileirar(con, "ocr", f"ocr:{p}", {"processo": p, "paginas_ocr": pags}, prioridade=34 if pags == 1000 else 55)
+    assert PU.quase_prontos(con) == {30: ["curto"], 34: ["medio"]}
+    assert PU.adiantar_quase_prontos(con) == 3
+    assert [_pr(con, f"ocr:{p}") for p in ("curto", "medio", "longo", "longo_de_valor")] == [30, 34, PU.prioridades_base()["ocr"], 34]
+    assert PU.adiantar_quase_prontos(con) == 0
+
+
 def test_faixas_de_quase_pronto_ficam_fora_dos_degraus_do_contrato():
     ultima = PU.FAIXA_QUASE_PRONTO + len(PU.CUSTO_POR_FAIXA) - 1
     base = PU.prioridades_base()

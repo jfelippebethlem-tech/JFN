@@ -219,6 +219,8 @@ def jobs_nativos(dep: Mapping, chave: str | None, detalhe: Mapping | None) -> li
         # 3/12/2026: o item da fila LEGADA não tem aquisição no PG — o caminho do PDF (`rel`/`arquivo`) tem de seguir no
         # job seguinte, senão o E6 vai à quarentena («versão binária … sem aquisição no PG»: 3.179 jobs em 2 dias)
         pl.update({c: str(det[c]) for c in ("rel", "arquivo") if det.get(c)})
+        if tipo == "ocr" and isinstance(det.get("paginas"), list):      # o custo da placa é por página: as rotinas de ordem contam por aqui
+            pl["paginas_ocr"] = len(det["paginas"])
         return [(tipo, f"{tipo}:{proc}|{doc}|{sha[:16]}", pl)]
     if forma == "aquisicao":
         aq = str(det.get("aquisicao_id") or "").strip()

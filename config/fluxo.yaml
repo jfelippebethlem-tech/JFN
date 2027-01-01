@@ -2355,6 +2355,36 @@ rotinas:
     prioridade: 25
     origem: [novo-20261223-arquivar-corrente]
     efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
+  arquivar_corrente_vm3:
+    estagio: E17
+    descricao: 'Originais (E7) em corrente na VM-3: 153 mil da fila são dela e saíam 284 por hora, dois Python por arquivo; 2 braços fizeram 897 em 205 s (31/12/2026)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, arquivar, --no, vm3, --minutos, '25', --paralelo, '2']
+    env: {JFN_CORRENTE_SOB_CPU: '1'}
+    nos: [vm3]
+    timeout_s: 2400
+    trava: data/locks/arquivar_corrente.lock
+    recursos: [disco]
+    teto_memoria: 2G
+    agenda:
+    - {cron: '3-59/5 * * * *'}
+    prioridade: 25
+    origem: [novo-20261231-arquivar-corrente-vm3]
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
+  arquivar_corrente_vm2:
+    estagio: E17
+    descricao: 'Originais (E7) em corrente na VM-2: 12 mil da fila são dela e saíam 30 por hora; um braço só, sob a CPU do banco (31/12/2026)'
+    comando: ['{py}', -m, compliance_agent.fluxo.corrente, --tipo, arquivar, --no, vm2, --minutos, '10', --paralelo, '1']
+    env: {JFN_CORRENTE_SOB_CPU: '1'}
+    nos: [vm2]
+    timeout_s: 2400
+    trava: data/locks/arquivar_corrente.lock
+    recursos: [disco]
+    teto_memoria: 1G
+    agenda:
+    - {cron: '4-59/15 * * * *'}
+    prioridade: 25
+    origem: [novo-20261231-arquivar-corrente-vm2]
+    efeito: {descricao: 'a corrente fez ao menos um item, ou a fila estava vazia, ou já havia outra (só falha não vale)', log_contem: '(?m)"feito": [1-9]|"espera": [1-9]|^\{"presos": \d+, "quebrados": \d+\}|^\{"recusada"'}
   capturas_incompletas:
     estagio: E17
     descricao: 'Captura «feita» com documento sem PDF e sem motivo: pede de novo, sem esperar a perícia (24/12/2026: 131 processos, 4.173 documentos)'

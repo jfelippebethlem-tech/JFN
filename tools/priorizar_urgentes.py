@@ -149,6 +149,9 @@ def aplicar(con, procs: set[str], base: dict[str, int], desfazer: bool = False,
 CUSTO_POR_FAIXA = (3, 6, 9, 15, 30, 60, 120)
 FAIXA_QUASE_PRONTO = 30
 PESO_OCR = 3
+# 31/12/2026 (medido): contar documento tratava igual o de 1 e o de 1.276 páginas. Com as mesmas 600 mil páginas lidas, a ordem
+# por documento completa 2.907 processos e a ordem por página, 14.834. `paginas_ocr` nasce em `planejador.jobs_nativos`.
+CUSTO_OCR_SQL = f"GREATEST({PESO_OCR}, COALESCE((x.payload->>'paginas_ocr')::int, 1) + 2)"
 
 
 def quase_prontos(con) -> dict[int, list[str]]:
@@ -160,13 +163,13 @@ def quase_prontos(con) -> dict[int, list[str]]:
     teto = CUSTO_POR_FAIXA[-1]
     for p, custo in con.execute(
             "WITH alvo AS MATERIALIZED (SELECT DISTINCT payload->>'processo' AS p FROM jobs WHERE tipo = 'fatos' AND estado = 'fila'), "
-            "res AS MATERIALIZED (SELECT payload->>'processo' AS p, tipo FROM jobs WHERE estado = 'reservado' AND tipo = ANY(%(t)s)) "
-            "SELECT a.p, d.custo FROM alvo a CROSS JOIN LATERAL (SELECT sum(CASE WHEN x.tipo = 'ocr' THEN %(peso)s ELSE 1 END) AS custo, "
+            "res AS MATERIALIZED (SELECT payload->>'processo' AS p, tipo, payload FROM jobs WHERE estado = 'reservado' AND tipo = ANY(%(t)s)) "
+            "SELECT a.p, d.custo FROM alvo a CROSS JOIN LATERAL (SELECT sum(CASE WHEN x.tipo = 'ocr' THEN " + CUSTO_OCR_SQL + " ELSE 1 END) AS custo, "
             "count(*) FILTER (WHERE x.tipo IN ('arvore', 'capturar')) AS cap FROM ("
-            "(SELECT j.tipo FROM jobs j WHERE j.estado = 'fila' AND j.payload->>'processo' = a.p AND j.tipo = ANY(%(t)s) "
-            "LIMIT %(lim)s) UNION ALL SELECT r.tipo FROM res r WHERE r.p = a.p LIMIT %(lim)s) x) d "
+            "(SELECT j.tipo, j.payload FROM jobs j WHERE j.estado = 'fila' AND j.payload->>'processo' = a.p AND j.tipo = ANY(%(t)s) "
+            "LIMIT %(lim)s) UNION ALL SELECT r.tipo, r.payload FROM res r WHERE r.p = a.p LIMIT %(lim)s) x) d "
             "WHERE d.cap = 0 AND d.custo <= %(teto)s ORDER BY 1",
-            {"t": list(_LEITURA), "peso": PESO_OCR, "teto": teto, "lim": teto + 1}):
+            {"t": list(_LEITURA), "teto": teto, "lim": teto + 1}):
         faixa = next(i for i, t in enumerate(CUSTO_POR_FAIXA) if custo <= t)
         out.setdefault(FAIXA_QUASE_PRONTO + faixa, []).append(p)
     return out
@@ -174,12 +177,28 @@ def quase_prontos(con) -> dict[int, list[str]]:
 
 def adiantar_quase_prontos(con) -> int:
     """Só troca de faixa quem está nela ou atrás dela: o que já está à frente de 30 (prova, pedido à mão) não é rebaixado."""
-    n = 0
-    for pr, procs in sorted(quase_prontos(con).items()):
+    n, faixas = 0, quase_prontos(con)
+    for pr, procs in sorted(faixas.items()):
         for i in range(0, len(procs), 50):          # poucos processos por vez: ver LOTE_GRAVA
             n += con.execute("UPDATE jobs SET prioridade = %s WHERE estado = 'fila' AND tipo IN ('texto', 'ocr', 'confirmar_ocr') "
                              "AND prioridade <> %s AND prioridade >= %s AND payload->>'processo' = ANY(%s)",
                              (pr, pr, FAIXA_QUASE_PRONTO, procs[i:i + 50])).rowcount
+    return n + devolver_ocr_longo(con, {p for procs in faixas.values() for p in procs})
+
+
+def devolver_ocr_longo(con, perto: set[str]) -> int:
+    """O OCR que está nas faixas de quase pronto e já não cabe nelas volta ao contrato: sem isto o documento de mil páginas fica na
+    frente para sempre. Fora o processo cuja leitura de fatos foi adiantada pelo valor pago: a ordem dele é de `priorizar_couto_pericia`."""
+    from tools.priorizar_couto_pericia import FAIXAS_FATOS
+    valor = {p for (p,) in con.execute("SELECT DISTINCT payload->>'processo' FROM jobs WHERE tipo = 'fatos' AND estado = 'fila' "
+                                       "AND prioridade <= %s", (FAIXAS_FATOS[-1][1],))}
+    ultima = FAIXA_QUASE_PRONTO + len(CUSTO_POR_FAIXA) - 1
+    ids = [i for i, p in con.execute("SELECT id, payload->>'processo' FROM jobs WHERE tipo = 'ocr' AND estado = 'fila' AND prioridade "
+                                     "BETWEEN %s AND %s ORDER BY id", (FAIXA_QUASE_PRONTO, ultima)) if p not in perto and p not in valor]
+    base, n = prioridades_base()["ocr"], 0
+    for i in range(0, len(ids), LOTE_GRAVA):
+        n += con.execute("UPDATE jobs SET prioridade = %s WHERE id = ANY(%s) AND estado = 'fila' AND prioridade BETWEEN %s AND %s",
+                         (base, ids[i:i + LOTE_GRAVA], FAIXA_QUASE_PRONTO, ultima)).rowcount
     return n
 
 
