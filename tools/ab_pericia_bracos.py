@@ -35,6 +35,8 @@ BRACOS = {
     "tac_hoje": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1"}, "esgotados": True},
     "tac_roteiro": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1",
                     "JFN_PERICIA_TAC_ROTEIRO": "1"}, "esgotados": True},
+    "tac_roteiro2": {"env": {"JFN_PERICIA_LACUNAS_ESGOTADAS": "1", "JFN_PERICIA_PONTOS_CURTOS": "1",
+                     "JFN_PERICIA_TAC_ROTEIRO": "1"}, "esgotados": True},       # só acrescenta; a 1ª (`tac_roteiro`) reprovou
     "ruido2": {},                                  # 2ª tiragem do mesmo modelo: a largura do ruído entre leituras
     "marca_curta2": {"env": {"JFN_PROMPT_MARCA_CURTA": "pericia_integral"}},
     "sonnet": {"modelo": SONNET},

@@ -189,21 +189,22 @@ def serie_do_tac(fonte: sqlite3.Connection, processo: str, termos: list[dict]) -
     return out
 
 
-# 01/01/2027, dono: «pode periciar os TACs melhor». MEDIDO em 222 laudos de TAC: 16 trouxeram grave além da falta de contrato, só 1 de preço, e
-# 20.732 achados leves eram da pesquisa de preços (93 por processo, item a item da planilha de quem não foi contratado).
+# 01/01/2027, dono: «pode periciar os TACs melhor». MEDIDO em 222 laudos de TAC: 16 trouxeram grave além da falta de contrato, só 1 de preço.
+# 1ª versão REPROVADA no mesmo dia (12 fatias): mandava não repetir a falta de contrato e juntar os achados de proposta alheia, e a leitura
+# encolheu de 55 para 22 achados, com a falta de contrato rebaixada a leve em duas. O roteiro só ACRESCENTA o que procurar; nunca manda calar.
+# 2ª versão, mesmas 12 fatias, contra a configuração que roda hoje: 28 → 31 achados, preço (P2) 4 → 9, mesmo grau máximo em todas, +9% de cota.
 ENV_TAC_ROTEIRO = "JFN_PERICIA_TAC_ROTEIRO"
 ROTEIRO_TAC = (
-    "ROTEIRO DO TAC (vale para este processo). A falta de contrato já está provada por regra: registre-a uma vez, em O4, e não a repita em C3, C8, "
-    "J1, J2 ou J5. Procure o que a regra não vê, com a conta escrita na descrição:",
-    "T1. PREÇO (P2): preço por posto, plantão ou exame cobrado × estimado pela Administração × contrato ou termo anterior, do mesmo item.",
+    "ROTEIRO DO TAC: ALÉM de tudo o que você já apontaria (nada deixa de ser apontado por causa deste roteiro, e os graus seguem as regras de sempre), "
+    "confira nesta fatia, com a conta escrita na descrição:",
+    "T1. PREÇO (P2): preço por posto, plantão, hora ou exame cobrado × estimado pela Administração × contrato ou termo anterior, do mesmo item.",
     "T2. QUANTIDADE (X2, X5): postos, horas ou exames cobrados × folha de ponto, lista de pessoal, produção ou relatório do mesmo mês; posto vago, "
     "falta sem glosa, quantidade igual em meses de tamanhos diferentes.",
-    "T3. COBRANÇA REPETIDA (O6): o mesmo mês, posto, pessoa ou nota em outro termo ou processo.",
+    "T3. COBRANÇA REPETIDA (O6): o mesmo mês, posto, pessoa ou nota em outro termo; a mesma cobertura paga duas vezes na planilha (hora extra e reposição de ausente).",
     "T4. ORIGEM (J3): quem pediu a continuidade e em que data, se a indenização foi prometida antes do serviço, desde quando a licitação está parada e por quê.",
     "T5. PAGO (O6, O8): termo × nota × OB, com glosas e retenções.",
-    "T6. VERBA SEM FATO (P2): parcela da planilha DA CONTRATADA paga sem ocorrer (insalubridade em posto administrativo, uniforme não entregue, tributo de quem é imune).",
-    "Proposta ou planilha de empresa que NÃO foi contratada só interessa se muda o preço pago ou indica combinação entre empresas: no máximo um achado por "
-    "proposta, com o efeito; defeito item a item dela não é achado.")
+    "T6. VERBA SEM FATO (P2): parcela paga sem ocorrer no mês (rescisão, uniforme, insalubridade em posto administrativo, tributo de quem é imune, "
+    "adicional calculado sobre o salário de outro cargo).")
 
 
 def _roteiro_tac(f: dict) -> list[str]:

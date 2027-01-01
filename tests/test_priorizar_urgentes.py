@@ -253,6 +253,11 @@ def test_tac_ja_provado_vai_por_ultimo_e_nada_sai_da_fila(con, esquema_tmp):  # 
     assert [_pr(con, f"fatos:{p}") for p in (so, mais, nao, dono)] == [56, 33, 40, 6]
     assert con.execute("SELECT count(*) FROM jobs WHERE estado = 'fila'").fetchone()[0] == 8
     assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 0
+    con.execute(f"INSERT INTO {esquema_tmp}.sinal_regra VALUES ('0800020000012026', 'tac_encomendado', 3)")      # regra nova acendeu depois
+    assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 2
+    base = PU.prioridades_base()
+    assert (_pr(con, f"periciar:{so}"), _pr(con, f"fatos:{so}")) == (base["periciar"], base["fatos"])
+    assert PU.adiar_tac_provado(con, esquema_tmp, esquema_tmp) == 0
 
 
 def test_pericia_com_sinal_na_frente_e_sem_ob_atras(con, esquema_tmp):  # noqa: F811
