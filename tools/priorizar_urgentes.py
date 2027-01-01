@@ -297,7 +297,12 @@ def adiar_tac_provado(con, esquema_tac: str = "public", esquema_sinal: str = "so
     from compliance_agent.sinais_regras import SO_TAC
     if None in con.execute("SELECT to_regclass(%s), to_regclass(%s)", (f"{esquema_tac}.tac_alvo", f"{esquema_sinal}.sinal_regra")).fetchone():
         return 0
-    return sum(con.execute(
+    base = prioridades_base()
+    volta = sum(con.execute(          # 01/01/2027: a regra que passou a acender depois tira o processo do fim da fila
+        f"UPDATE jobs j SET prioridade = %(b)s WHERE j.tipo = %(t)s AND j.estado = 'fila' AND j.prioridade = %(pr)s AND EXISTS (SELECT 1 FROM {esquema_sinal}.sinal_regra s "
+        "WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') AND s.forca >= 2 AND s.regra <> ALL(%(so_tac)s))",
+        {"pr": pr, "t": t, "b": base[t], "so_tac": list(SO_TAC)}).rowcount for t, pr in PRIORIDADE_TAC_PROVADO.items())
+    return volta + sum(con.execute(
         "UPDATE jobs j SET prioridade = %(pr)s WHERE j.tipo = %(t)s AND j.estado = 'fila' AND j.prioridade BETWEEN %(de)s AND %(pr)s - 1 "
         f"AND j.payload->>'processo' IN (SELECT processo FROM {esquema_tac}.tac_alvo WHERE pago > 0) AND NOT EXISTS (SELECT 1 FROM {esquema_sinal}.sinal_regra s "
         "WHERE s.processo_dig = regexp_replace(j.payload->>'processo', '\\D', '', 'g') AND s.forca >= 2 AND s.regra <> ALL(%(so_tac)s))",
