@@ -501,6 +501,45 @@ def _iss_por_campo(vals: set[float], campo: set) -> set[tuple[float, float, floa
     return {(b, a, i) for i in campo if i for b in vals for a in vals if b > i and _iss_confere(b, a, i)}
 
 
+# Reserva (01/01/2027), para o layout que nenhum leitor reconhece: a nota AFIRMA a retenção, o ISS vem rotulado e é base impressa × alíquota legal.
+_RE_ISS_ROTULADO = re.compile(r"(?:Valor d[oe] ISS\w*(?: \(R\$\))?|ISS(?:QN)?\s+Retido|ISSQN\s+Apurado|ISSQN\s+RETEN[ÇC][ÃA]O\s+CORRENTE|RETEN[ÇC][ÃA]O\s+DE\s+ISS\b[^\n]{0,40}VALOR)"
+                              r"(?:\s*\(\d,\d{1,4}\s*%\))?[^\d\n]{0,15}\n?\s*[^\d\n]{0,8}(" + _MOEDA + ")", re.I)
+# linha da tabela: base, alíquota e, adiante, o produto; só sob cabeçalho de ISS sem COFINS no meio (3% também é a alíquota dela)
+_RE_BASE_ALIQ = re.compile(r"\bISS(?:(?!COFINS).){0,250}?(" + _MOEDA + r")\s+([2-5],\d{2})(?:\d\d)?\b(?:(?!COFINS).){0,90}", re.I | re.S)
+_RE_AFIRMA_RETIDO = re.compile(r"Retido\s+pelo\s+Tomador(?!\s*[:?]\s*N[ãa]o)|\(-\)\s*ISSQN\s+Retido", re.I)
+_ALIQUOTAS = (5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0)
+
+
+def _pela_conta(texto: str) -> list[dict]:
+    texto = re.sub(r"\b[1Il][5Ss8][5Ss8](?=QN|\b)", "ISS", texto)            # OCR: «155 Retido», «Valor do I55»
+    if not _RE_AFIRMA_RETIDO.search(texto) or _RE_TOMADOR_NAO_RETEM.search(texto):
+        return []
+    impressos = {_num(x) for x in re.findall(_MOEDA, texto)}
+    bases = impressos | ({round(v / 2, 2) for v in impressos} if re.search(r"\b50(?:,00)?\s*%", texto) else set())      # construção: base de 50%
+    lidos, rotulados = {}, {_num(x) for x in _RE_ISS_ROTULADO.findall(texto)}
+    for m in () if rotulados - {0.0} else _RE_BASE_ALIQ.finditer(texto):
+        rotulados |= {v for v in map(_num, re.findall(_MOEDA, m.group(0))) if abs(_num(m.group(1)) * _num(m.group(2)) / 100 - v) <= 0.011}
+    for iss in rotulados:
+        for al in _ALIQUOTAS:
+            bs = [b for b in bases if iss >= 1 and abs(b * al / 100 - iss) <= 0.011]
+            if bs:
+                dobro = [v for v in impressos if any(abs(v - 2 * b) <= 0.02 for b in bs)]
+                lidos[iss] = (max(dobro or [b for b in bs if b in impressos], default=None), al)
+                break
+    if len(lidos) != 1 or None in next(iter(lidos.values())):                       # duas notas no mesmo texto: não se escolhe
+        return []
+    (iss, (bruto, al)), = lidos.items()
+    ml = re.search(r"L[íi]quido[^\d\n]{0,40}\n?[^\d\n]{0,8}(" + _MOEDA + ")", texto, re.I)
+    liq = _num(ml.group(1)) if ml else None
+    if liq is not None and not bruto / 2 <= liq <= bruto - iss + 0.05:      # coluna trocada: outro valor sob o rótulo do líquido
+        liq = None
+    resto = round(bruto - iss - liq, 2) if liq else 0.0
+    partes = sorted(v for v in impressos if 0 < v <= resto + 0.05)[-24:]
+    if abs(resto) > 0.05 and not any(abs(sum(c) - resto) <= 0.05 for k in range(1, 5) for c in itertools.combinations(partes, k)):
+        return []                                                   # o líquido impresso não fecha com as retenções impressas
+    return [_nf("pela_conta", None, bruto, iss, al, True, {"retencoes_federais_nf": resto} if resto > 0.05 else {}, liq, texto[:4000])]
+
+
 def extrair_nfs(texto: str) -> list[dict]:
     """NFs de serviço lidas e conferidas num texto. Formato que não fecha a própria conta não entra."""
     texto = re.sub(r"(?<=\d),(?=\d{3},\d{2}(?!\d))", ".", texto)              # OCR: «19,379,26»
@@ -508,7 +547,7 @@ def extrair_nfs(texto: str) -> list[dict]:
         r = f(texto)
         if r:
             return r
-    return _carioca(texto) or _rotulos(texto)
+    return _carioca(texto) or _rotulos(texto) or _pela_conta(texto)
 
 
 # Prova de que o ISS foi RECOLHIDO por alguém (o prestador com guia própria, ou o Estado em PD de retenção): rebaixa a

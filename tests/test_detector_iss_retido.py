@@ -678,3 +678,14 @@ def test_nota_que_diz_nao_retido_nao_conta_como_falta_de_leitura():
     """Cabo Frio, 020001/002717/2025: «ISSQN Retido pelo Tomador: NÃO» contava como nota retida sem leitor."""
     assert not D.nf_menciona_iss_retido("ISSQN Retido pelo Tomador: NÃO\nSituação: Tributada")
     assert D.nf_menciona_iss_retido("Retenção\n2 - Retido pelo Tomador")
+
+
+def test_reserva_le_a_nota_que_afirma_a_retencao_e_fecha_pela_conta():
+    """Nota do Rio lida por OCR, construção com base de 50% (070001/000536/2026), e Cabo Frio «SIM» (020001/002725/2025)."""
+    rio = ("Município de Incidência do ISSQN\nR$ 1.598.848,92 . - R$ 799.424,46\nBASE DE CÁLCULO DO ISS DE 50% \nR$ 799.424,46 5,00% Retido pelo Tomador ,\nISSQN Apurado\nR$ 39.971,22\n"
+           "IRRF\nR$ 19.186,19\nDescrição Contrib. Sociais - Retidas\n0 - PIS/COFINS/CSLL Não Retidos\nValor Líquido da NFS-e\nR$ 1.539.691,51\n")
+    n, = D.extrair_nfs(rio)
+    assert (n["bruto"], n["iss"], n["liquido_nf"], n["iss_retido_tomador"]) == (1598848.92, 39971.22, 1539691.51, True)
+    assert D._pela_conta(rio.replace("1.539.691,51", "1.539.000,00")) == []
+    cabo = "ISSQN Retido pelo Tomador: SIM\nBase Cálculo ISS\n510.804,23\nValor do ISSQN\n25.540,21\n"
+    assert D.extrair_nfs(cabo)[0]["iss"] == 25540.21 and D.extrair_nfs(cabo.replace("SIM", "NÃO")) == []
