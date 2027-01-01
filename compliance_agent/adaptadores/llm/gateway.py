@@ -294,7 +294,8 @@ def _conectar() -> sqlite3.Connection:
     con = sqlite3.connect(db, timeout=TRACE_ESPERA_S)
     try:
         chave = (str(db), db.stat().st_ino)
-        if chave not in _MIGRADOS:
+        # o inode volta a ser usado quando o arquivo é apagado e recriado (01/01/2027: 12 testes, nas VMs): confere a tabela
+        if chave not in _MIGRADOS or not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'llm_trace'").fetchone():
             migrar(con)
             _MIGRADOS.add(chave)
         _drenar_pendentes(con)

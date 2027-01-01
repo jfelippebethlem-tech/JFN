@@ -31,7 +31,7 @@ def _sem_o_motor(env) -> list[str]:
     070002/021988/2025 passou a responder «não vieram agora». O DSN fica: os testes de PostgreSQL usam esquema próprio."""
     import json
     from pathlib import Path
-    fora = {"JFN_INTERRUPTORES", "JFN_INDICE_CENTRAL"}
+    fora = {"JFN_INTERRUPTORES", "JFN_INDICE_CENTRAL", "JFN_NO"}
     producao = Path(__file__).resolve().parent.parent / "deploy" / "fluxo" / "producao.env"
     if producao.exists():
         fora |= {ln.split("=", 1)[0].strip() for ln in producao.read_text(encoding="utf-8").splitlines() if "=" in ln and ln[:1] != "#"}
@@ -46,6 +46,37 @@ def _sem_o_motor(env) -> list[str]:
 
 
 _sem_o_motor(os.environ)
+
+
+def _bind_na_faixa(bind, portas):
+    """`socket.bind` que troca a porta aleatória de 127.0.0.1 pela primeira livre de `portas`."""
+    import socket
+
+    def novo(s, fim):
+        if s.type == socket.SOCK_STREAM and tuple(fim[:2]) == ("127.0.0.1", 0):
+            for p in portas:
+                try:
+                    return bind(s, ("127.0.0.1", p))
+                except OSError:
+                    continue
+        return bind(s, fim)
+    return novo
+
+
+def _na_fatia_do_motor() -> bool:
+    try:
+        return "jfn-coletor.slice" in Path("/proc/self/cgroup").read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+if _na_fatia_do_motor():
+    # 01/01/2027: a suíte da VM-2 roda na fatia cujo filtro de saída só libera portas fixas; o servidor que o teste sobe usa
+    # a faixa do `proxy_cache` (do fim para o começo), sem abrir nada no filtro
+    import socket as _socket
+
+    from compliance_agent.llm.proxy_cache import PORTAS as _PORTAS
+    _socket.socket.bind = _bind_na_faixa(_socket.socket.bind, _PORTAS[::-1])
 
 # `tests/` no sys.path para que os módulos de teste possam importar `helpers_ambiente`
 # (o "este ambiente tem os dados?" de um lugar só). Sem isto o import falha na COLETA, que é

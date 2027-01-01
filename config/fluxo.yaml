@@ -3334,8 +3334,7 @@ rotinas:
     agenda:
     - {cron: 20 */3 * * *}
     origem: [vm2-timer-jfn-suite]
-    efeito: {descricao: 'Suíte de testes na VM-2 (3 em 3 h): rodou até o fim sem traceback', so_rc: 'efeito próprio a declarar ao portar a rotina para o
-        estágio (O3–O8); até lá: rc 0 + log sem traceback'}
+    efeito: {descricao: 'Suíte de testes na VM-2: nenhuma falha nova (quem avisa é o sensor do motor)', log_contem: 'delta zero', log_sem: 'Traceback \(most recent call last\)|REGRESSÃO'}
   vm2_sweep_geral:
     estagio: E2
     ativa: false
