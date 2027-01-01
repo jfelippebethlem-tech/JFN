@@ -478,3 +478,15 @@ def test_adiado_com_o_no_certo_muda_a_preferencia_e_sobrevive_ao_contrato(con):
     con.execute("UPDATE jobs SET disponivel_em = now()")
     j = fila.reservar(con, "vm2", c["recursos"])
     assert fila.adiar(con, j.ficha, "outra espera") == "fila" and np() == "vm2"      # sem nó: não mexe
+
+
+def test_reabrir_traz_o_recurso_do_contrato_atual(con):
+    """1º/01/2027: o job agrupado das regras pedia `cpu_pesado` desde novembro, com o yaml dizendo `remoto`."""
+    def rec():
+        return con.execute("SELECT recursos, volta, no_preferido FROM jobs WHERE chave = 'eco:c'").fetchone()
+    i = fila.enfileirar(con, "eco", "eco:c", recursos=["cpu_pesado"], no_preferido="vm1")
+    con.execute("UPDATE jobs SET estado = 'feito' WHERE id = %s", (i,))
+    assert fila.enfileirar(con, "eco", "eco:c", recursos=["remoto"], volta={"nos": ["vm2"]}, reabrir=True) == i
+    assert rec() == (["remoto"], {"nos": ["vm2"]}, "vm1")
+    con.execute("UPDATE jobs SET estado = 'feito' WHERE id = %s", (i,))
+    assert fila.enfileirar(con, "eco", "eco:c", reabrir=True) == i and rec()[0] == ["remoto"]       # sem declarar, fica o que tinha

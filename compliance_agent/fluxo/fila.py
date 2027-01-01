@@ -122,6 +122,10 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
     `reabrir=True` (propagação: a fonte sujou de novo) devolve à fila um job JÁ TERMINADO em feito/falhou_efeito,
     zerando as tentativas; job em fila ou reservado fica como está, salvo a prioridade ≤ 30, que passa à frente (quem chama decide o que fazer — ver
     planejador.propagar_eventos) e quarentena só sai por gente. `atraso_s` = debounce."""
+    # 1º/01/2027: reabrir renovava tudo menos isto, e o job agrupado vivia com o contrato do dia em que nasceu: `legado:padroes` pedia a
+    # vaga pesada da VM-1 desde 26/11 (o yaml já dizia `remoto`) e esperava atrás do backup. Só quando quem chama declara o recurso.
+    contrato = ("recursos = EXCLUDED.recursos, volta = EXCLUDED.volta, no_preferido = COALESCE(EXCLUDED.no_preferido, jobs.no_preferido), "
+                if recursos else "")
     recursos = list(recursos) if recursos else ["cpu_leve"]
     if tipo == "arvore":            # a porta por onde o número vai ao SEI; as etapas seguintes nascem dela
         bruto = str((payload or {}).get("processo") or chave.partition(":")[2])
@@ -131,7 +135,7 @@ def enfileirar(con, tipo: str, chave: str, payload: Mapping | None = None, prior
             return None
         # «080002/011492/3/2024» e «080002/011492-3/2024» eram dois pedidos do mesmo processo, fora da chave que a etapa seguinte procura
         payload, chave = {**(payload or {}), "processo": numero}, f"arvore:{numero}" if chave == f"arvore:{bruto}" else chave
-    conflito = ("DO UPDATE SET estado = 'fila', tentativas = 0, payload = EXCLUDED.payload, "
+    conflito = ("DO UPDATE SET " + contrato + "estado = 'fila', tentativas = 0, payload = EXCLUDED.payload, "
                 "disponivel_em = EXCLUDED.disponivel_em, erro_tipo = NULL, erro_resumo = NULL, efeito = NULL, "
                 "dono = NULL, prazo = NULL, concluido_em = NULL, correlation_id = EXCLUDED.correlation_id, "
                 "prioridade = LEAST(jobs.prioridade, EXCLUDED.prioridade) "
