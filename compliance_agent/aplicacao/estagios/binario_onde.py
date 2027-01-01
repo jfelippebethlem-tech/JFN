@@ -165,6 +165,10 @@ def copias(con, sha256: str) -> list[tuple[str, str]]:
                                           "ORDER BY visto_em DESC", (sha256,))]
 
 
+def tamanhos(con, sha256: str) -> dict[str, int | None]:
+    return {str(c): b for c, b in con.execute("SELECT caminho, bytes FROM binario_onde WHERE sha256 = %s", (sha256,))}
+
+
 def cache_local(raiz: Path) -> Path:
     return Path(raiz) / "data" / "binario_cache"
 

@@ -227,6 +227,13 @@ def copia_no_cache(con, sha: str) -> Path | None:
                  and T.sha256_arquivo(Path(c)) == sha), None)
 
 
+def o_mesmo_conteudo(membros: list[tuple[dict, int | None]], bytes_: int | None) -> dict | None:
+    """Do que a guarda tem num caminho, o que é o original procurado. 01/01/2027: `030.pdf` é outro documento em cada captura (13.825
+    caminhos com mais de um conteúdo), e o job fechava com o primeiro que aparecesse. Vale um conteúdo só, do mesmo tamanho."""
+    iguais = [m for m, n in membros if None in (n, bytes_) or n == bytes_]
+    return iguais[0] if len({m["md5"] for m in iguais}) == 1 else None
+
+
 def na_porta_pelo_indice(con, sha: str, bancos: list | None = None, md5: str | None = None) -> dict | None:
     """Original que o zelador já guardou em LOTE (tar), com cópia conferida: casa o caminho exato que `binario_onde`
     registrou para este sha. 23/12/2026: de 200 presos «não está no disco», 189 estavam assim — o E7 só conhecia o PG.
@@ -246,17 +253,22 @@ def na_porta_pelo_indice(con, sha: str, bancos: list | None = None, md5: str | N
         from compliance_agent import armazenamento as AR
         bancos = AR.indices_para({p for p in map(AR.processo_de, caminhos) if p}, md5s=md5s)
     marcas, marcas5 = ",".join("?" * len(caminhos)), ",".join("?" * len(md5s))
+    tamanhos = BO.tamanhos(con, sha) if caminhos else {}
+    nos_caminhos: dict[str, list] = {c: [] for c in caminhos}
     for db in bancos:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
         try:
-            r = c.execute(f"SELECT m.chave, m.caminho, m.md5 FROM membros m JOIN copias c ON c.chave = m.chave "
-                          f"WHERE (m.caminho IN ({marcas}) OR m.md5 IN ({marcas5})) AND c.status = 'ok' LIMIT 1",
-                          [*caminhos, *md5s]).fetchone()
+            achados = c.execute(f"SELECT m.chave, m.caminho, m.md5, m.bytes FROM membros m JOIN copias c ON c.chave = m.chave "
+                                f"WHERE (m.caminho IN ({marcas}) OR m.md5 IN ({marcas5})) AND c.status = 'ok'",
+                                [*caminhos, *md5s]).fetchall()
         finally:
             c.close()
-        if r:
-            return {"chave": r[0], "caminho": r[1], "md5": r[2], "indice": Path(db).name}
-    return None
+        for chave, cam, m5, n in achados:
+            m = {"chave": chave, "caminho": cam, "md5": m5, "indice": Path(db).name}
+            if m5 in md5s:
+                return m
+            nos_caminhos[cam].append((m, n))
+    return next((m for cam, ms in nos_caminhos.items() if (m := o_mesmo_conteudo(ms, tamanhos.get(cam)))), None)
 
 
 def no_do_original(con, processo: str, doc_id: str, sha: str, payload: dict, aqui: str) -> str | None:

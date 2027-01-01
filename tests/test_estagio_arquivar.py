@@ -244,6 +244,7 @@ def test_ja_arquivado_por_outro_no_espera_o_dono_da_chave(pg, tmp_path, monkeypa
 def test_original_guardado_em_lote_pelo_zelador_e_reconhecido_pelo_sha(tmp_path, monkeypatch):
     """23/12/2026: 189 de 200 «não está no disco» estavam num tar da porta com cópia conferida (caminho exato)."""
     cam = "/home/ubuntu/JFN-worker/data/sei_cache/integra_080002_014105_2026/050.pdf"
+    monkeypatch.setattr(E7.BO, "tamanhos", lambda con, sha: {})
     monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", cam), ("itcampo", "/x/.cache/jfn-frio/050.pdf")])
     ok, ruim = _indice(tmp_path, "ok.db", cam), _indice(tmp_path, "ruim.db", cam, status="falhou")
     assert E7.na_porta_pelo_indice(None, "a" * 64, bancos=[ruim, ok])["chave"] == "k1"
@@ -337,6 +338,7 @@ def test_conferencia_do_achado_pelo_sha(tmp_path, monkeypatch):
     """24/12/2026: 60 reprovados sem perda — o mesmo PDF estava na pasta de OUTRO processo, que tem arquivamento próprio."""
     from compliance_agent import armazenamento as AR
     meu, irmao = tmp_path / "integra_1_2_2026/050.pdf", tmp_path / "integra_9_9_2026/050.pdf"
+    monkeypatch.setattr(E7.BO, "tamanhos", lambda con, sha: {})
     monkeypatch.setattr(E7.BO, "copias", lambda con, sha: [("vm3", str(meu)), ("vm3", str(irmao))])
     db = _indice(tmp_path, "i.db", str(meu))
     monkeypatch.setattr(AR, "bancos", lambda: [db])
@@ -380,3 +382,14 @@ def test_indice_ocupado_espera_sem_gastar_tentativa_e_outro_erro_do_indice_apare
     erro[0] = "no such table: unidades"
     with pytest.raises(sqlite3.OperationalError):
         E7._handler(payload, SimpleNamespace(no="itcampo", chave=f"arquivar:{PROC}|sei:1|" + "a" * 16))
+
+
+def test_mesmo_nome_com_outro_documento_nao_prova_que_o_original_esta_guardado():
+    """01/01/2027: 13.825 caminhos da captura já tiveram mais de um conteúdo; o job fechava com o primeiro que aparecesse."""
+    a, b = {"md5": "a", "chave": "k1"}, {"md5": "b", "chave": "k2"}
+    assert E7.o_mesmo_conteudo([(a, 10), (b, 20)], 20) == b
+    assert E7.o_mesmo_conteudo([(a, 10), (a | {"chave": "k3"}, 10)], 10) == a          # duas cópias do mesmo
+    assert E7.o_mesmo_conteudo([(a, 10)], 20) is None                                    # só o outro documento está lá
+    assert E7.o_mesmo_conteudo([(a, 10), (b, 10)], 10) is None                           # o tamanho não separa: não decide
+    assert E7.o_mesmo_conteudo([(a, 10), (b, 20)], None) is None
+    assert E7.o_mesmo_conteudo([(a, 10)], None) == a and E7.o_mesmo_conteudo([], 10) is None

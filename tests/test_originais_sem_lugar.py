@@ -4,13 +4,9 @@ import hashlib
 
 from compliance_agent.aplicacao.estagios import binario_onde as BO
 from tests.fluxo_pg import precisa_pg
+from tests.test_arquivar_pacote import porta  # noqa: F401 — HD2 de mentira
 from tests.test_estagio_arvore import pg  # noqa: F401
 from tools import originais_sem_lugar as O
-
-
-def _arq(p, corpo):
-    p.write_bytes(corpo)
-    return hashlib.sha256(corpo).hexdigest()
 
 
 def _versao(con, doc, sha, quando="now()"):
@@ -40,16 +36,15 @@ class _Con:
         self.sql.append((sql, par))
 
 
-def test_achado_na_guarda_e_registrado_e_so_o_que_faltou_e_pedido(tmp_path, monkeypatch):
-    monkeypatch.setenv("JFN_NO", "itcampo")
-    sha, con, pedidos = _arq(tmp_path / "a.pdf", b"um"), _Con(), []
+def test_achado_na_guarda_e_registrado_e_so_o_que_faltou_e_pedido():
+    sha, con, pedidos = "a" * 64, _Con(), []
     arquivados = []
     r = O.procurar(con, [("1/2/2026", "sei:1", sha, None), ("1/2/2026", "sei:2", "f" * 64, None), ("9/9/2026", "sei:3", "e" * 64, 1.0)],
-                   guardados=lambda p: iter([tmp_path / "a.pdf"]), pedir=lambda c, p, ds: pedidos.append((p, ds)),
-                   arquivar=lambda c, *a: arquivados.append(a), livre=lambda: 99)
+                   guardados=lambda p: iter([(sha, "vm3", "/la/a.pdf", 2)]), pedir=lambda c, p, ds: pedidos.append((p, ds)),
+                   arquivar=lambda c, *a: arquivados.append(a))
     assert arquivados == [("1/2/2026", "sei:1", sha)]
     assert (r["achados"], r["pedidos"]) == (1, 1) and pedidos == [("1/2/2026", ["sei:2"])]
-    assert "INSERT INTO binario_onde" in con.sql[0][0] and con.sql[0][1][0] == sha
+    assert "INSERT INTO binario_onde" in con.sql[0][0] and con.sql[0][1][:3] == (sha, "vm3", "/la/a.pdf")
 
 
 def test_guarda_que_nao_respondeu_inteira_nao_prova_falta():
@@ -57,13 +52,13 @@ def test_guarda_que_nao_respondeu_inteira_nao_prova_falta():
         raise RuntimeError("HD2 desligado")
         yield
     pedidos = []
-    r = O.procurar(_Con(), [("1/2/2026", "sei:1", "f" * 64, None)], guardados=quebra, pedir=lambda *a: pedidos.append(a), livre=lambda: 99)
+    r = O.procurar(_Con(), [("1/2/2026", "sei:1", "f" * 64, None)], guardados=quebra, pedir=lambda *a: pedidos.append(a))
     assert r["incompletos"] == 1 and r["pedidos"] == 0 and pedidos == []
 
 
 def test_sem_tempo_e_dito_e_nada_e_pedido():
     t = iter([0, 10])
-    r = O.procurar(_Con(), [("1/2/2026", "sei:1", "f" * 64, None)], guardados=lambda p: iter(()), pedir=None, segundos=5, relogio=lambda: next(t), livre=lambda: 99)
+    r = O.procurar(_Con(), [("1/2/2026", "sei:1", "f" * 64, None)], guardados=lambda p: iter(()), pedir=None, segundos=5, relogio=lambda: next(t))
     assert r["sem_tempo"] == 1 and r["pedidos"] == 0
 
 
@@ -81,35 +76,40 @@ def test_resumo_conta_pedido_sem_resposta():
         "documentos": 3, "processos": 2, "recaptura_pedida": 2, "pedida_sem_resposta": 1}
 
 
-def test_disco_cheio_para_a_procura_e_nao_vira_pedido(tmp_path):
-    """01/01/2027: a procura trouxe pacotes do HD2 até encher o C: do it-campo."""
-    abertos = []
-    def guardados(p):
-        abertos.append(p)
-        yield tmp_path / "a.pdf"
-    _arq(tmp_path / "a.pdf", b"um")
-    linhas = [("1/2/2026", "sei:1", "f" * 64, None)]
-    assert O.procurar(_Con(), linhas, guardados=guardados, pedir=None, livre=lambda: 10)["sem_espaco"] == 1 and abertos == []
-    espaco = iter([99, 10])
-    r = O.procurar(_Con(), linhas, guardados=guardados, pedir=None, livre=lambda: next(espaco))
-    assert r["sem_espaco"] == 1 and r["pedidos"] == 0
+def _guardar(AR, raiz, chave, membros, tipo="pacote", url="hd2:frio/{}", status="ok"):
+    import io
+    import tarfile
+    f = raiz / "hd2" / "porta" / "frio" / chave
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if tipo == "pacote":
+        with tarfile.open(f, "w") as t:
+            for nome, corpo in membros:
+                i = tarfile.TarInfo(nome)
+                i.size = len(corpo)
+                t.addfile(i, io.BytesIO(corpo))
+    else:
+        f.write_bytes(membros[0][1])
+    c = AR.conectar(AR.caminho_indice())
+    c.execute("INSERT INTO unidades(chave, tipo) VALUES (?, ?)", (chave, tipo))
+    c.execute("INSERT INTO copias(chave, destino, url, status) VALUES (?, 'hd2', ?, ?)", (chave, url.format(chave), status))
+    for nome, corpo in membros:
+        c.execute("INSERT INTO membros(maquina, caminho, chave, nome, bytes, md5, processo) VALUES ('vm3', ?, ?, ?, ?, ?, '1/2/2026')",
+                  (f"/la/{nome}", chave, nome, len(corpo), hashlib.md5(corpo).hexdigest()))
+    c.commit()
+    c.close()
 
 
-def test_tira_do_cache_so_o_que_ela_mesma_trouxe(tmp_path):
-    base = tmp_path / "jfn-frio" / "conteudo"
-    base.mkdir(parents=True)
-    _arq(base / "antigo.pdf", b"antigo")
-    def guardados(p):
-        yield base / "antigo.pdf"
-        _arq(base / "novo.pdf", b"novo")
-        yield base / "novo.pdf"
-    import time
-    time.sleep(.05)
-    O.procurar(_Con(), [("1/2/2026", "sei:1", "f" * 64, None)], guardados=guardados, pedir=lambda *a: None, livre=lambda: 99)
-    assert [x.name for x in base.iterdir()] == ["antigo.pdf"]
+def test_le_dentro_do_pacote_sem_extrair_nada(porta):  # noqa: F811
+    """01/01/2027: extrair levava 11 min por processo e encheu o C: do it-campo."""
+    import pytest
 
-
-def test_hd2_desligado_e_espaco_zero(monkeypatch):
-    monkeypatch.setenv("JFN_CACHE_FRIO", "/mnt/f/JFN-Frio/_procura/jfn-frio")
-    monkeypatch.setattr(O.os.path, "ismount", lambda p: False)
-    assert O.livre_gb() == 0.0
+    from compliance_agent import armazenamento as AR
+    _guardar(AR, porta, "a.tar", [("001.pdf", b"um"), ("002.pdf", b"dois"), ("manifest.json", b"{}")])
+    _guardar(AR, porta, "b.pdf", [("003.pdf", b"tres")], tipo="arquivo")
+    sha = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
+    assert sorted(O.na_guarda("1/2/2026")) == sorted([(sha(b"um"), "vm3", "/la/001.pdf", 2), (sha(b"dois"), "vm3", "/la/002.pdf", 4),
+                                                      (sha(b"tres"), "vm3", "/la/003.pdf", 4)])
+    assert not [p for p in (porta / "jfn-frio").rglob("*") if p.is_file()] if (porta / "jfn-frio").exists() else True
+    _guardar(AR, porta, "c.pdf", [("004.pdf", b"quatro")], tipo="arquivo", url="gdrive:frio/{}")
+    with pytest.raises(AR.Indisponivel, match="1 conteúdo"):                     # o que só está fora do HD2 não prova falta
+        list(O.na_guarda("1/2/2026"))
