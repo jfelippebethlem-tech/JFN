@@ -427,26 +427,25 @@ _EIXO_PADRAO = {"iss_declarado_retido_nao_retido": "contabil", "ob_antes_da_entr
 def padroes_do_alvo(canons: set[str], cnpj: str) -> dict:
     """Achados dos padrões da casa (`data/padroes/*.json`, gerados pelos detectores de padrão) cujo processo
     pertence ao alvo — casamento pelo nº de processo canônico (ou CNPJ do credor quando o padrão o grava).
-    Só leitura dos JSON já materializados; o parecer não roda detector."""
+    Só leitura dos JSON já materializados; o parecer não roda detector. O achado é interpretado por `sinais_regras.achados_lidos`, o mesmo
+    leitor da perícia: força, prova, explicação inocente e repetição saem iguais nos dois."""
     raiz = dir_dados() / "padroes"
     out = {"estado": INDISPONIVEL, "achados": [], "lidos": [], "motivo": ""}
     if not raiz.exists():
         out["motivo"] = "pasta data/padroes ausente"
         return out
     cnpj = re.sub(r"\D", "", cnpj or "")
-    from compliance_agent.sinais_regras import ler_padroes
+    from compliance_agent.sinais_regras import achados_lidos, ler_padroes
     for pid, d in ler_padroes(raiz):
         out["lidos"].append({"id": pid, "gerado_em": str(d.get("gerado_em") or "")[:10],
                              "n_achados": d.get("fatos_distintos") or len(d.get("achados") or [])})
-        for a in d.get("achados") or []:
-            if not isinstance(a, dict):
-                continue
-            c = processo_canonico(a.get("processo"))
+        for a, lido in achados_lidos(d):
             doc = re.sub(r"\D", "", str(a.get("cnpj") or a.get("credor_cnpj") or ""))
-            if (c and c in canons) or (cnpj and len(doc) == 14 and doc[:8] == cnpj[:8]):
+            if any(processo_canonico(p) in canons for p in lido["processos"]) or (cnpj and len(doc) == 14 and doc[:8] == cnpj[:8]):
                 out["achados"].append({"padrao": pid, "eixo": _EIXO_PADRAO.get(pid, "juridico"),
                                        "processo": a.get("processo") or "", "grau": a.get("grau") or "",
-                                       "prova": str(a.get("prova") or a.get("evidencia") or "")[:400],
+                                       "forca": lido["forca"], "inocente": lido["inocente"], "repete": lido["repete"],
+                                       "prova": lido["prova"][:400],
                                        "porque": str(a.get("porque") or "")[:400],
                                        "fonte": str(a.get("fonte") or d.get("fonte") or "")[:200],
                                        "gerado_em": str(d.get("gerado_em") or "")[:10]})
@@ -482,19 +481,21 @@ def achados_contabeis(exe: dict) -> list[dict]:
 
 
 def achados_padroes(pad: dict) -> list[dict]:
-    """Cada padrão da casa que disparou num processo do alvo vira achado (o grau do padrão decide a gravidade)."""
+    """Cada padrão da casa que disparou num processo do alvo vira achado (a força lida pela perícia decide a gravidade).
+    02/01/2027: o fraco saía médio, e a contagem de «processos» era de linhas."""
     out = []
     por: dict = defaultdict(list)
     for a in pad.get("achados") or []:
         por[a["padrao"]].append(a)
     for pid, lst in sorted(por.items()):
-        forte = any(str(a.get("grau")).lower() in ("forte", "alto", "vermelho") for a in lst)
-        ex = lst[0]
-        out.append({"rf": f"P/{pid}", "grav": 3 if forte else 2, "eixo": ex["eixo"],
-                    "obs": f"Padrão da casa **{pid}** disparou em **{len(lst)}** processo(s) deste fornecedor "
-                           f"(ex.: {ex['processo']}): {ex['prova'][:260]}",
+        ex = max(lst, key=lambda a: a["forca"])
+        procs, repetidos = {a["processo"] for a in lst}, sum(bool(a["repete"]) for a in lst)
+        out.append({"rf": f"P/{pid}", "grav": ex["forca"], "eixo": ex["eixo"],
+                    "obs": f"Padrão da casa **{pid}** disparou em **{len(procs)}** processo(s) deste fornecedor "
+                           f"(ex.: {ex['processo']}): {ex['prova'][:260]}"
+                           + (f" [{repetidos} achado(s) repete(m) fato já apontado em outro processo]" if repetidos else ""),
                     "inocente": ex.get("porque") or "", "fonte_padrao": ex.get("fonte") or "",
-                    "processos": sorted({a["processo"] for a in lst})})
+                    "processos": sorted(procs)})
     return out
 
 

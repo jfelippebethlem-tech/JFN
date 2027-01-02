@@ -22,11 +22,12 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 MAX_POR_REGRA = 3               # a mesma regra repetida no processo: os mais fortes bastam para orientar a leitura
 MAX_SINAIS = 12                # o prompt leva até 30 no total, com os do E10
-_FORCA = {"forte": 3, "medio": 2, "médio": 2, "fraco": 1}
+_FORCA = {"forte": 3, "alto": 3, "vermelho": 3, "medio": 2, "médio": 2, "fraco": 1}
 # Só dizem que houve termo de ajuste: não contam como «a regra já cobre este caso» nem adiantam a perícia (o grave já está provado)
 SO_TAC = ("pago_por_tac", "tac_em_curso")
 _RX_PROC = re.compile(r"\d{6}/\d{6}/\d{4}")
 _RX_INOCENTE = re.compile(r"\binocentes?\b[^:]{0,40}:\s*(.+)", re.I | re.S)
+_RX_INOCENTE_ANTES = re.compile(r"([^.;:]+?)\s+é a explicação inocente\b", re.I)      # a forma de `retificacao_altera_valor`
 DDL = """CREATE TABLE IF NOT EXISTS {t}(
   processo_dig TEXT NOT NULL, regra TEXT NOT NULL, n INTEGER NOT NULL, forca SMALLINT NOT NULL,
   resumo TEXT NOT NULL, inocente TEXT, gerado_em TEXT, publicado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -55,23 +56,32 @@ def ler_padroes(pasta: Path):
             yield str(d.get("id") or arq.stem), d
 
 
+def achados_lidos(d: dict):
+    """(achado original, leitura) de cada achado de um resultado. A leitura é a mesma para o Lex e para a perícia: `processos` (chave canônica),
+    `forca`, `prova`, `inocente` e `repete` (o outro processo em que o fato já foi apontado). Só o `processo` do próprio achado: número citado
+    na prova pode ser de outro caso."""
+    from compliance_agent.dominio.processo_id import chave_processo
+    for a in d["achados"]:
+        if not isinstance(a, dict):
+            continue
+        bruto, porque = str(a.get("processo") or ""), _texto(a.get("porque"))
+        procs = _RX_PROC.findall(bruto) or [p for p in [chave_processo(bruto)] if p]
+        m = _RX_INOCENTE.search(porque) or _RX_INOCENTE_ANTES.search(porque)
+        ja = str(a.get("repete") or "")
+        yield a, {"processos": procs, "forca": _FORCA.get(str(a.get("grau") or "").lower(), 1), "prova": _texto(a.get("prova") or a.get("evidencia") or porque),
+                  "inocente": (m.group(1).strip() if m else "")[:300], "repete": "" if _digitos(ja) in map(_digitos, procs) else ja}
+
+
 def dos_padroes(pasta: Path) -> tuple[list[tuple], set[str]]:
-    """(linhas, regras lidas). Só o `processo` do próprio achado: número citado na prova pode ser de outro caso."""
+    """(linhas, regras lidas)."""
     linhas, lidas = [], set()
     for regra, d in ler_padroes(pasta):
         lidas.add(regra)
-        for a in d["achados"]:
-            if not isinstance(a, dict):
-                continue
-            porque = _texto(a.get("porque"))
-            m = _RX_INOCENTE.search(porque)
-            resumo = _texto(a.get("prova") or a.get("evidencia") or porque)
-            for p in _RX_PROC.findall(str(a.get("processo") or "")):
-                ja = str(a.get("repete") or "")           # 31/12/2026: 1.080 de 5.653 alertas são fato já apontado em outro processo
-                nota = (f" [mesmo fato já apontado em {ja}: aqui, conferir só se ele vale para este pagamento]"
-                        if ja and resumo and _digitos(ja) != _digitos(p) else "")
-                linhas.append((_digitos(p), regra, _FORCA.get(str(a.get("grau") or "").lower(), 1), resumo[:600 - len(nota)] + nota,
-                               (m.group(1) if m else "")[:300], str(d.get("gerado_em") or "")[:19]))
+        for _, x in achados_lidos(d):
+            # 31/12/2026: 1.080 de 5.653 alertas são fato já apontado em outro processo
+            nota = (f" [mesmo fato já apontado em {x['repete']}: aqui, conferir só se ele vale para este pagamento]" if x["repete"] and x["prova"] else "")
+            linhas += [(_digitos(p), regra, x["forca"], x["prova"][:600 - len(nota)] + nota, x["inocente"], str(d.get("gerado_em") or "")[:19])
+                       for p in x["processos"]]
     return linhas, lidas
 
 
