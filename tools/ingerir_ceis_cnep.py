@@ -69,11 +69,12 @@ _IGUAL = ("cadastro", "cpf_cnpj", "categoria", "data_inicio", "orgao", "processo
 
 def guardar_vencidas(con: sqlite3.Connection, regs: list[dict]) -> int:
     """Copia para `sancoes_federais_vencidas` o que está na tabela e não veio no snapshot novo; quantas copiou. Só acrescenta."""
-    con.execute("CREATE TABLE IF NOT EXISTS sancoes_federais_vencidas AS SELECT *, '' AS saiu_em FROM sancoes_federais WHERE 0")
+    atuais = [r[1] for r in con.execute("PRAGMA table_info(sancoes_federais)")]
+    con.execute(f"CREATE TABLE IF NOT EXISTS sancoes_federais_vencidas ({', '.join(atuais)}, saiu_em)")
     novas = {tuple(r.get(c) for c in _IGUAL) for r in regs}
     ja = {tuple(r) for r in con.execute(f"SELECT {', '.join(_IGUAL)} FROM sancoes_federais_vencidas")}
     guarda = {r[1] for r in con.execute("PRAGMA table_info(sancoes_federais_vencidas)")}
-    cols = [c for r in con.execute("PRAGMA table_info(sancoes_federais)") if (c := r[1]) in guarda]
+    cols = [c for c in atuais if c in guarda]
     pos = [cols.index(c) for c in _IGUAL]
     saem = {k: r for r in con.execute(f"SELECT {', '.join(cols)} FROM sancoes_federais") if (k := tuple(r[i] for i in pos)) not in novas and k not in ja}
     con.executemany(f"INSERT INTO sancoes_federais_vencidas ({', '.join(cols)}, saiu_em) VALUES ({', '.join('?' * (len(cols) + 1))})",

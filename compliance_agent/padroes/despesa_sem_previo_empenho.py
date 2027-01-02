@@ -416,10 +416,12 @@ def empenhos_citados(docs: list[dict]) -> set[tuple[str, str]]:
 
 def pago_no_exercicio_antes(n: dict) -> bool | None:
     """O credor da NL já tinha recebido por OB da unidade, por NL do mesmo exercício, até o fim do serviço (logo, havia empenho). None = NL sem OB: INDISPONÍVEL."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
     con = C.con_ro()
     try:
+        # ob-qualquer-status: aqui só se descobre quem é o credor da NL
         c = con.execute("SELECT credor FROM ob_orcamentaria_siafe WHERE nl = ? AND ug_emitente = ? AND length(credor) = 14 ORDER BY CAST(valor AS REAL) DESC LIMIT 1", (n["nl"], n["ug"])).fetchone()
-        return c and con.execute("SELECT 1 FROM ob_orcamentaria_siafe WHERE credor = ? AND ug_emitente = ? AND nl LIKE ? AND substr(data_emissao, 7, 4) || substr(data_emissao, 4, 2) || substr(data_emissao, 1, 2) <= ? LIMIT 1",
+        return c and con.execute(f"SELECT 1 FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND credor = ? AND ug_emitente = ? AND nl LIKE ? AND substr(data_emissao, 7, 4) || substr(data_emissao, 4, 2) || substr(data_emissao, 1, 2) <= ? LIMIT 1",
                                  (c[0], n["ug"], n["nl"][:4] + "NL%", f"{n['fim']:%Y%m%d}")).fetchone() is not None
     finally:
         con.close()

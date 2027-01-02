@@ -88,7 +88,7 @@ def achar_ob_sem_filtro(rel: str, texto: str) -> list:
 
 
 # ── CNF-03 · sanção só pelo módulo de abrangência ────────────────────────────────────────────────────────
-_RE_SANCAO_SQL = re.compile(r"(?:FROM|JOIN)\s+(?:db\.)?(sancoes_federais|sancoes_tce\w*|ceis|cnep)\b", re.I)
+_RE_SANCAO_SQL = re.compile(r"(?:(?<!DELETE )FROM|JOIN)\s+(?:db\.)?(sancoes_federais|sancoes_tce\w*|ceis|cnep)\b", re.I)
 _RE_SANCAO_OK = re.compile(r"sancao_abrangencia|sancao_impeditiva|veda_ente|vigente_em")
 
 

@@ -230,6 +230,7 @@ def _do_siga(con, sanc: dict) -> list[dict]:
 def _processos_de_sancionadas(con, sanc: dict, siga: list[dict]) -> set[str]:
     """Pastas dos processos com OB ou contrato do SIGA-RJ de empresa com sanção. Neles se leem todos os documentos; nos outros, só a família dos aditivos (o índice)."""
     out = {C.tag_de(a["processo"]) for a in siga}
+    # ob-qualquer-status: só escolhe a pasta que se vai ler; o valor pago sai de outra consulta, com o filtro
     for p, cred in con.execute("SELECT DISTINCT processo, credor FROM ob_orcamentaria_siafe WHERE length(credor)=14 AND processo LIKE '%/%/%'"):
         if cred[:8] in sanc and (k := C.chave_processo(p)):
             out.add(C.tag_de(k))
