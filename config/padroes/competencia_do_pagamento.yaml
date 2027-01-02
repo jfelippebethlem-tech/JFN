@@ -1,0 +1,26 @@
+id: competencia_do_pagamento
+nome: Mesmo mês pago duas vezes, ou serviço de um ano pago no orçamento de outro
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: "SEI-310001/000021/2026"
+  caso: "Consultas dos usuários do FlexVision (competência × pagamento), 27/12/2026, e pedido nº 45 do dono"
+norma:
+  - "Lei 4.320/1964, arts. 35 e 37 (despesa do exercício e despesa de exercícios anteriores)"
+  - "Lei 4.320/1964, arts. 60, 62 e 63 (empenho prévio e pagamento só do que foi liquidado)"
+  - "Lei 14.133/2021, art. 141 (dever de pagamento)"
+sinal: >
+  Mês pago duas vezes: duas Ordens Bancárias pagas ao mesmo credor, pela mesma unidade, no mesmo valor e na mesma competência, com
+  liquidações distintas e 8 dias ou mais entre elas, e os dois históricos citando a mesma nota fiscal. Médio com a série de meses
+  completa; fraco quando falta mês. Ano anterior: serviço de um exercício pago com empenho do seguinte fora do elemento 92. Médio
+  quando o histórico confirma o mês; fraco quando não diz, em dezembro e em reajuste, repactuação ou glosa. Nunca forte.
+explicacoes_inocentes:
+  - "Histórico copiado do mês anterior — vira fraco quando falta mês na série (SEI-030002/011202/2024)"
+  - "Nota dividida em partes, parcelas, lotes, turmas, OB devolvida ou reemitida — fora por código"
+  - "Ano da competência digitado errado — fora por código quando o histórico o desmente"
+  - "Valor devolvido ou compensado depois, fora da guia de devolução — não excluída"
+controle_positivo: "SEI-310001/000021/2026: nota fiscal 2017 (126026015), de R$ 12.017,50, paga na 2026OB00525 e de novo na 2026OB00724"
+controle_negativo: "SEI-050003/000006/2024: 2024OB00681 e 2024OB00777, mesmo valor e mês, são as parcelas 1 e 2 do mesmo evento"
+nao_coberto:
+  - "Par sem a nota fiscal nos dois históricos, ou sem histórico na base: só contado, não vira achado"
+  - "Ordem Bancária sem a nota de liquidação ou o empenho na base: INDISPONÍVEL, não zero"
+  - "Abaixo de R$ 10.000,00 e pagamento a pessoa física"

@@ -50,7 +50,7 @@ ASSUNTO = {
     "O2": ("despesa_sem_previo_empenho", "empenho_depois_da_medicao", "obra_iniciada_antes_do_empenho", "valor_empenhado_antes_de_medir",
            "empenho_acima_do_credito", "compra_fora_do_siafe"),
     "O3": ("mesma_conta_bancaria", *_TEMPO, "credor_sem_beneficiario", "e10.ob_paga_acima_liquidado"), "O4": ("tac_irregularidade", "multa_de_tributo_recolhido_tarde", "darf_recolhido_com_multa_e_juros"), "O5": _TEMPO, "X6": _TEMPO,
-    "O6": ("nota_paga_em_dois_processos", "memoria_de_calculo_nao_fecha", "mesmo_link_cobrado_duas_vezes", "consorcio_reparte_diferente",
+    "O6": ("nota_paga_em_dois_processos", "competencia_do_pagamento", "memoria_de_calculo_nao_fecha", "mesmo_link_cobrado_duas_vezes", "consorcio_reparte_diferente",
            "retificacao_altera_valor", "placa_cobrada_em_dois_contratos", "beneficio_para_conta_do_orgao", "e10.ob_paga_acima_liquidado",
            "conta_glosada_sem_devolucao", "icms_sobre_demanda_nao_usada", "agua_cobrada_pela_media", "custo_indevido_na_planilha_do_tac", *_ENCARGO),
     "O8": ("inss_da_nota_nao_retido", "ir_da_nota_nao_retido", "iss_declarado_retido_nao_retido", "encargo_patronal_cobrado_sem_recolher", "inss_socios", *_ENCARGO),

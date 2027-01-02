@@ -11,15 +11,14 @@ norma:
 sinal: >
   Médio: a Ordem Bancária orçamentária imprime, ao lado da conta de destino, o CNPJ de empresa diferente do credor; ou o mesmo
   banco, agência e conta recebeu duas ou três empresas de CNPJ com raízes diferentes no mesmo processo. Fraco: em processos
-  diferentes. Nunca forte. A Programação de Desembolso fica fora: não é pagamento. A conta sai mascarada.
+  diferentes. Nunca forte. A Programação de Desembolso só vale quando a Ordem Bancária dela foi paga ao mesmo credor. A conta sai mascarada.
 explicacoes_inocentes:
   - "Empenho emitido no nome do credor errado, com o dinheiro na conta do credor certo — não excluída (foi o caso do controle positivo)"
-  - "Cessão de crédito, sucessão ou incorporação, e consórcio pago na conta da líder — não excluídas"
-  - "Conta digitada errada, com devolução da Ordem Bancária depois — não excluída"
+  - "Cessão de crédito citada na ordem — fora por código; a não citada, a sucessão ou incorporação e o consórcio pago na conta da líder — não excluídas"
+  - "Conta digitada errada: a Ordem Bancária devolvida («Erro no Pagamento») ou anulada no SIAFE fica fora por código"
   - "Matriz e filial, órgão público, boleto, retenção, pessoa física e conta de quatro empresas ou mais — fora por código"
 controle_positivo: "SEI-150001/004088/2025, 2025OB01123 de R$ 151.349,22 (100178812): credor e titular da conta são entidades diferentes"
 controle_negativo: "SEI-150001/004088/2025, 2025OB01820 (104161404): mesma conta, credor e titular iguais"
 nao_coberto:
   - "Ordem Bancária que não foi juntada aos autos: a base do SIAFE não traz a conta (INDISPONÍVEL, não zero)"
-  - "Ordem Bancária com mais de um credor no mesmo documento"
   - "Pessoa física e empresa na mesma conta"
