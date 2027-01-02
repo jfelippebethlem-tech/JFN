@@ -59,7 +59,7 @@ ASSUNTO = {
     "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "medicao_acima_da_ordem_de_servico", "execucao_acima_do_valor_antes_do_aditivo", "pago_acima_do_contrato", "aditivo_absorve_outro_lote",
            "faixa_de_volume_estendida"),
     "P5": ("repactuacao_acima_da_convencao", "reajuste_pedido_fora_do_prazo", "retificacao_altera_valor"),
-    "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc", "diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "diretor_na_escala", "inss_socios"),
+    "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc", "osc_contrata_empresa_do_dirigente", "diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "diretor_na_escala", "inss_socios"),
     "S5": ("propostas_gemeas", "concorrentes_mesma_autoria", "concorrentes_mesmo_contato", "cotantes_ligados", "cotacoes_diferenca_fixa"),
     "X2": ("medicao_acima_do_ritmo", "memoria_de_calculo_nao_fecha", "item_medido_acima_do_contratado", "memoria_de_outra_medicao",
            "municipio_medido_fora_do_diario", "boletim_rateado_por_igual", "reserva_tecnica_multiplicada", "mesma_equipe_em_dois_contratos",
