@@ -33,7 +33,7 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     "vm1": {"cpu_leve": 2, "cpu_pesado": 1, "llm": 3, "materializar": 1, "disco": 1, "remoto": 1},
     # disco vm2 1→2, itcampo 6→8 (15/12/2026, dono: «podemos aumentar vagas de envio pras vm2 e 3, bem como it campo»):
     # fila do E7 em 6.525 e crescendo; o envio é rede (HD2/Drive), não CPU.
-    "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 4, "disco": 2},
+    "vm2": {"cpu_leve": 2, "cpu_pesado": 1, "navegador": 1, "llm": 8, "disco": 2},
     # disco 1→4 (27/11): E7 arquivar levava ~40 s/job, limitado pela VAGA (entravam ~590/h, saíam ~175/h, fila
     # 7.906→9.031); o trabalho é rede (Drive) e o índice é SQLite WAL com timeout 60 s. A VM-2 fica com 1 (PG).
     # disco 4→6 (27/11, dono: «use todo o poder de todas as máquinas»): fila do E7 com 4.070 elegíveis.
@@ -70,7 +70,9 @@ SLOTS_INICIAIS: dict[str, dict[str, int]] = {
     # cpu_pesado 0→1 (25/12/2026): só o OCR (E5) a usa, e só com o it-campo fora; nenhum outro estágio ou rotina pesada lista a vm3
     # llm 0→5 (26/12/2026, dono: «usar todo poder computacional das 4 maquinas pra preparar as perícias»): só a leitura do E8;
     # MEDIDO 10h20 — 8,9 GB disponíveis na VM-3 enquanto o it-campo trocava memória (io_full 66%) e a VM-1 usava o swap todo
-    "vm3": {"cpu_leve": 3, "cpu_pesado": 1, "navegador": 2, "disco": 1, "llm": 5},   # 19/12: 2→3 (load 0,24, 8 GB livres)
+    # llm vm2 4→8 e vm3 5→10 (01/01/2027, dono: «100% até 21:00 do dia 3»): este número é o TETO; quem ajusta é `vagas_claude`.
+    # MEDIDO 21h35: cada `claude` ocupa ~0,08 GB; VM-2 com 5,0 GB e VM-3 com 8,4 GB disponíveis
+    "vm3": {"cpu_leve": 3, "cpu_pesado": 1, "navegador": 2, "disco": 1, "llm": 10},   # 19/12: 2→3 (load 0,24, 8 GB livres)
 }
 PESADOS = frozenset({"cpu_pesado", "navegador", "gpu", "disco"})
 SEM_CPU = frozenset({"llm", "materializar"})        # espera de rede / painel: seguem mesmo contido
