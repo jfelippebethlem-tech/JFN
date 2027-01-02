@@ -74,6 +74,7 @@ def test_negativo_ato_fora_da_sancao_ou_de_outra_empresa(autos):
 def test_negativo_pagina_do_diario_guardada_como_termo(autos):
     """02/01/2027: aviso de multa à Cruz Vermelha na mesma página do extrato de outra empresa (SEI-030001/069402/2024, doc 1)."""
     pagina = _termo("fica prorrogado o prazo", cnpj="22.222.222/0001-91") + "\nId: 2530346\nSECRETARIA DE ESTADO DE SAÚDE AVISO NOTIFICA a OUTRA, CNPJ nº " + CNPJ + " da decisão\nId: 2530347\n"
+    assert P.pagina_do_diario("ANO L- Nº 143 - PARTE | SEGUNDA-FEIRA - 5 DEAGOSTO DE 2024 30 DIÁRIO")                         # OCR do SEI-030001/006332/2024
     assert P.pagina_do_diario(pagina) and P.atos_dos_autos(autos(Termo_Aditivo=pagina), {RAIZ: [TCE]}) == []
     assert P.atos_dos_autos(autos(Termo_Aditivo=_termo("fica prorrogado o prazo") + "\nId: 2530347"), {RAIZ: [TCE]})      # termo com o extrato ao pé continua valendo
 

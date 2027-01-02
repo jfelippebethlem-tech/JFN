@@ -159,7 +159,8 @@ def consulta_nos_autos(docs: list[dict], desde: str = "", raiz: str = "") -> tup
 def pagina_do_diario(texto: str) -> bool:
     """Página do Diário Oficial guardada como «Termo Aditivo»: atos de muitas empresas, cada um fechado por «Id: NNNNNNN». Não prova ato deste processo.
     02/01/2027: a sanção da Cruz Vermelha, citada num aviso da mesma página, caía sobre a Agile e a Kitfire. Função pura."""
-    return len(re.findall(r"\bId:\s*\d{6,8}\b", texto)) >= 2
+    return (len(re.findall(r"\bId:\s*\d{6,8}\b", texto)) >= 2
+            or bool(re.search(r"\bANO\s+[LXVI]+[-.\s]{1,4}N[.º°o\s]{1,4}\d{1,3}.{0,12}PARTE", texto[:1500])))      # o OCR come o «Id:», o cabeçalho fica
 
 
 def atos_dos_autos(docs: list[dict], sanc: dict[str, list[dict]]) -> list[dict]:
