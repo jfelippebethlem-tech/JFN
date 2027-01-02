@@ -9073,6 +9073,74 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.bem_pago_guardado_com_a_vendedora:
+    modulo: compliance_agent/padroes/bem_pago_guardado_com_a_vendedora.py
+    simbolo: varrer
+    afirma: "Bem pago que ficou guardado com a empresa que vendeu"
+    fonte:
+    - "data/sei_arquivo (despachos, relatórios, ofícios e declarações)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/bem_pago_guardado_com_a_vendedora.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_bem_pago_guardado_com_a_vendedora.py::test_positivos_dos_autos
+    controle_negativo: tests/test_padrao_bem_pago_guardado_com_a_vendedora.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Bem alugado, em comodato, leiloado, apreendido ou em conserto"
+      excluida_por: compliance_agent/padroes/bem_pago_guardado_com_a_vendedora.py:_FORA
+    - hipotese: "Cláusula geral de edital, contrato ou estatuto"
+      excluida_por: compliance_agent/padroes/bem_pago_guardado_com_a_vendedora.py:_TIT_FORA
+    - hipotese: "Entrega parcelada prevista no contrato, com termo de guarda e seguro"
+      excluida_por: null
+    - hipotese: "Obra do local atrasada por motivo provado"
+      excluida_por: null
+    - hipotese: "Material de obra pago por marco do edital"
+      excluida_por: null
+    dominio: "Processo com despacho, relatório ou declaração legível (compliance_agent/padroes/bem_pago_guardado_com_a_vendedora.py:guardas)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/bem_pago_guardado_com_a_vendedora.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.pesquisa_de_precos_vencida_reusada:
+    modulo: compliance_agent/padroes/pesquisa_de_precos_vencida_reusada.py
+    simbolo: varrer
+    afirma: "Preço justificado com pesquisa vencida ou antiga de outro processo"
+    fonte:
+    - "data/sei_arquivo (despachos, pareceres e relatórios)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/pesquisa_de_precos_vencida_reusada.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_pesquisa_de_precos_vencida_reusada.py::test_positivos_dos_autos
+    controle_negativo: tests/test_padrao_pesquisa_de_precos_vencida_reusada.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Aviso do Diário Oficial de processo em fase de pesquisa"
+      excluida_por: compliance_agent/padroes/pesquisa_de_precos_vencida_reusada.py:_LISTA
+    - hipotese: "Número que é só rodapé de página"
+      excluida_por: compliance_agent/padroes/pesquisa_de_precos_vencida_reusada.py:_CITA
+    - hipotese: "Pesquisa refeita depois dentro do processo antigo"
+      excluida_por: null
+    - hipotese: "Valores corrigidos por índice"
+      excluida_por: null
+    - hipotese: "A pesquisa velha é só uma de várias fontes"
+      excluida_por: null
+    dominio: "Processo com despacho, parecer ou relatório legível (compliance_agent/padroes/pesquisa_de_precos_vencida_reusada.py:citacoes)"
+    fp_medida: null
+    estado: ativo
+    familia: superfaturamento_sobrepreco
+    especificacao: config/padroes/pesquisa_de_precos_vencida_reusada.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer

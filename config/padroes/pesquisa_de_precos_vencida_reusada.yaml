@@ -1,0 +1,20 @@
+id: pesquisa_de_precos_vencida_reusada
+nome: "Preço justificado com pesquisa vencida ou antiga de outro processo"
+familia: superfaturamento_sobrepreco
+origem:
+  processo: SEI-080002/021573/2026
+  caso: "Fundação Saúde: o setor escreve que a validade da pesquisa já expirou e usa os valores assim mesmo; a frase se repete em dezenas de pagamentos"
+norma:
+  - "Decreto estadual 48.816/2023 (pesquisa de preços)"
+  - "Lei 14.133/2021 art. 23, §1º"
+  - "Lei 8.666/1993 arts. 15, V, e 43, IV"
+sinal: >
+  Despacho, parecer ou relatório do processo pago apoia o preço em pesquisa de outro processo e admite que ela venceu, ou o processo da pesquisa é de dois anos ou mais antes do pagamento. Forte: vencida e usada em 10 pagamentos ou mais, ou vencida e também antiga. Médio: só um dos dois.
+explicacoes_inocentes:
+  - "Aviso do Diário Oficial de processo em fase de pesquisa (excluído)"
+  - "Número que é só rodapé de página (excluído)"
+  - "Pesquisa refeita depois dentro do processo antigo"
+  - "Valores corrigidos por índice"
+  - "A pesquisa velha é só uma de várias fontes"
+controle_positivo: SEI-080002/021573/2026
+controle_negativo: tests/test_padrao_pesquisa_de_precos_vencida_reusada.py::test_negativos

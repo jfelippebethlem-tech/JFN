@@ -225,6 +225,8 @@ DETECTORES: dict[str, dict] = {
     "padrao.prorrogacao_assinada_depois_do_fim": {"ob_siafe": "execucao"},
     "padrao.emergencia_prorrogada_por_aditivo": {"ob_siafe": "execucao"},
     "padrao.pago_inteiro_logo_apos_assinar": {"ob_siafe": "execucao"},
+    "padrao.bem_pago_guardado_com_a_vendedora": {"ob_siafe": "execucao"},
+    "padrao.pesquisa_de_precos_vencida_reusada": {"ob_siafe": "execucao"},
     "padrao.mesma_pessoa_atesta_e_autoriza": {"ob_siafe": "execucao"},
     "padrao.atesto_antes_do_periodo": {"ob_siafe": "execucao"},
     "padrao.beneficio_para_conta_do_orgao": {"ob_siafe": "universo"},    # o alvo é o benefício pago ao órgão

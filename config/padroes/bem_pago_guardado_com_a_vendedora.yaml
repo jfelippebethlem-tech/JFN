@@ -1,0 +1,20 @@
+id: bem_pago_guardado_com_a_vendedora
+nome: "Bem pago que ficou guardado com a empresa que vendeu"
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080005/000631/2022
+  caso: "Instituto Vital Brazil: máquinas de R$ 70.480.000,00 pagas em setembro de 2022, mandadas de volta à vendedora em dezembro e devolvidas só em junho de 2024"
+norma:
+  - "Lei 4.320/1964 arts. 62 e 63, §2º, III"
+  - "Lei 14.133/2021 arts. 140, II, e 145"
+  - "Lei 13.303/2016 art. 31"
+sinal: >
+  Despacho, relatório, ofício ou declaração diz que o bem fica com a contratada como fiel depositária, ou foi guardado ou transferido para a fornecedora. Forte: R$ 1 milhão ou mais pagos no processo. Médio: menos, ou pagamento não achado pelo número.
+explicacoes_inocentes:
+  - "Bem alugado, em comodato, leiloado, apreendido ou em conserto (excluído)"
+  - "Cláusula geral de edital, contrato ou estatuto (excluído)"
+  - "Entrega parcelada prevista no contrato, com termo de guarda e seguro"
+  - "Obra do local atrasada por motivo provado"
+  - "Material de obra pago por marco do edital"
+controle_positivo: SEI-080005/000631/2022
+controle_negativo: tests/test_padrao_bem_pago_guardado_com_a_vendedora.py::test_negativos
