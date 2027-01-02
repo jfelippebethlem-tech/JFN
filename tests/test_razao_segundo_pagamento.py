@@ -89,3 +89,30 @@ def test_regra_pede_ao_sei_so_o_que_nunca_foi_pedido(tmp_path, monkeypatch):
 
 def test_processo_fora_do_padrao_nao_abre_pasta():
     assert R.papeis("..") == [] and R.papeis("") == [] and R.papeis("001.131-8/25") == []
+
+
+def test_resolvedor_so_afasta_quando_os_autos_distinguem_todos_os_pares(monkeypatch):
+    from tools import resolver_duplicidade_nf as D
+    obs = [{"numero_ob": f"2024OB0000{i}", "nl": f"2024NL0000{i}", "processo": "SEI-030002/011202/2024"} for i in (1, 2, 3)]
+    monkeypatch.setattr(D.RZ, "papeis", lambda n: [(1, "x", "x")])
+    def dita(*rs):
+        fila = iter(rs)
+        monkeypatch.setattr(D.RZ, "razao", lambda *a: next(fila))
+    sim = {"razao": "mês diferente", "explica": True, "prova": "p"}
+    dita(sim, sim, sim)
+    assert D.pela_razao(obs)["veredito"] == "AFASTADO"
+    dita(sim, {"razao": "INDISPONÍVEL", "explica": None, "prova": ""}, sim)
+    assert D.pela_razao(obs) is None
+    dita({"razao": "a mesma nota fiscal 25 instrui as duas liquidações", "explica": False, "prova": "p"})
+    assert D.pela_razao(obs[:2]) is None                               # fica INDETERMINADO: a nota pode ter duas parcelas
+    dita({"razao": "o órgão reconhece nos autos o pagamento em duplicidade", "explica": False, "prova": "p"})
+    assert D.pela_razao(obs[:2])["veredito"] == "CONFIRMADO"
+    assert D.pela_razao([{**obs[0], "processo": ""}, obs[1]]) is None
+
+
+def test_texto_de_ocr_por_ia_nao_serve_para_tirar_achado(monkeypatch, tmp_path):
+    monkeypatch.setattr(R.C, "pastas", lambda so: [tmp_path])
+    monkeypatch.setattr(R.C, "manifesto", lambda p: {"docs": [{"titulo": "Despacho 84480211", "texto": "a", "ocr_motor": "surya"}, {"titulo": "Despacho 84480212", "texto": "b"}]})
+    monkeypatch.setattr(R.C, "ler", lambda *a, **k: "x")
+    monkeypatch.setattr(R, "TEXTO", tmp_path / "nada")
+    assert [d[0] for d in R.papeis("SEI-030002/011202/2024")] == [84480212]

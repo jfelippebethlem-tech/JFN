@@ -14,6 +14,7 @@ import json
 import re
 
 from compliance_agent.padroes import _pagamento_comum as C
+from compliance_agent.sei.ocr_ia_prova import eh_ocr_ia
 
 TEXTO = C.RAIZ / "data" / "sei_texto"          # o que a esteira leu; numa VM só está parte
 _REGISTRO = re.compile(r"liquida[çc][ãa]o\s*-\s*NL|\b20\d\d(?:NL|PD|OB|NP|NE)\d+|programa[çc][ãa]o de desembolso|ordem banc|nota de empenho|nota patrimonial", re.I)
@@ -49,6 +50,8 @@ def papeis(proc: str) -> list[tuple[int, str, str]]:
     for p in C.pastas([proc]):
         if man := C.manifesto(p):
             for d in C.docs(man):
+                if eh_ocr_ia(d):                    # número lido por IA e não confirmado não pode tirar um achado (50511 × 50515)
+                    continue
                 if n := _num(tit := str(d.get("titulo") or "")):
                     out[n] = (n, tit, C.ler(p, man, d, teto=15000))
     tag = C.tag_de(proc)

@@ -32,6 +32,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -47,6 +48,7 @@ if __package__ in (None, ""):
 
 from compliance_agent import pericia_sweep as ps  # noqa: E402
 from compliance_agent.duplicidade_competencia import _comp_mm_aaaa, detectar  # noqa: E402
+from compliance_agent.padroes import _razao_segundo_pagamento as RZ  # noqa: E402
 from compliance_agent.sei import ocr_ia_prova  # noqa: E402
 
 REPO = Path("/home/ubuntu/JFN")
@@ -750,6 +752,22 @@ def resolver_competencia(cnpj: str, comp: str, obs: list[dict], gerar=None) -> d
     return {**res, "veredito": j["veredito"], "motivo": j["motivo"], "citacao": j["citacao"], "camada": j["camada"]}
 
 
+def pela_razao(obs: list[dict]) -> dict | None:
+    """O que instruiu cada liquidação (ordem do dono, 02/01/2027: «Dois pagamentos no mesmo mês tem que saber no processo as razões disso»).
+    AFASTADO só quando os autos distinguem TODOS os pares do mês; o órgão reconhecer a duplicidade fecha CONFIRMADO. O resto fica como estava."""
+    if not 2 <= len(obs) <= 4 or not all(o.get("nl") and tag_processo(o.get("processo")) for o in obs):
+        return None
+    num = {o["numero_ob"]: numero_sei(tag_processo(o["processo"])) for o in obs}      # `obs` já vem por data de emissão
+    docs = {n: RZ.papeis(n) for n in set(num.values())}
+    rs = [RZ.razao(docs[num[a["numero_ob"]]], docs[num[b["numero_ob"]]], a["nl"], b["nl"], a["numero_ob"], b["numero_ob"])
+          for a, b in itertools.combinations(obs, 2)]
+    if z := next((z for z in rs if "reconhece" in z["razao"]), None):
+        return {"veredito": "CONFIRMADO", "motivo": z["razao"], "citacao": z["prova"], "camada": "razao_nos_autos"}
+    if all(z["explica"] for z in rs):
+        return {"veredito": "AFASTADO", "motivo": "; ".join(sorted({z["razao"] for z in rs})), "citacao": rs[0]["prova"], "camada": "razao_nos_autos"}
+    return None
+
+
 def resolver_par(cnpj: str, ug: str, obs: list[dict], favorecido: str = "", gerar=None) -> list[dict]:
     """Uma linha por competência dobrada do par (só OB Contabilizado — REGRA DE OURO)."""
     from compliance_agent.auditoria_contrato import _contabilizadas
@@ -762,6 +780,8 @@ def resolver_par(cnpj: str, ug: str, obs: list[dict], favorecido: str = "", gera
         alvo = [o for o in contab if o.get("numero_ob") in alvo_ids
                 and _comp_mm_aaaa(o.get("competencia")) == f["competencia"]]
         r = resolver_competencia(cnpj, f["competencia"], alvo, gerar=gerar)
+        if r["veredito"] == "INDETERMINADO" and r["camada"] == "deterministica":
+            r.update(pela_razao(alvo) or {})
         r.update({"cnpj": cnpj, "ug": str(ug), "competencia": f["competencia"],
                   "total": round(sum(float(o.get("valor") or 0) for o in alvo), 2)})
         out.append(r)
