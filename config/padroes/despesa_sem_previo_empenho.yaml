@@ -13,10 +13,14 @@ sinal: >
   "o art. 60 veda") excluído. (b) Médio: toda NE ORIGINAL do exercício juntada é posterior à NF mais antiga do
   exercício (reforço posterior sozinho não acende). (c) Médio: a própria NE original declara um período já encerrado, no todo ou em parte (até seis
   meses, e há dez dias ou mais), quando foi emitida. (d) Médio: a NE original de diária é posterior ao fim da viagem que o formulário ou o relatório declara (01/01/2027).
+  (e) Médio: a NE original citada na nota de liquidação saiu dez dias ou mais depois do fim do serviço que ela paga; fraco se havia outro empenho ou pagamento
+  anterior ao mesmo credor no exercício, ou se a unidade ainda não empenhava esse grupo de despesa (02/01/2027).
 explicacoes_inocentes:
   - "NE global/estimativa no processo do contrato — (b) exige NE original juntada e nunca usa ausência como prova"
   - "NE de anulação e nota fiscal cancelada, sem efeito ou substituída (01/01/2027: SEI-260002/000960/2026 e SEI-070002/005231/2026) — excluídas por código"
   - "Viagem urgente, com pedido a posteriori justificado — não excluída"
   - "Reconhecimento de dívida (L4.320 art. 37) — rito próprio"
-controle_positivo: "SEI-070002/004385/2024 (sei_cache 220); SEI-070002/004386/2024 doc 264; SEI-050001/001570/2026 (diária: NE de 17/11, viagem de 02 a 16/11/2026); SEI-420001/002097/2026 (NE de 19/02 para janeiro e fevereiro)"
-controle_negativo: "Parecer jurídico 'é vedada a realização de despesa sem prévio empenho' (270131/000506/2023 doc 4); Cesgranrio 030001/047970/2026 tem NE original de 30/03/2026 anterior à NF de 04/05/2026 — não acende (b)"
+  - "(e) Empenho anterior de outro processo, abertura do orçamento, diferença ou reajuste cobrado depois — rebaixados ou excluídos por código"
+  - "(e) Empenho anterior anulado e refeito, ou em nome de outra unidade; empenho de outro processo ainda sem pagamento onde a base do SIAFE não cobre a unidade — não excluída"
+controle_positivo: "SEI-070002/004385/2024 (sei_cache 220); SEI-070002/004386/2024 doc 264; SEI-050001/001570/2026 (diária: NE de 17/11, viagem de 02 a 16/11/2026); SEI-420001/002097/2026 (NE de 19/02 para janeiro e fevereiro); SEI-030001/018588/2025 (NL 2025NL09284: energia de março, NE de 06/05/2025)"
+controle_negativo: "Parecer jurídico 'é vedada a realização de despesa sem prévio empenho' (270131/000506/2023 doc 4); Cesgranrio 030001/047970/2026 tem NE original de 30/03/2026 anterior à NF de 04/05/2026 — não acende (b); SEI-150001/003311/2026: a ficha do contrato cita a original 2026NE00114, anterior — (e) fica fraco"

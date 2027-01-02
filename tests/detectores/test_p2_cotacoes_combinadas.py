@@ -230,3 +230,21 @@ def test_schema_de_saida_conforme_spec():
         assert campo in d
     assert d["detector"] == "P2"
     assert 0.0 <= d["score"] <= 1.0
+
+
+def test_negativo_na_compra_direta_quem_vende_e_sempre_um_dos_cotantes():
+    """Medido em 02/01/2027, 16.594 pastas da VM-1: 26 processos com o credor entre dois ou mais cotantes, todos sem peça de licitação nos autos (SEI-040002/000494/2025, entre outros).
+    Compra direta é pedir cotações e comprar da menor: dizer «forte» ali é acusar o rito."""
+    cot = [_cot("11222333000144", 100.0), _cot("44555666000177", 150.0)]
+    ctx = {"processo": "x", "cotacoes": cot, "vencedor_cnpj": "11222333000144"}
+    res = P2CotacoesCombinadas().avaliar({**ctx, "contratacao_direta": True})
+    assert res.status == "descartado" and res.valores["vencedor_e_cotante"] is True, "o fato fica registrado, sem pontuar"
+    assert P2CotacoesCombinadas().avaliar(ctx).status == "confirmado", "em licitação continua valendo"
+
+
+def test_houve_disputa_pelo_titulo_das_pecas():
+    from compliance_agent.processo_360 import houve_disputa
+    for t in ("Ata de Realização do Pregão Eletrônico (1)", "Termo de Homologação 73411", "Edital de Concorrência 02/2024", "Termo de Adjudicação"):
+        assert houve_disputa([t]), t
+    for t in ("Mapa de Preços", "Termo de Ajuste de Contas", "Ata de Registro de Preços 12/2024 - Pregão 3/2024", "Edital de Chamamento Público", "Anexo Contrato PE - Pregão similar de outro órgão", "Aviso de Dispensa Eletrônica"):
+        assert not houve_disputa([t]), t

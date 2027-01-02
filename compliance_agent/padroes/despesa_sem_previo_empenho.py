@@ -6,7 +6,7 @@ DESPESAS SEM PREVIO EMPENHO ... está sendo efetuado sem seu prévio empenho"; I
 (023359/2024: "pois no período não existia o prévio empenho"); SEEDUC × Cesgranrio (030001/047970/2026: NE original
 2026NE08145 de 14/05/2026 × NF de 04/05/2026); SEEDUC × Estudo Play e Casa Civil × MRC (NE de reforço após a NF).
 
-QUATRO SINAIS:
+CINCO SINAIS:
   (a) CONFISSÃO nos autos (forte): a própria administração escreve que a despesa foi/está sendo feita sem prévio
       empenho ("justificativa de despesa(s) sem prévio empenho", "efetuad[ao]/realizad[ao]/executad[ao] sem (seu)
       prévio empenho", "não existia/havia o prévio empenho"). EXCLUÍDO o texto NORMATIVO — "é vedada a realização de
@@ -22,6 +22,10 @@ QUATRO SINAIS:
       Também quando só PARTE do período acabou (competência de até seis meses, primeiro mês encerrado há dez dias ou mais; SEI-420001/002097/2026: NE de 19/02 para janeiro e fevereiro).
   (d) DIÁRIA EMPENHADA DEPOIS DA VIAGEM (medio, 01/01/2027; SEI-050001/001570/2026 e mais oito da mesma UG): a observação da NE de diária não diz as
       datas; elas estão no formulário de solicitação ou no relatório de viagem. Cala se outra NE original de diária é anterior ao fim da viagem.
+  (e) EMPENHO DEPOIS DO SERVIÇO QUE A LIQUIDAÇÃO PAGA (medio, 02/01/2027; SEI-030001/018588/2025: energia de março, NE de 06/05/2025): a NL diz a
+      competência e cita a NE; a data da NE vem da base do SIAFE ou dos autos. Só fala onde nenhum outro sinal do processo falou. Fraca se havia outro
+      empenho do credor até o fim do serviço (na base, citado nos autos ou provado por OB anterior do exercício) ou se a unidade ainda não empenhava
+      esse grupo de despesa (UG 530100: primeira NE de obra de 2025 em 07/03). Empenho sem data = INDISPONÍVEL, não acende.
 FORA (01/01/2027): NE de anulação não é original; a original do mesmo dia da anulação refaz a anterior e fica fraca; nota fiscal cancelada, sem efeito ou substituída não é marco; no PDF que junta a original e os
 reforços dela, vale o cabeçalho da primeira. Em (b), NE do elemento 92 (exercício anterior) é fraca; a do 93 (indenização) segue média.
 EXPLICAÇÕES INOCENTES: NE global/estimativa emitida em outro processo (contrato) — por isso (b) exige a NE original
@@ -36,6 +40,7 @@ import hashlib
 import json
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from compliance_agent.padroes import _aditivos_comum as C
@@ -76,6 +81,7 @@ _RE_PERIODO = re.compile(r"(?<![\d/-])(\d\d?)(?:/(\d\d)(?:/(20\d\d|\d\d))?)?\s*(
 _RE_SOLTO = re.compile(rf"\b({_M})\s*/\s*(20\d\d|\d\d)\b", re.I)                       # «no HUPE EM DEZEMBRO/26»: mês solto só com barra e ano
 _RE_PRAZO = re.compile(r"\bvig(?:[eê]n|\b)|\bat[eé]\b|prazo|vencimento|data[- ]?base|reajust|assinad|a partir|desde", re.I)
 _RE_OBS = re.compile(r"Observa[çc][ãa]o\s+(.*?)(?:\s+Tipifica[çc][ãa]o|\s+Emitido/contab|$)", re.S)
+_RE_OBS_NL = re.compile(r"Observa[çc][ãa]o (.*?)(?: Emitido/contab| E m i t i d o|$)")
 _RE_TAC = re.compile(r"\bTAC\b|ajuste\s+de\s+contas|indeniza|reconhecimento\s+de\s+d[ií]vida", re.I)
 # o cabeçalho do formulário (ou do relatório) até o campo seguinte; fora dele só há data de assinatura e de cálculo
 _RE_TIT_VIAGEM = re.compile(r"formul[áa]rio|solicita|relat[óo]rio|requerimento|di[áa]ria|\bNAD\b|viagem|afastamento", re.I)
@@ -351,14 +357,152 @@ def achado_da_viagem(chave: str, nes: dict, docs: list[dict], fonte: str) -> dic
         fonte=fonte, n_docs=len(vs), nes=[ne["numero"]])
 
 
+# ── (e) o empenho que a nota de liquidação cita saiu depois do serviço que ela paga ──
+FOLGA_E = 10                                                      # menos que isso é a virada do mês, não despesa atrasada
+_RE_TIT_NL = re.compile(r"nota\s+de\s+liquida|\bNL\b", re.I)
+_RE_NL = re.compile(r"Emiss[ãa]o (\d{6}) - .{0,200}?(20\d\dNL\d{5}) (\d\d)[/-](\d\d)[/-](\d{4}|\d\d)\b")
+_RE_COMPROVANTE = re.compile(r"\b(\d\d)/(20\d\d) (\d\d/\d\d/20\d\d) [\d.]+,\d\d")      # «Competência Data Valor» do quadro de documentos comprobatórios
+
+
+def liquidacao(texto: str) -> dict | None:
+    """{nl, ug, emissao, ne, fim, trecho} da NL de bem ou serviço do exercício; `fim` = fim do período que a observação diz ou, na falta, o da competência
+    do documento comprobatório mais recente (a data dele, se for do mesmo mês). Função pura."""
+    t = re.sub(r"\s+", " ", texto)
+    m, nat, ne = _RE_NL.search(t), re.search(r"Natureza (\d{6})", t), re.search(r"Nota de Empenho (20\d\dNE\d{5})", t)
+    if not (m and nat and ne) or not re.match(r"339[01]|4490", nat.group(1)) or nat.group(1)[-2:] in ("14", "15", "47", "91", "92", "93"):
+        return None
+    obs = _RE_OBS_NL.search(t)
+    obs = obs.group(1) if obs else ""
+    if re.search(r"Anula[çc]|estorno", t[m.start():nat.start()] + obs, re.I) or _RE_TAC.search(obs) or re.search(r"diferen[çc]a|complementar|reajust|repactua", obs, re.I):
+        return None                                                # diferença e reajuste são cobrados depois por natureza
+    try:
+        emissao = dt.date(_ano(m.group(5)), int(m.group(4)), int(m.group(3)))
+        r = None if nat.group(1)[-2:] in ("30", "52") else fim_do_periodo(obs, emissao.year)      # material não tem período: vale a nota
+        if not r:
+            quadro = re.search(r"Documentos Comprobat[óo]rios(.*?)Total Documentos", t)
+            r = max(((min(dt.date(int(a), int(mes), calendar.monthrange(int(a), int(mes))[1]), dt.datetime.strptime(d, "%d/%m/%Y").date()), f"documento de {d}, competência {mes}/{a}")
+                     for mes, a, d in _RE_COMPROVANTE.findall(quadro.group(1) if quadro else "")), default=None)
+    except ValueError:
+        return None
+    if not r or r[0].year != emissao.year:
+        return None
+    return {"nl": m.group(2), "ug": m.group(1), "emissao": emissao, "ne": ne.group(1), "grupo": nat.group(1)[:4], "fim": r[0], "trecho": r[1]}
+
+
+@lru_cache(maxsize=1)
+def empenhos_do_siafe() -> dict[tuple[str, str], dict]:
+    """(NE, UG) → {data, tipo, grupo, do_credor}; `do_credor` = datas de todas as NE originais do mesmo credor na unidade e no exercício."""
+    con, out, por = C.con_ro(), {}, {}
+    try:
+        for num, ug, dia, tipo, credor, nat in con.execute("SELECT numero, ug_emitente, data_emissao_iso, tipo_alt, credor, natureza FROM ne_siafe WHERE status = 'Contabilizado' AND data_emissao_iso IS NOT NULL"):
+            datas = por.setdefault((ug, credor, dia[:4]), [])
+            if not tipo:
+                datas.append(dia)
+            out[(num, ug)] = {"data": dia, "tipo": tipo or "", "grupo": (nat or "").replace(".", "")[:4], "do_credor": datas}
+    finally:
+        con.close()
+    return out
+
+
+def empenhos_citados(docs: list[dict]) -> set[tuple[str, str]]:
+    """{(NE, data ou "")} de todo empenho citado em qualquer peça do processo."""
+    return {(f"{m.group(1)}NE{m.group(2)}", f"20{m.group(5)}-{m.group(4)}-{m.group(3)}" if m.group(3) else "")
+            for d in docs for m in re.finditer(r"(20\d\d)\s?NE\s?(\d{5})(?!\d)(?:\s+(\d\d)[/-](\d\d)[/-](?:20)?(\d\d)\b)?", C.ler(d, 60000))}
+
+
+def pago_no_exercicio_antes(n: dict) -> bool | None:
+    """O credor da NL já tinha recebido por OB da unidade, por NL do mesmo exercício, até o fim do serviço (logo, havia empenho). None = NL sem OB: INDISPONÍVEL."""
+    con = C.con_ro()
+    try:
+        c = con.execute("SELECT credor FROM ob_orcamentaria_siafe WHERE nl = ? AND ug_emitente = ? AND length(credor) = 14 ORDER BY CAST(valor AS REAL) DESC LIMIT 1", (n["nl"], n["ug"])).fetchone()
+        return c and con.execute("SELECT 1 FROM ob_orcamentaria_siafe WHERE credor = ? AND ug_emitente = ? AND nl LIKE ? AND substr(data_emissao, 7, 4) || substr(data_emissao, 4, 2) || substr(data_emissao, 1, 2) <= ? LIMIT 1",
+                                 (c[0], n["ug"], n["nl"][:4] + "NL%", f"{n['fim']:%Y%m%d}")).fetchone() is not None
+    finally:
+        con.close()
+
+
+def _abertura(n: dict, dia: dt.date, siafe: dict) -> bool:
+    """A unidade ainda não empenhava despesa deste grupo quando o serviço acabou; sem ela na base, janeiro e fevereiro empenhados até março."""
+    datas = [v["data"] for (_, ug), v in siafe.items() if ug == n["ug"] and not v["tipo"] and v.get("grupo") == n["grupo"] and v["data"][:4] == str(dia.year)]
+    return min(datas) > n["fim"].isoformat() if datas else n["fim"].month <= 2 and dia.month <= 3
+
+
+def achado_da_liquidacao(chave: str, nls: list[dict], nes: dict, siafe: dict, fonte: str, docs: list[dict] = (), pago_antes=pago_no_exercicio_antes) -> dict | None:
+    """Um achado por processo com as NL cujo empenho original é de `FOLGA_E` dias ou mais depois do serviço. Empenho sem data, nos autos e na base, não conta."""
+    dos_autos, tarde = [v["data"] for v in nes.values()], []       # reforço anterior também prova que havia empenho
+    for n in nls:
+        s, a = siafe.get((n["ne"], n["ug"])), nes.get(n["ne"])
+        if not s and not a or (s["tipo"] if s else a["reforco"]):
+            continue
+        try:
+            dia = dt.date.fromisoformat(s["data"] if s else a["data"])
+        except ValueError:                                         # mês que o OCR estragou
+            continue
+        fim = n["fim"].isoformat()
+        if dia.year != n["fim"].year or (dia - n["fim"]).days < FOLGA_E:
+            continue
+        tarde.append({**n, "dia": dia, "na_base": bool(s), "cobre": any(d <= fim and d[:4] == fim[:4] for d in (*dos_autos, *(s["do_credor"] if s else ()))),
+                      "abertura": _abertura(n, dia, siafe)})
+    if not tarde:
+        return None
+    # de número menor e sem data posterior ao serviço; o que está na base fica de fora: lá se sabe o credor
+    citados = empenhos_citados(docs)
+    for n in tarde:
+        n["cobre"] = n["cobre"] or any(k[:4] == n["ne"][:4] and k < n["ne"] and d <= n["fim"].isoformat() and (k, n["ug"]) not in siafe for k, d in citados)
+        n["as_cegas"] = False
+        if not (n["cobre"] or n["abertura"] or n["na_base"]):
+            pago = pago_antes(n)
+            n["cobre"], n["as_cegas"] = bool(pago), pago is None
+    tarde.sort(key=lambda n: (n["cobre"] or n["abertura"] or n["as_cegas"], n["fim"] - n["dia"]))
+    p = tarde[0]
+    return C.achado(
+        chave, "fraco" if p["cobre"] or p["abertura"] or p["as_cegas"] else "medio", sinal="empenho_depois_do_servico_liquidado",
+        prova="; ".join(f"doc {n['doc']} — NL {n['nl']} paga \"{n['trecho'][:90]}\", até {n['fim']:%d/%m/%Y}, com a NE {n['ne']}, emitida em {n['dia']:%d/%m/%Y} "
+                        f"({(n['dia'] - n['fim']).days} dias depois)" for n in tarde[:4]) + (f"; e mais {len(tarde) - 4} NL" if len(tarde) > 4 else ""),
+        porque=("O serviço já tinha sido prestado, ou a nota fiscal emitida, quando saiu o empenho que o paga (Lei 4.320/1964, art. 60; conta de consumo pede empenho por estimativa, §2º). Não é dano por si. "
+                + ("Há outro empenho anterior, do mesmo credor ou citado nos autos, ou pagamento anterior ao mesmo credor no exercício, que pode ter coberto a despesa." if p["cobre"] else
+                   "Início do exercício, antes de a unidade empenhar esse tipo de despesa: provável abertura do orçamento, causa geral e não deste processo." if p["abertura"] else
+                   "Na base do SIAFE não há outro empenho original do credor nesta unidade, no exercício, até o fim do serviço." if p["na_base"] else
+                   "A base do SIAFE não tem este empenho nem OB desta NL: não há como conferir se outro, de outro processo, cobria a despesa." if p["as_cegas"] else
+                   "A base do SIAFE não tem este empenho; nenhuma OB do exercício ao mesmo credor, nesta unidade, é anterior ao fim do serviço, o que não exclui empenho de outro processo ainda sem pagamento.")
+                + " Inocente não excluída: empenho anterior anulado e refeito, ou em nome de outra unidade."),
+        fonte=fonte, n_docs=len(tarde), nes=sorted({n["ne"] for n in tarde}), nls=[n["nl"] for n in tarde])
+
+
+def achado_da_nota_fiscal(chave: str, p: dict, nes: dict, funil: dict) -> dict | None:
+    """NE original do exercício posterior à nota fiscal juntada."""
+    if not nes:
+        return None
+    nfs = nfs_dos_autos(p["docs"])
+    if not nfs:
+        return None
+    funil["com_nf_e_ne_original"] += 1
+    r = ne_posterior(nes, nfs, dias_de_anulacao(p["docs"]))
+    if not r:
+        return None
+    funil["ne_original_posterior_a_nf"] += 1
+    nf, ne = r["nf"], r["ne"]
+    return C.achado(
+        chave, "fraco" if r["refeita"] or ne.get("elemento") == "92" else "medio", sinal="ne_posterior_a_nf",
+        prova=(f"doc {nf['doc']} ({nf['titulo'][:60]}) — \"{nf['trecho']}\"; doc {ne['doc']} ({ne['titulo'][:60]}) — "
+               f"NE {ne['numero']} emitida {ne['data']}"),
+        porque=(f"A NE original {ne['numero']} ({ne['data']}) — única(s) original(is) do exercício juntada(s) — é "
+                f"posterior à NF de {nf['data']}. Explicação inocente a afastar: NE global/estimativa em outro "
+                "processo (o contrato) emitida antes da NF."
+                + (" Inocente provável: no mesmo dia foi anulada uma NE anterior, que esta refaz." if r["refeita"] else "")
+                + _DO_ELEMENTO.get(ne.get("elemento"), "")),
+        fonte=f"NF e NE juntadas ({p['fonte']})", nf_data=nf["data"], ne=ne["numero"], ne_data=ne["data"])
+
+
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
     funil = {"processos": len(idx), "com_frase_previo_empenho": 0, "confissao": 0, "normativo_descartado": 0,
-             "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "diaria_empenhada_depois_da_viagem": 0, "ne_original_posterior_a_nf": 0}
+             "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "diaria_empenhada_depois_da_viagem": 0, "ne_original_posterior_a_nf": 0,
+             "empenho_depois_do_servico_liquidado": 0}
     cob = {"nota": "(a) varre todo .txt do processo (arquivo + cache); (b) só processos com NF e NE ORIGINAL juntadas"}
     achados, vistos = [], C._ler_json(VISTOS) or {}
     for i, (tag, p) in enumerate(idx.items(), 1):
-        prova_a, docs_a = [], set()
+        prova_a, docs_a, antes = [], set(), len(achados)
         achou = com_a_frase(tag, vistos)
         if i % GRAVAR_A_CADA == 0 or i == len(idx):                # cortada pelo prazo, a próxima rodada continua daqui
             _gravar_vistos(vistos)
@@ -395,25 +539,11 @@ def varrer(limite: int | None = None) -> dict:
                         "responsabilização (art. 167 II CF) e se houve reconhecimento de dívida."),
                 fonte=f"autos ({p['fonte']})", n_docs=len(prova_a)))
             continue
-        if not nes:
-            continue
-        nfs = nfs_dos_autos(p["docs"])
-        if not nfs:
-            continue
-        funil["com_nf_e_ne_original"] += 1
-        r = ne_posterior(nes, nfs, dias_de_anulacao(p["docs"]))
-        if not r:
-            continue
-        funil["ne_original_posterior_a_nf"] += 1
-        nf, ne = r["nf"], r["ne"]
-        achados.append(C.achado(
-            chave, "fraco" if r["refeita"] or ne.get("elemento") == "92" else "medio", sinal="ne_posterior_a_nf",
-            prova=(f"doc {nf['doc']} ({nf['titulo'][:60]}) — \"{nf['trecho']}\"; doc {ne['doc']} ({ne['titulo'][:60]}) — "
-                   f"NE {ne['numero']} emitida {ne['data']}"),
-            porque=(f"A NE original {ne['numero']} ({ne['data']}) — única(s) original(is) do exercício juntada(s) — é "
-                    f"posterior à NF de {nf['data']}. Explicação inocente a afastar: NE global/estimativa em outro "
-                    "processo (o contrato) emitida antes da NF."
-                    + (" Inocente provável: no mesmo dia foi anulada uma NE anterior, que esta refaz." if r["refeita"] else "")
-                    + _DO_ELEMENTO.get(ne.get("elemento"), "")),
-            fonte=f"NF e NE juntadas ({p['fonte']})", nf_data=nf["data"], ne=ne["numero"], ne_data=ne["data"]))
+        a = achado_da_nota_fiscal(chave, p, nes, funil)
+        if not a and len(achados) == antes:                        # a NL só fala onde nenhum outro sinal deste processo falou
+            nls = [{**n, "doc": d["i"]} for d in p["docs"] if not d.get("alheio") and _RE_TIT_NL.search(d["titulo"] or "") and (n := liquidacao(C.ler(d, 12000)))]
+            if nls and (a := achado_da_liquidacao(chave, nls, nes, empenhos_do_siafe(), f"NL juntada ({p['fonte']}) × empenhos do SIAFE", p["docs"])):
+                funil["empenho_depois_do_servico_liquidado"] += 1
+        if a:
+            achados.append(a)
     return C.resultado(ID, len(idx), cob, achados, funil)

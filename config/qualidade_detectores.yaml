@@ -1851,6 +1851,8 @@ detectores:
       excluida_por: compliance_agent/sei/cotacoes_acervo.py:_sucessora
     - hipotese: cotação anterior à inaptidão, peça sem data, ou situação lançada pela Receita na data da abertura
       excluida_por: compliance_agent/sei/cotacoes_acervo.py:_fora_de_atividade
+    - hipotese: compra direta, em que quem vende é sempre um dos que cotaram (02/01/2027, 26 de 26 processos da VM-1 sem peça de licitação nos autos)
+      excluida_por: compliance_agent/processo_360.py:houve_disputa
     dominio: pesquisa de preços da fase de planejamento (IN SEGES 65/2021)
     fp_medida: null
     estado: ativo
@@ -5098,6 +5100,7 @@ detectores:
     afirma: Despesa sem prévio empenho — confissão nos autos ou NE original posterior à NF
     fonte:
     - data/sei_arquivo (texto integral do processo)
+    - ne_siafe e ob_orcamentaria_siafe (data da NE e pagamento anterior, sinal (e))
     grava: data/padroes/despesa_sem_previo_empenho.json (via tools/padroes_varrer.py)
     consome:
     - compliance_agent/lex_fatos.py (padroes_do_alvo)
@@ -5115,6 +5118,12 @@ detectores:
     - hipotese: Nota fiscal cancelada, sem efeito ou substituída
       excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:nfs_dos_autos
     - hipotese: Viagem urgente, com pedido de diária a posteriori justificado
+      excluida_por: null
+    - hipotese: (e) outro empenho do credor já cobria o serviço, ou a unidade ainda não empenhava esse grupo de despesa
+      excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:achado_da_liquidacao
+    - hipotese: (e) diferença, fatura complementar ou reajuste, cobrados depois por natureza
+      excluida_por: compliance_agent/padroes/despesa_sem_previo_empenho.py:liquidacao
+    - hipotese: (e) empenho anterior anulado e refeito, ou em nome de outra unidade
       excluida_por: null
     dominio: null
     fp_medida: null
