@@ -45,3 +45,17 @@ def test_migracao_idempotente_nao_apaga_dado(tmp_path):
     assert cols.count("abrangencia") == 1
     assert con.execute("SELECT COUNT(*) FROM sancoes_federais").fetchone()[0] == 1
     con.close()
+
+
+def test_sancao_que_sai_do_cadastro_fica_guardada_uma_vez():
+    con = sqlite3.connect(":memory:")
+    con.execute("""CREATE TABLE sancoes_federais (cadastro TEXT NOT NULL, cpf_cnpj TEXT NOT NULL, nome TEXT,
+        categoria TEXT, data_inicio TEXT, data_fim TEXT, orgao TEXT, uf TEXT, processo TEXT, fundamentacao TEXT)""")
+    I.migrar(con)
+    fica, sai = I.registro(LINHA, "ceis"), {**I.registro(LINHA, "ceis"), "cpf_cnpj": "22222222000122", "data_fim": "2026-11-26"}
+    cols = list(fica)
+    for r in (fica, sai):
+        con.execute(f"INSERT INTO sancoes_federais ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", [r[c] for c in cols])
+    assert I.guardar_vencidas(con, [fica]) == 1
+    assert I.guardar_vencidas(con, [fica]) == 0                # rodar de novo não duplica
+    assert con.execute("SELECT cpf_cnpj, data_fim FROM sancoes_federais_vencidas").fetchall() == [("22222222000122", "2026-11-26")]
