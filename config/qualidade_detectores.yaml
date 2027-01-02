@@ -8970,6 +8970,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.mesma_pessoa_atesta_e_autoriza:
+    modulo: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py
+    simbolo: varrer
+    afirma: "A mesma pessoa atesta e autoriza o pagamento"
+    fonte:
+    - "data/sei_arquivo e data/sei_cache (atesto e despacho de autorização)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/mesma_pessoa_atesta_e_autoriza.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_mesma_pessoa_atesta_e_autoriza.py::test_positivo_secretario_assina_o_atesto_e_manda_pagar_dois_dias_depois
+    controle_negativo: tests/test_padrao_mesma_pessoa_atesta_e_autoriza.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Despacho assinado também pela autoridade, em que a outra pessoa só preparou o papel"
+      excluida_por: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:julgar
+    - hipotese: "Despacho que só narra o autorizo de outro"
+      excluida_por: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:ler
+    - hipotese: "Autoridade que só deu o visto no atesto dos fiscais"
+      excluida_por: null
+    - hipotese: "Substituição eventual por ato formal"
+      excluida_por: null
+    - hipotese: "Autorização de outra nota do mesmo processo"
+      excluida_por: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:julgar
+    dominio: "Processo com atesto e despacho de autorização de pagamento, ambos com assinatura eletrônica legível (compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/mesma_pessoa_atesta_e_autoriza.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.aditivo_grande_no_primeiro_ano:
     modulo: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py
     simbolo: varrer

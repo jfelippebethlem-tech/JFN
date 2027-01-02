@@ -66,7 +66,7 @@ ASSUNTO = {
            "marcacao_de_quadra_pela_area_cheia", "faixa_de_volume_estendida", "servico_de_obra_medido_duas_vezes", "medicao_acima_da_ordem_de_servico", "dias_medidos_acima_do_periodo",
            "atesto_antes_do_periodo", "liquidacao_antes_do_fim_do_periodo", "mrosc_atesto_contra_relatorio", "agua_cobrada_pela_media", "cobertura_cobrada_sem_data"),
     "X3": ("despesa_estranha_ao_objeto", "compra_fora_do_siafe"),
-    "X4": ("atesta_e_recebe", "atesto_sem_cargo", "assina_pela_empresa", "diretor_na_escala"),
+    "X4": ("mesma_pessoa_atesta_e_autoriza", "atesta_e_recebe", "atesto_sem_cargo", "assina_pela_empresa", "diretor_na_escala"),
     "X5": ("servido_sempre_no_teto", "diario_de_obra_copiado", "diario_gerado_antes_do_dia", "local_medido_sem_foto_nem_diario", "medicao_sem_verificacao_em_campo",
            "mesma_medicao_em_duas_unidades", "abastecimento_valor_repetido", "parceria_parcela_sem_prova_de_execucao", "parcela_paga_com_contas_em_atraso", "mrosc_atesto_contra_relatorio",
            "mrosc_execucao_igual_limiar", "boletim_rateado_por_igual", "despesa_estranha_ao_objeto", "mesmo_link_cobrado_duas_vezes", "memoria_de_calculo_nao_fecha",
