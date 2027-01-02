@@ -27,3 +27,4 @@ def test_grau_pelo_que_foi_pago():
     assert [B.grau(x) for x in (None, 50_000.0, 300_000.0, 30131810.59)] == ["medio", None, "medio", "forte"]
     assert B.grau(18_939_628.96, obra=True) == "medio" and B.grau(50_000.0, obra=True) is None
     assert B._OBRA.search("ESTRUTURA METALICA EM ACO ESPECIAL") and not B._OBRA.search("entrega de 26.022 livros de apoio pedagógico")
+    assert B._ATE.search("firmou-se como fiel depositário até início da distribuição do material") and not B._ATE.search("a fiel depositária dos itens, até o momento que a Fiscalização determinar")
