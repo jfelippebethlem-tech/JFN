@@ -1,0 +1,19 @@
+id: aditivo_grande_no_primeiro_ano
+nome: "Aditivo de 20% ou mais do contrato no primeiro ano"
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-510001/000907/2026
+  caso: "SECID, contrato 036/2025 assinado em outubro de 2025 e acrescido em 47,554% em 16/12/2025 (termo 139450305)"
+norma:
+  - "Lei 8.666/1993 art. 65, §1º"
+  - "Lei 14.133/2021 arts. 124 a 126"
+sinal: >
+  A soma dos acréscimos assinados nos 365 dias seguintes à assinatura do contrato chega a 20% do valor inicial. Forte: em até 180 dias, ou acima de 25%. Médio: entre 20% e 25% no resto do primeiro ano.
+explicacoes_inocentes:
+  - "Reajuste ou repactuação, que não é acréscimo (excluído)"
+  - "Data de outro ano que o do número do contrato (excluído)"
+  - "Reforma de edifício, cujo teto legal é de 50%"
+  - "Fato posterior à licitação, provado nos autos"
+  - "Acréscimo qualitativo justificado"
+controle_positivo: SEI-510001/000907/2026
+controle_negativo: tests/test_padrao_aditivo_grande_no_primeiro_ano.py::test_negativos
