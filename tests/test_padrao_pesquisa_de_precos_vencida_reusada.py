@@ -22,6 +22,11 @@ def test_negativos():
     assert _c("pesquisa de preços do processo SEI-080002/031709/2025, que não está vencida, serve de base") == [("080002/031709/2025", False)]
 
 
+def test_validade_superada():
+    assert _c("valores oriundos da pesquisa de preços realizada no Processo SEI-080002/000408/2024, cuja validade havia sido superada quando da instrução") == [("080002/000408/2024", True)]
+
+
 def test_grau():
-    assert [P.grau(*x) for x in ((True, False, 12), (True, True, 1), (True, False, 3), (False, True, 0), (False, False, 0))] == ["forte", "forte", "medio", "medio", None]
+    """Idade sozinha não acende: 080002/018469/2026 diz «não foi elaborada com base na pesquisa»."""
+    assert [P.grau(*x) for x in ((True, True, 1), (True, False, 12), (True, False, 3), (False, True, 0), (False, False, 0))] == ["forte", "medio", "fraco", None, None]
     assert P.velha("080007/004827/2022", 2024) and not P.velha("080002/031709/2025", 2026) and not P.velha("080002/031709/2025", None)

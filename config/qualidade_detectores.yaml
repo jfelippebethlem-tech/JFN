@@ -9110,7 +9110,7 @@ detectores:
   padrao.pesquisa_de_precos_vencida_reusada:
     modulo: compliance_agent/padroes/pesquisa_de_precos_vencida_reusada.py
     simbolo: varrer
-    afirma: "Preço justificado com pesquisa vencida ou antiga de outro processo"
+    afirma: "Preço justificado com pesquisa vencida de outro processo"
     fonte:
     - "data/sei_arquivo (despachos, pareceres e relatórios)"
     - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
