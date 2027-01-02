@@ -42,3 +42,19 @@ def test_nao_religa_o_que_outro_tirou_nem_decide_com_dado_velho(con, monkeypatch
     con.execute("INSERT INTO liberacao(estagio, por) VALUES ('E3', 'x')")
     _no(con, 5.0, idade_s=900)                                   # heartbeat velho: não pausa
     assert T.ciclo(con) == {} and _liberado(con) == ("x",)
+
+
+def test_no_desligado_nao_segura_os_outros_e_volta_a_pausar_se_voltar_cheio(con, monkeypatch):
+    """02/01/2027: o it-campo pausou o E3 com 1,3% livre e foi desligado; a VM-3, com 70 GB livres, parou de capturar por 13 h."""
+    from compliance_agent.fluxo import trava_disco as T
+    monkeypatch.setattr(T, "TRAVAS", {"E3": "vm2"})
+    con.execute("INSERT INTO liberacao(estagio, por) VALUES ('E3', 'sonda original')")
+    _no(con, 1.3)
+    assert "pausado" in T.ciclo(con)["E3"]
+    _no(con, 1.3, idade_s=900)                                   # um soluço da rede não é máquina desligada
+    assert T.ciclo(con) == {} and _liberado(con) is None
+    _no(con, 1.3, idade_s=T.DESLIGADO_S + 60)
+    assert "desligado" in T.ciclo(con)["E3"] and _liberado(con) == ("sonda original",)
+    assert T.ciclo(con) == {} and _liberado(con)                 # segue fora: nada muda
+    _no(con, 1.3)                                                # voltou cheio
+    assert "pausado" in T.ciclo(con)["E3"] and _liberado(con) is None
