@@ -8432,6 +8432,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.servido_sempre_no_teto:
+    modulo: compliance_agent/padroes/servido_sempre_no_teto.py
+    simbolo: varrer
+    afirma: "Refeição paga pela capacidade: a mesma quantidade «servida» todos os dias"
+    fonte:
+    - "data/sei_arquivo (controles diários, medições, termo de referência e contrato)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/servido_sempre_no_teto.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_servido_sempre_no_teto.py::test_positivo_todo_dia_igual
+    controle_negativo: tests/test_padrao_servido_sempre_no_teto.py::test_negativo_contagem_que_varia
+    hipoteses_inocentes:
+    - hipotese: "Fila maior que a oferta todos os dias (pedir catraca, senha ou caixa registradora)"
+      excluida_por: null
+    - hipotese: "Contrato por disponibilidade, e não por refeição servida"
+      excluida_por: null
+    - hipotese: "Hotel ou abrigo lotado no mês inteiro"
+      excluida_por: null
+    - hipotese: "Dia em que a unidade fechou"
+      excluida_por: compliance_agent/padroes/servido_sempre_no_teto.py:julgar
+    - hipotese: "Coluna miúda (faltas) ou total no rodapé"
+      excluida_por: compliance_agent/padroes/servido_sempre_no_teto.py:julgar
+    dominio: "Processo com controle diário de refeição legível (compliance_agent/padroes/servido_sempre_no_teto.py:quadro_diario)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/servido_sempre_no_teto.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer

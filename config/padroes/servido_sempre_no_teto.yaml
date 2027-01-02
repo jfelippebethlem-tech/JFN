@@ -1,0 +1,19 @@
+id: servido_sempre_no_teto
+nome: "Refeição paga pela capacidade: a mesma quantidade «servida» todos os dias"
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-310001/000015/2026
+  caso: "refeitório da SEDSODH, controle diário doc 16 (126484704), com a mesma quantidade todos os dias e pagamento de R$ 6.313.715,20 por OB"
+norma:
+  - "Lei 4.320/1964 art. 63, §1º, II, e §2º, III"
+  - "Lei 14.133/2021 art. 140, I"
+sinal: >
+  O controle diário (formulário «quantidade ofertada» ou quadro do mês) traz a mesma quantidade em 98% ou mais dos dias servidos, em 15 dias ou mais, com 100 refeições ou mais por dia. Forte: os autos mandam pagar só o efetivamente servido. Médio: sem essa cláusula lida.
+explicacoes_inocentes:
+  - "Fila maior que a oferta todos os dias (pedir catraca, senha ou caixa registradora)"
+  - "Contrato por disponibilidade, e não por refeição servida"
+  - "Hotel ou abrigo lotado no mês inteiro"
+  - "Dia em que a unidade fechou (excluído)"
+  - "Coluna miúda (faltas) ou total no rodapé (excluído)"
+controle_positivo: SEI-310001/000015/2026
+controle_negativo: tests/test_padrao_servido_sempre_no_teto.py::test_negativo_contagem_que_varia
