@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
+from functools import lru_cache
 
 from compliance_agent import emergencia_prazo as EP
 from compliance_agent import tac_irregularidades as TI
@@ -60,6 +61,7 @@ def termos_pagos(c: dict, obs: dict[str, list[dict]]) -> tuple[list[dict], float
     return sorted(pagos, key=lambda t: t["de"]), round(sum(por_processo.values()), 2)
 
 
+@lru_cache(maxsize=None)
 def _chave_das_partes(partes: str) -> str:
     """As partes do extrato sem acento, espaço nem preposição, na grafia de `nome_empresa`."""
     return re.sub(r"\b(E|DE|DO|DA|DOS|DAS)\b|[^A-Z0-9]", "", TP._maiusculas(re.sub(r"(?<=\w)- (?=\w)", "", partes)))
@@ -77,8 +79,10 @@ def no_diario(x: dict, termos: list[dict], contratos: list[dict]) -> tuple[list[
     palavras = TI._palavras(objeto) - EP._FORMULA
     meus = []
     for t in termos:
+        if len(t["chave"]) < 6 or t["chave"] not in partes:      # primeiro o nome: são 15 mil termos por contrato
+            continue
         o = E._proprias(t["orgao"] or "")
-        if len(t["chave"]) < 6 or t["chave"] not in partes or not o or not o <= orgaos or len(palavras & TI._palavras(t["objeto"])) < 2:
+        if not o or not o <= orgaos or len(palavras & TI._palavras(t["objeto"])) < 2:
             continue
         rx, de = TI._rx_unidade(TI._lugar(t["objeto"])), TI._janela(t)[0] if t["periodo"] else t["assinado"]
         if de and de >= fim and (not rx or rx.search(objeto)):
