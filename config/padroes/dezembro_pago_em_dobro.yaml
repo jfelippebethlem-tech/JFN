@@ -1,0 +1,21 @@
+id: dezembro_pago_em_dobro
+nome: Contrato mensal com duas mensalidades pagas antes de dezembro acabar
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-030002/000310/2025
+  caso: Degase, K8 — 2025OB03417, de 02/12/2025, R$ 841.073,40, novembro e dezembro juntos (despacho de liquidação 119880884)
+norma:
+  - "Lei 4.320/1964 arts. 62 e 63"
+  - "Lei 14.133/2021 art. 145"
+sinal: >
+  Seis meses ou mais pagos de janeiro a novembro, com OB em novembro, e OBs até 24 de dezembro que somam de 1,8 a 2,2 mensalidades.
+  Médio: a nota ou o despacho dizem dezembro; ou outubro foi liquidado em novembro; ou o dobro é exato, até o dia 20, sem mês em falta. Fraco: o resto.
+explicacoes_inocentes:
+  - "Nota atrasada de mês anterior"
+  - "Repactuação, reajuste retroativo, 13º ou parcela de encerramento"
+  - "Dezembro faturado por estimativa, com acerto em janeiro: a falha de liquidação continua, o dano pode não existir"
+medicao: >
+  02/01/2027, UGs 210700, 250100, 180100 e 223200, 2024 a 2026: 50 acesos em 249 contratos mensais (33 médios, 17 fracos). Em 19 há texto de pagamento no acervo local:
+  10 dizem dezembro, 5 mostram outubro liquidado em novembro, 4 não dizem o mês e nenhum desmente.
+controle_positivo: SEI-030002/000310/2025 — 2025OB03417
+controle_negativo: tests/test_padrao_dezembro_pago_em_dobro.py — sem OB em novembro, dois meses de atraso, janeiro pago, repactuação, três parcelas

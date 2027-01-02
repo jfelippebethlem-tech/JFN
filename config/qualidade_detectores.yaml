@@ -8432,6 +8432,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.dezembro_pago_em_dobro:
+    modulo: compliance_agent/padroes/dezembro_pago_em_dobro.py
+    simbolo: varrer
+    afirma: Contrato mensal recebeu, antes de dezembro acabar, cerca de duas mensalidades, e a segunda é a de dezembro ou uma conta atrasada
+    fonte:
+    - compliance.db/ob_orcamentaria_siafe (ordens bancárias pagas)
+    - data/sei_arquivo (notas, atestos e despachos de liquidação)
+    grava: data/padroes/dezembro_pago_em_dobro.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_dezembro_pago_em_dobro.py::test_positivo_k8_o_dobro_exato_em_2_de_dezembro
+    controle_negativo: tests/test_padrao_dezembro_pago_em_dobro.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: Dezembro quita outubro atrasado
+      excluida_por: compliance_agent/padroes/dezembro_pago_em_dobro.py:julgar
+    - hipotese: Dezembro foi pago em janeiro
+      excluida_por: compliance_agent/padroes/dezembro_pago_em_dobro.py:julgar
+    - hipotese: Os autos dizem outro mês
+      excluida_por: compliance_agent/padroes/dezembro_pago_em_dobro.py:nos_autos
+    - hipotese: Concessionária, estatal ou ente público
+      excluida_por: compliance_agent/padroes/dezembro_pago_em_dobro.py:varrer
+    - hipotese: Nota atrasada de mês anterior
+      excluida_por: null
+    - hipotese: Dezembro faturado por estimativa, com acerto em janeiro
+      excluida_por: null
+    dominio: 'Credor privado com OB paga em seis meses ou mais de janeiro a novembro no mesmo processo (compliance_agent/padroes/dezembro_pago_em_dobro.py:julgar)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/dezembro_pago_em_dobro.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer
