@@ -8864,6 +8864,41 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.aditivo_grande_no_primeiro_ano:
+    modulo: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py
+    simbolo: varrer
+    afirma: "Aditivo de 20% ou mais do contrato no primeiro ano"
+    fonte:
+    - "data/sei_arquivo e data/sei_cache (contratos e termos aditivos)"
+    - "data/sei_texto (o que só a esteira leu)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/aditivo_grande_no_primeiro_ano.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_aditivo_grande_no_primeiro_ano.py::test_positivo_le_o_percentual_do_termo_de_pavimentacao
+    controle_negativo: tests/test_padrao_aditivo_grande_no_primeiro_ano.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Reajuste ou repactuação, que não é acréscimo"
+      excluida_por: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py:julgar
+    - hipotese: "Data de outro ano que o do número do contrato"
+      excluida_por: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py:assinatura_do_contrato
+    - hipotese: "Reforma de edifício, cujo teto legal é de 50%"
+      excluida_por: null
+    - hipotese: "Fato posterior à licitação, provado nos autos"
+      excluida_por: null
+    - hipotese: "Acréscimo qualitativo justificado"
+      excluida_por: null
+    dominio: "Processo com termo aditivo que declara o percentual e contrato com data legível (compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py:do_processo)"
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/aditivo_grande_no_primeiro_ano.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer
