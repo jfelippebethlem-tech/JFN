@@ -397,12 +397,21 @@ def test_pagamento_anterior_ao_mesmo_credor_na_unidade(monkeypatch, tmp_path):
     assert D.pago_no_exercicio_antes({**n, "nl": "2024NL07777"}) is None, "sem OB da NL: INDISPONÍVEL"
 
 
-def test_positivo_falta_do_empenho_admitida_em_parecer_interno():
-    """SES × Rike, SEI-080001/029187/2026, despacho 139955574: a falta é admitida sem as palavras «sem prévio empenho»."""
-    t = ("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio\nempenho. 2 - Todavia, no caso em que a despesa foi regularmente "
-         "contratada, a falha da administração\nou a ausência de emissão do prévio empenho não afasta o dever de quitar o débito junto ao fornecedor.")
-    assert len(confissoes(t)) == 1
-    assert confissoes("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio empenho até o limite das dotações") == []
+TESE = ("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio\nempenho. 2 - Todavia, no caso em que a despesa foi regularmente "
+        "contratada, a falha da administração\nou a ausência de emissão do prévio empenho não afasta o dever de quitar o débito junto ao fornecedor.")
+
+
+def test_tese_do_despacho_modelo_nao_e_confissao_nem_cala_as_datas(monkeypatch, tmp_path):
+    """O mesmo despacho da Saúde está em 33 processos; no SEI-080001/030098/2024 (conta de setembro) a NE é de fevereiro."""
+    from compliance_agent.padroes import despesa_sem_previo_empenho as S
+    assert S.confissoes(TESE) == []
+    monkeypatch.setattr(S.C, "indice", lambda limite=None: {"processos": {"080001_030098_2024": {"fonte": "autos", "docs": []}}})
+    monkeypatch.setattr(S, "com_a_frase", lambda tag, vistos: [(tmp_path / "008_despacho.txt", TESE.encode())])
+    monkeypatch.setattr(S, "VISTOS", tmp_path / "v.json")
+    monkeypatch.setattr(S.C, "resultado", lambda id_, n, cob, achados, funil=None: achados)
+    assert [(a["grau"], a["sinal"]) for a in S.varrer()] == [("fraco", "tese_do_pagamento_sem_empenho")]
+    monkeypatch.setattr(S, "achado_da_nota_fiscal", lambda *a: {"grau": "medio", "sinal": "ne_posterior_a_nf"})
+    assert [a["sinal"] for a in S.varrer()] == ["ne_posterior_a_nf"]
 
 
 def test_nota_do_distrito_federal_tem_a_data_depois_dos_rotulos(monkeypatch):

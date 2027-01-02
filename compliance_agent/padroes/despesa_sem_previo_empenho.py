@@ -53,7 +53,9 @@ _PRE = re.compile(rb"pr[\xc3][\xa9a]vio\s+empenho|previo\s+empenho|PR[\xc3][\x89
 _RE_CONFISSAO = re.compile(
     r"justificativa\s+(?:de\s+|para\s+(?:a\s+)?)?(?:realiza[çc][ãa]o\s+de\s+)?despesas?\s+sem\s+(?:o\s+)?pr[ée]vio\s+empenho|"
     r"(?:efetuad|realizad|executad|prestad|feit)[oa]s?\s+sem\s+(?:o\s+|seu\s+|a\s+emiss[ãa]o\s+d[eo]\s+)?pr[ée]vio\s+empenho|"
-    r"n[ãa]o\s+(?:existia|havia|houve)\s+(?:o\s+)?pr[ée]vio\s+empenho|"
+    r"n[ãa]o\s+(?:existia|havia|houve)\s+(?:o\s+)?pr[ée]vio\s+empenho", re.I)
+# despacho-modelo da Saúde (33 processos, 02/01/2027): defende pagar mesmo sem empenho, não declara o fato; em parte deles a NE é anterior ao serviço
+_RE_TESE = re.compile(
     r"aus[êe]ncia\s+(?:d[ae]\s+emiss[ãa]o\s+)?d[eo]\s+pr[ée]vio\s+empenho\s+n[ãa]o\s+(?:afasta|exime|desobriga)", re.I)
 _RE_NORMATIVO = re.compile(r"vedad|\bveda\b|proib|n[ãa]o\s+(?:ser[áa]|poder[áa]|se\s+admite)|art(?:igo)?\.?\s*60|"
                            r"4\.?320", re.I)
@@ -551,11 +553,11 @@ def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
     funil = {"processos": len(idx), "com_frase_previo_empenho": 0, "confissao": 0, "normativo_descartado": 0,
              "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "diaria_empenhada_depois_da_viagem": 0, "ne_original_posterior_a_nf": 0,
-             "empenho_depois_do_servico_liquidado": 0, "medido_antes_de_haver_empenho": 0}
+             "empenho_depois_do_servico_liquidado": 0, "medido_antes_de_haver_empenho": 0, "tese_sem_data": 0}
     cob = {"nota": "(a) varre todo .txt do processo (arquivo + cache); (b) só processos com NF e NE ORIGINAL juntadas"}
     achados, vistos = [], C._ler_json(VISTOS) or {}
     for i, (tag, p) in enumerate(idx.items(), 1):
-        prova_a, docs_a, antes = [], set(), len(achados)
+        prova_a, teses, docs_a, antes = [], [], set(), len(achados)
         achou = com_a_frase(tag, vistos)
         if i % GRAVAR_A_CADA == 0 or i == len(idx):                # cortada pelo prazo, a próxima rodada continua daqui
             _gravar_vistos(vistos)
@@ -566,10 +568,13 @@ def varrer(limite: int | None = None) -> dict:
                 continue
             t = sem_etiqueta(b.decode("utf-8", "ignore"))
             cs = confissoes(t)
-            if not cs:
-                funil["normativo_descartado"] += 1
-                continue
             rotulo = f"doc {d['i']} ({d['titulo'][:60]})" if d else f"arquivo {arq.parent.name}/{arq.name}"
+            if not cs:
+                if m := _RE_TESE.search(t):
+                    teses.append(f"{rotulo} — \"{C.trecho(t, m.start(), m.end(), 160)}\"")
+                else:
+                    funil["normativo_descartado"] += 1
+                continue
             if rotulo in docs_a:
                 continue
             docs_a.add(rotulo)
@@ -602,4 +607,11 @@ def varrer(limite: int | None = None) -> dict:
                 funil["empenho_depois_do_servico_liquidado"] += 1
         if a:
             achados.append(a)
+        if teses and len(achados) == antes:                        # as datas não disseram nada: fica a pista, fraca
+            funil["tese_sem_data"] += 1
+            achados.append(C.achado(
+                chave, "fraco", prova="; ".join(teses[:4]), sinal="tese_do_pagamento_sem_empenho",
+                porque=("O despacho defende pagar ainda que falte o prévio empenho (Lei 4.320/1964, art. 60), sem dizer que faltou. "
+                        "As datas lidas não mostram empenho posterior ao serviço. Conferir a NE e o período atestado."),
+                fonte=f"autos ({p['fonte']})", n_docs=len(teses)))
     return C.resultado(ID, len(idx), cob, achados, funil)
