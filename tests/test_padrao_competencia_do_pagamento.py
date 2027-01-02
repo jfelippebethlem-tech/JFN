@@ -102,7 +102,7 @@ def test_ob_com_guia_de_devolucao_nao_forma_par():
 
 
 def test_sem_nota_nos_dois_historicos_nao_e_achado():
-    """12 pares abertos nos autos, nenhum repetido: Buzzline (parcelas 1 e 2 do mesmo evento), Funrio (4ª e 5ª parcelas), cotas de IPTU, exibições de cinema."""
+    """Três pares assim conferidos nos autos, nenhum repetido: Buzzline (parcelas do mesmo evento), Funrio (4ª e 5ª parcelas), Ferreiras Up (notas 81 e 84/85)."""
     assert _dobra(_ob("1", "08/10/2024", "09/2024", NF25), _ob("2", "12/11/2024", "09/2024", "prestação sob demanda")) is None
     assert _dobra(_ob("1", "08/10/2024", "09/2024"), _ob("2", "12/11/2024", "09/2024")) is None
 

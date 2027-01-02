@@ -22,7 +22,7 @@ O QUE NÃO CONTA (calibrado no dado real):
   • organização social (natureza 3999/3069) a 1 mês — repasse mensal antecipado do contrato de gestão.
 
 FORÇA: forte = empresa paga 2–12 meses antes, com o histórico da OB dizendo o mês futuro; medio = 2–12 meses só pelo campo do
-SIAFE (02/01/2027: nas quatro abertas — Lytoranea, LEFE, A. C. F. e Bairro Malvinas — o errado era o campo) ou mais de 12 meses (implausível: erro de registro
+SIAFE (02/01/2027: em quatro conferidas o errado era o campo: Lytoranea nos autos; LEFE, A. C. F. e Bairro Malvinas pelo histórico da OB) ou mais de 12 meses (implausível: erro de registro
 ou antecipação — os dois são falha de controle); fraco = 1 mês, ou RP com o ano trocado (pago em jan–mar
 por competência out–dez do mesmo ano — `provavel_ano_trocado`), ou histórico da OB que dá ao serviço um mês já vencido
 no dia do pagamento, ou fala em DEA, dívida reconhecida ou termo de ajuste (`competencia_digitada_errada`). `historico_confirma` conta as OB cujo histórico diz o mês futuro.
