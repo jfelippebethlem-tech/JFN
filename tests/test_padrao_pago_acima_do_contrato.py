@@ -66,6 +66,7 @@ def test_soma_dos_processos_passa_do_valor_total(monkeypatch, aditivos, grau):
         ("030002/000309/2025", RAIZ + "000102", "2025"): ob(3900000.0), ("030002/000520/2026", RAIZ + "000102", "2026"): ob(4497185.0),
         ("999999/000001/2026", RAIZ + "000102", "2026"): ob(900000.0, "999999")})                  # mesmo número em outra unidade: não soma
     monkeypatch.setattr(P, "_aditivos_no_siafe", lambda con: aditivos)
+    monkeypatch.setattr(P, "_contratos_da_unidade", lambda con: {(RAIZ, "210700"): [(2024, 7897185.0), (2017, 9e9)]})
     monkeypatch.setattr(P.C, "documentos", lambda tag: ([{"i": 0, "titulo": "Contrato Nº 015/2024", "caminho": "x"}], {}))
     monkeypatch.setattr(P.C, "ler", lambda d, teto=None: MENDES)
     monkeypatch.setattr(P.C, "eh_termo_aditivo", lambda d: False)
@@ -79,3 +80,17 @@ def test_soma_dos_processos_passa_do_valor_total(monkeypatch, aditivos, grau):
 def test_soma_igual_ao_contrato_nao_acende():
     assert P.julgar_a_soma(7897185.00, 7897185.00, True) is None
     assert P.julgar_a_soma(10436269.35, 7897185.00, True) == ("medio", 1.32)
+
+
+def test_outro_contrato_da_empresa_explica_a_diferenca():
+    """PM × Emporium: R$ 17,3 milhões no processo do contrato 010/2025 (R$ 4,7 milhões), com uma OB do 046/2025."""
+    contratos = [(2025, 4718602.0), (2025, 12827786.41), (2024, 99.0)]
+    assert P.sobra_depois_dos_outros({2025: 17335831.5}, {2025: 17335831.5}, contratos, 2025) < 0
+    assert P.sobra_depois_dos_outros({2024: 9e6, 2025: 9.3e6, 2026: 11.8e6}, {2025: 4.4e6, 2026: 5.9e6}, [(2024, 9875997.0), (2024, 7897185.0)], 2024) > 0      # Mendes: o pago em 2024 é de contrato antigo
+    assert P.sobra_depois_dos_outros({2025: 1.0}, {2025: 1.0}, [], 2025) is None
+
+
+def test_aditivo_juntado_no_arquivo_do_contrato_e_dois_contratos_no_titulo(autos):
+    assert autos(Contrato=EVOLUTEC + " CLÁUSULA QUINTA: Em razão deste Termo Aditivo, o CONTRATANTE deverá pagar") == "com_aditivo"
+    assert autos(Contrato=EVOLUTEC, **{"Contrato_Nº_085/2023_(65023238)": "sem prazo legível"}) == "mais_de_um_contrato"
+    assert autos(**{"Contrato_12/2020_até_o_5º_TA": EVOLUTEC}) == "com_aditivo"

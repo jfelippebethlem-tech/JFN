@@ -6,7 +6,8 @@ E SEI-030002/000327/2025 (Degase, Ideal): Contrato 017/2023 (91007666), R$ 323.3
 
 SEGUNDO SINAL, a conta inteira: o mesmo contrato, lido nos autos de vários processos de pagamento, com as OBs de todos eles somadas acima do valor TOTAL. Caso de origem: Degase × Mendes dos Santos,
 Contrato 015/2024 (122692463), R$ 7.897.185,00 em 30 meses: SEI-030002/000309/2025 e 000520/2026 somam R$ 10.436.269,35. Um processo por ano, e nenhum deles mostrava o estouro. Médio só com
-zero aditivo no SIAFE. A soma é piso: processo fora do acervo, ou sem o contrato legível, não entra.
+zero aditivo no SIAFE, pagamentos dentro do prazo escrito (depois dele houve prorrogação, que traz valor novo) e, na unidade, mais pago à empresa do que a soma de TODOS os contratos dela: em
+02/01/2027 o SEI-350005/004845/2025 (PM × Emporium) parecia 3,67 vezes o contrato 010/2025, e a diferença era uma OB do 046/2025 lançada no mesmo processo. A soma é piso: processo fora do acervo, ou sem o contrato legível, não entra.
 
 SINAL: contrato juntado aos autos do pagamento, com o CNPJ do credor, valor total e prazo em meses. Teto do ano = valor ÷ prazo × 12, com o maior valor e o menor prazo escritos.
 Acende a partir de 1,30: os 25% que a lei admite acrescer, mais folga de reajuste. Médio: 1,5 ou mais, e o SIAFE registra o mesmo contrato com zero aditivo. Fraco (a conferir): o resto.
@@ -33,8 +34,11 @@ from compliance_agent.reporting.intel_base import moeda
 ID = "pago_acima_do_contrato"
 LIMITE, ALTO = 1.30, 1.50
 PISO = 50_000.0                     # pago no ano
+FOLGA_MESES = 2                     # a última parcela se paga depois do fim do prazo
 _TIT_NAO = re.compile(r"minuta|extrato|publica|fisca|gest|rescis|saldo|consulta|parecer|despacho|designa|social|funcion[áa]rio|check", re.I)
-_ADITIVO = re.compile(r"aditivo|apostila", re.I)
+_ADITIVO = re.compile(r"aditivo|apostila|\d\s*[º°o]\s*TA\b", re.I)
+_ADITIVO_DENTRO = re.compile(r"(?:raz[ãa]o|for[çc]a|virtude)\s+d(?:este|o\s+presente)\s+termo\s+aditivo", re.I)      # o arquivo «Contrato» já traz o aditivo juntado
+_NUM_TITULO = re.compile(r"\bcontrato\b\D{0,12}(\d{1,4}\s*[/_-]\s*(?:20)?\d{2})\b", re.I)
 _TOTAL = re.compile(r"(?:pre[çc]o|valor)\s+(?:total|global)\s*(?:estimado\s*)?(?:d[oe]\s+(?:presente\s+)?contrato\s*)?(?:[ée]\s*)?(?:de\s*)?:?\s*R\$\s*([\d.]{1,15},\d{2})", re.I)
 _PRAZO = re.compile(r"(?:prazo\s+de\s+)?vig[êe]ncia[^.;]{0,80}?\b(\d{1,2})\s*\([^)]{3,40}\)\s*meses", re.I)
 
@@ -76,6 +80,24 @@ def _aditivos_no_siafe(con) -> dict[tuple[str, str], int]:
     return out
 
 
+def _contratos_da_unidade(con) -> dict[tuple[str, str], list[tuple[int, float]]]:
+    """{(raiz do CNPJ, UG): [(ano do contrato, valor)]} do cadastro do SIAFE."""
+    out: dict = {}
+    for nome, ug, num, v in con.execute("SELECT nome_contratado, ug_emitente, numero_original, valor FROM contrato_siafe WHERE numero_original LIKE '%/%' AND natureza='Despesa'"):
+        if re.match(r"\d{14}\b", nome or "") and (m := re.search(r"\d{1,4}\s*/\s*(\d{2,4})\b", num)):
+            a = int(m.group(1))
+            out.setdefault((nome[:8], str(ug)), []).append((a + 2000 if a < 100 else a, float(v or 0)))
+    return out
+
+
+def sobra_depois_dos_outros(anos: dict[int, float], do_contrato: dict[int, float], contratos: list[tuple[int, float]], ano: int) -> float | None:
+    """Pago à empresa na unidade menos a soma dos contratos dela desde `ano`; no próprio ano só contam os processos deste contrato (o resto pode ser de contrato antigo). None = sem cadastro. Pura."""
+    if not contratos:
+        return None
+    pago = sum(v for a, v in anos.items() if a > ano) + sum(v for a, v in do_contrato.items() if a <= ano)
+    return round(pago - sum(v for a, v in contratos if a >= ano), 2)
+
+
 def _contrato_dos_autos(chave: str, raiz: str) -> tuple[str, dict | None, dict | None]:
     """('ok' | 'sem_autos' | 'com_aditivo' | 'sem_contrato' | 'mais_de_um_contrato', contrato, documento)."""
     docs = [d for d in C.documentos(C.tag_de(chave))[0] if not d.get("alheio")]
@@ -86,7 +108,10 @@ def _contrato_dos_autos(chave: str, raiz: str) -> tuple[str, dict | None, dict |
     lidos = [(c, d) for d in docs if re.search(r"\bcontrato\b|\bctt\b", d.get("titulo") or "", re.I) and not _TIT_NAO.search(d["titulo"]) and d.get("caminho") and (c := ler_contrato(C.ler(d), raiz))]
     if not lidos:
         return "sem_contrato", None, None
-    if len({c["numero"] for c, _ in lidos}) > 1:
+    if any(_ADITIVO_DENTRO.search(C.ler(d)) for _, d in lidos):
+        return "com_aditivo", None, None
+    titulos = {C.norm_contrato(re.sub(r"[_-]", "/", m.group(1))) for d in docs if not _TIT_NAO.search(d.get("titulo") or "") and (m := _NUM_TITULO.search(d.get("titulo") or ""))}
+    if len({c["numero"] for c, _ in lidos} | titulos) > 1:
         return "mais_de_um_contrato", None, None
     return ("ok", *max(lidos, key=lambda x: x[0]["teto"]))
 
@@ -95,12 +120,17 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
     con = con_ro()
     try:
         grupos = D._mes_a_mes(con, com_dezembro=False)
-        siafe = _aditivos_no_siafe(con)
+        siafe, da_ug = _aditivos_no_siafe(con), _contratos_da_unidade(con)
     finally:
         con.close()
     funil = dict.fromkeys(("ok", "sem_autos", "com_aditivo", "sem_contrato", "mais_de_um_contrato", "acima_do_total"), 0)
     vistos: dict = {}
     somas: dict = {}
+    pagos_ug: dict = {}
+    for (_, cred, ano), obs in grupos.items():
+        for o in obs:
+            a = pagos_ug.setdefault((cred[:8], o["ug"]), {})
+            a[int(ano)] = a.get(int(ano), 0) + o["valor"]
     achados = []
     for (p, cred, ano), obs in sorted(grupos.items()):
         pago = round(sum(o["valor"] for o in obs), 2)
@@ -115,8 +145,10 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         if not c:
             continue
         if c["numero"]:                                          # a mesma numeração se repete entre unidades: a UG entra na chave
-            s = somas.setdefault((cred[:8], obs[0]["ug"], c["numero"]), {"c": c, "d": d, "adit": adit, "nome": credor_publico(cred, obs[0]["nome"]), "por": {}})
+            s = somas.setdefault((cred[:8], obs[0]["ug"], c["numero"]), {"c": c, "d": d, "adit": adit, "nome": credor_publico(cred, obs[0]["nome"]), "por": {}, "anos": {}, "datas": []})
             s["por"][p] = round(s["por"].get(p, 0) + pago, 2)
+            s["anos"][int(ano)] = s["anos"].get(int(ano), 0) + pago
+            s["datas"] += [o["data"] for o in obs]
             if c["valor"] > s["c"]["valor"]:
                 s.update(c=c, d=d)
         if not (j := julgar(pago, c["teto"], adit == 0)):
@@ -130,9 +162,13 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
                     "medida contra a estimada. Inocentes não excluídas: aditivo guardado em outro processo; valor só estimado, por demanda; conta do ano anterior paga no ano"),
             fonte="autos (SEI) × SIAFE (ordens bancárias pagas e contratos)", ano=ano, contrato=c["numero"], valor_do_contrato=c["valor"], prazo_meses=c["meses"], teto_do_ano=c["teto"],
             pago_no_ano=pago, acima_do_teto=round(pago - c["teto"], 2), vezes=j[1], aditivos_no_siafe=adit, credor_do_contrato=credor_publico(cred, obs[0]["nome"])))
-    for (_, ug, num), s in sorted(somas.items()):
+    for (raiz, ug, num), s in sorted(somas.items()):
         total, c = round(sum(s["por"].values()), 2), s["c"]
-        if not (j := julgar_a_soma(total, c["valor"], s["adit"] == 0)):
+        a, b = min(s["datas"]), max(s["datas"])
+        meses = (int(b[:4]) - int(a[:4])) * 12 + int(b[5:7]) - int(a[5:7]) + 1
+        no_prazo = meses <= c["meses"] + FOLGA_MESES
+        sobra = sobra_depois_dos_outros(pagos_ug.get((raiz, ug), {}), s["anos"], da_ug.get((raiz, ug), []), int("20" + num[-2:]))
+        if not (j := julgar_a_soma(total, c["valor"], s["adit"] == 0 and no_prazo and (sobra or 0) > 0)):
             continue
         funil["acima_do_total"] += 1
         maior = max(s["por"], key=s["por"].get)
@@ -140,7 +176,10 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         achados.append(C.achado(
             maior, j[0], sinal="acima_do_total",
             prova=(f"Contrato {num}, doc {s['d']['titulo'][:70]}: valor total R$ {moeda(c['valor'])} em {c['meses']} meses; pagos R$ {moeda(total)}, {str(j[1]).replace('.', ',')} vezes, somando "
-                   + "; ".join(f"SEI-{p} R$ {moeda(v)}" for p, v in sorted(s["por"].items())) + f"; nenhum termo aditivo nos autos desses processos, e {no_siafe}"),
+                   + "; ".join(f"SEI-{p} R$ {moeda(v)}" for p, v in sorted(s["por"].items())) + f"; nenhum termo aditivo nos autos desses processos, e {no_siafe}"
+                   + ("" if no_prazo else f"; os pagamentos se estendem por {meses} meses, além do prazo escrito: houve prorrogação, a conferir")
+                   + ("" if sobra is None else f"; na unidade, a empresa recebeu R$ {moeda(sobra)} acima da soma de todos os contratos dela no SIAFE" if sobra > 0
+                      else "; outro contrato da empresa na mesma unidade pode explicar a diferença")),
             porque=("as ordens bancárias dos processos que citam este contrato já passam do valor total dele. Quantidade acima da contratada pede termo aditivo (Lei 14.133/2021, arts. 125 e 132). A conferir: o aditivo "
                     "ou o reajuste no processo da contratação, e a quantidade medida contra a estimada. Inocentes não excluídas: aditivo guardado em outro processo; valor só estimado, por demanda"),
             fonte="autos (SEI) × SIAFE (ordens bancárias pagas e contratos)", ug=ug, contrato=num, valor_do_contrato=c["valor"], prazo_meses=c["meses"], pago_total=total,
