@@ -17,6 +17,8 @@ Norma: Lei 14.133/2021, art. 75, VIII e §6º (um ano, sem prorrogar nem recontr
 MEDIÇÃO (02/01/2027): 1.430 contratos emergenciais, 59 com termo depois do fim, 51 acesos (30 fortes, 21 médios), R$ 141.351.344,42 pagos por OB em 328 processos de termo.
 Nos 30 fortes procurei contrato novo da empresa no PNCP e no SIGA: nenhum dos que abri é da unidade do termo antes de ele acabar. Só 3 processos de termo têm texto
 nesta máquina (Conserv, MTB, Supplex): dois dizem «sem cobertura contratual válida»; o da Supplex usa o próprio contrato emergencial como preço de referência.
+Braço do Diário (02/01/2027): 770 contratos emergenciais com processo, 36 sem outro contrato que cubra, 25 acesos (21 fortes, 4 médios), R$ 34.585.513,79 por OB em 168 processos;
+contrato e termo lidos lado a lado nos fortes: mesma unidade e mesmo serviço, e em vários o primeiro termo começa no dia em que o contrato venceu. 176 com outro contrato: não avaliados.
 """
 from __future__ import annotations
 
