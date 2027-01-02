@@ -8,6 +8,9 @@ Snapshot completo a cada rodada (DROP + INSERT): o arquivo da CGU é o cadastro
 inteiro do dia, não um delta. Fonte:
   https://portaldatransparencia.gov.br/download-de-dados/ceis/AAAAMMDD
   https://portaldatransparencia.gov.br/download-de-dados/cnep/AAAAMMDD
+
+A sanção vencida SAI do arquivo da CGU. Antes de trocar o snapshot, a que não está no novo vai para `sancoes_federais_vencidas`:
+sem isso a casa esquecia a inidoneidade da Sistematech (TCU, 26/11/2025 a 26/11/2026) e o aditivo assinado dentro dela (02/01/2027).
 """
 from __future__ import annotations
 
@@ -59,6 +62,23 @@ def migrar(con: sqlite3.Connection) -> None:
     for col, tipo in COLUNAS_NOVAS.items():
         if col not in tem:
             con.execute(f"ALTER TABLE sancoes_federais ADD COLUMN {col} {tipo}")
+
+
+_IGUAL = ("cadastro", "cpf_cnpj", "categoria", "data_inicio", "orgao", "processo")
+
+
+def guardar_vencidas(con: sqlite3.Connection, regs: list[dict]) -> int:
+    """Copia para `sancoes_federais_vencidas` o que está na tabela e não veio no snapshot novo; quantas copiou. Só acrescenta."""
+    con.execute("CREATE TABLE IF NOT EXISTS sancoes_federais_vencidas AS SELECT *, '' AS saiu_em FROM sancoes_federais WHERE 0")
+    novas = {tuple(r.get(c) for c in _IGUAL) for r in regs}
+    ja = {tuple(r) for r in con.execute(f"SELECT {', '.join(_IGUAL)} FROM sancoes_federais_vencidas")}
+    guarda = {r[1] for r in con.execute("PRAGMA table_info(sancoes_federais_vencidas)")}
+    cols = [c for r in con.execute("PRAGMA table_info(sancoes_federais)") if (c := r[1]) in guarda]
+    pos = [cols.index(c) for c in _IGUAL]
+    saem = {k: r for r in con.execute(f"SELECT {', '.join(cols)} FROM sancoes_federais") if (k := tuple(r[i] for i in pos)) not in novas and k not in ja}
+    con.executemany(f"INSERT INTO sancoes_federais_vencidas ({', '.join(cols)}, saiu_em) VALUES ({', '.join('?' * (len(cols) + 1))})",
+                    [(*r, date.today().isoformat()) for r in saem.values()])
+    return len(saem)
 
 
 def _data_iso(s: str) -> str | None:
@@ -148,6 +168,7 @@ def main() -> int:
     try:
         con.execute("PRAGMA busy_timeout=15000")  # convive com jfn.service/backfill
         migrar(con)
+        print(f"sancoes_federais_vencidas: {guardar_vencidas(con, regs)} sanção(ões) que saíram do cadastro", flush=True)
         con.execute("DELETE FROM sancoes_federais")   # snapshot completo do dia (ver docstring)
         con.executemany(
             "INSERT INTO sancoes_federais (cadastro, cpf_cnpj, nome, categoria,"

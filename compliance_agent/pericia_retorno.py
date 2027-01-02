@@ -29,7 +29,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 SAIDA = DATA / "pericia_retorno.json"
 LIDO_INTEIRO = 0.9
 TAC = ("pago_por_tac", "tac_em_curso", "tac_encomendado")
-_TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "atesto_assinado_depois_da_ob", "liquidacao_antes_do_fim_do_periodo", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
+_TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "atesto_assinado_depois_da_ob", "liquidacao_antes_do_fim_do_periodo", "dezembro_pago_em_dobro", "autorizo_depois_da_ob", "ob_antes_da_entrega", "nota_de_entrega_futura_paga",
           "ratificacao_depois_da_ob")
 _ENCARGO = ("darf_recolhido_com_multa_e_juros", "multa_de_tributo_recolhido_tarde", "juros_de_conta_paga_em_atraso")
 # ponto da rubrica (`periciar.EIXOS`) → regras que tratam do mesmo assunto. Ponto fora daqui ainda não tem regra.
@@ -38,6 +38,7 @@ ASSUNTO = {
     "C4": ("errata_sem_reabrir_prazo", "EDITAL-PRAZO", "e10.prazo_edital"),
     "C5": ("CLAUSULA-JULGADO", "fianca_de_quem_nao_e_banco"),
     "C6": ("e10.p4_fracionamento_objeto",),
+    "F5": ("ato_durante_sancao",),
     "J1": ("inexigibilidade_bem_comum", "obra_dentro_da_manutencao", "carona_aderente_vedado", "carona_acima_do_limite", "contrato_acima_do_ato"),
     "J2": ("inexigibilidade_bem_comum",),
     "J3": ("EMG-ESPEROU", "EMG-RECONTRATADA", "emergencia_para_data_marcada", "e10.emergencia_esperou", "e10.emergencia_recontratada",
@@ -55,7 +56,7 @@ ASSUNTO = {
     "O8": ("inss_da_nota_nao_retido", "ir_da_nota_nao_retido", "iss_declarado_retido_nao_retido", "encargo_patronal_cobrado_sem_recolher", "inss_socios", *_ENCARGO),
     "P1": ("preco_de_fonte_unica_interessada", "cotantes_ligados", "cotacoes_diferenca_fixa", "cobrado_igual_a_propria_cotacao"),
     "P2": ("item_acima_de_todas_as_cotacoes", "kit_acima_do_estimado_etp", "item_medido_acima_do_contratado", "reserva_tecnica_multiplicada", "icms_sobre_demanda_nao_usada", "custo_indevido_na_planilha_do_tac"),
-    "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "medicao_acima_da_ordem_de_servico", "execucao_acima_do_valor_antes_do_aditivo", "aditivo_absorve_outro_lote",
+    "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "medicao_acima_da_ordem_de_servico", "execucao_acima_do_valor_antes_do_aditivo", "pago_acima_do_contrato", "aditivo_absorve_outro_lote",
            "faixa_de_volume_estendida"),
     "P5": ("repactuacao_acima_da_convencao", "reajuste_pedido_fora_do_prazo", "retificacao_altera_valor"),
     "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc", "diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "diretor_na_escala", "inss_socios"),

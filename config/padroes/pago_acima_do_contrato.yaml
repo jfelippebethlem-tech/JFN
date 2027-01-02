@@ -1,0 +1,22 @@
+id: pago_acima_do_contrato
+nome: Pago no ano acima de doze mensalidades do contrato, sem aditivo que explique
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-030002/000517/2026
+  caso: Degase, Evolutec — Contrato 010/2024 (122683940), R$ 1.332.195,15 por ano, e R$ 2.065.739,39 pagos em 2026
+norma:
+  - "Lei 14.133/2021 arts. 125 e 132"
+  - "Lei 8.666/1993 art. 60, parágrafo único, e art. 65 §1º"
+  - "Lei 4.320/1964 art. 63 §2º I"
+sinal: >
+  Contrato do credor juntado aos autos do pagamento, com valor e prazo. As OBs do ano somam 1,30 vez ou mais o valor ÷ prazo × 12.
+  Médio: 1,5 ou mais, com zero aditivo no SIAFE. Fraco (a conferir): o resto. Processo com aditivo ou apostila nos autos não é avaliado.
+explicacoes_inocentes:
+  - "Termo aditivo ou reajuste guardado no processo da contratação"
+  - "Valor só estimado, com a quantidade medida maior por demanda"
+  - "Conta do ano anterior paga no ano"
+medicao: >
+  02/01/2027, UGs 210700, 250100, 180100 e 223200: 524 pares de processo e credor; 38 com contrato legível e sem aditivo nos autos; 6 acesos (2 médios, 4 fracos), de 4 contratos.
+  365 sem autos neste acervo, 57 com aditivo, 64 sem contrato legível: INDISPONÍVEL.
+controle_positivo: SEI-030002/000517/2026 — contrato 122683940
+controle_negativo: tests/test_padrao_pago_acima_do_contrato.py — dentro dos 25%, contrato de outra empresa, aditivo nos autos, dois contratos

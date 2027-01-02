@@ -13,6 +13,8 @@ sinal: >
   Contrato(s) nº X" ou "do lote N" com X ≠ o próprio contrato (inclusive o nomeado logo antes da cláusula, em peça
   que compila vários termos); ou "assumir a prestação dos serviços nas unidades". Forte = contrato/lote identificado +
   termo de alteração quantitativa/acréscimo; médio = só "assumir a prestação" ou sem contrato identificado.
+  Medida extra, que não muda o grau: meses das unidades novas que o valor do termo paga, pelas quantidades e preços dele, contra os que faltavam para o fim da vigência.
+  Não cobre = menos de 75% dos meses; lote repartido entre dois termos soma os dois. Em 02/01/2027: 8 medidos, 3 não cobrem (000153, 000169 e 000163/2023).
 explicacoes_inocentes:
   - "Continuidade de serviço essencial — justifica emergencial ou nova licitação, não aditivo (não excluída)"
   - "Absorção de parte do PRÓPRIO contrato — excluída pelo número"

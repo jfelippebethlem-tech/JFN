@@ -1,0 +1,33 @@
+id: ato_durante_sancao
+nome: Contrato, prorrogação ou acréscimo assinado com a empresa sob sanção em vigor
+familia: habilitacao_registros
+origem:
+  processo: SEI-220005/000060/2026
+  caso: Jucerja, Sistematech — 2º termo aditivo ao Contrato 015/2024 (144268715), R$ 2.830.187,02, assinado em 05/10/2026 dentro da inidoneidade do TCU
+norma:
+  - "Lei 14.133/2021 art. 91 §4º"
+  - "Lei 14.133/2021 art. 156 §§4º e 5º"
+  - "Lei 8.666/1993 art. 55 XIII e art. 87"
+sinal: >
+  A data do contrato, da prorrogação ou do acréscimo cai dentro da sanção. Forte: a sanção alcança o Estado, o ato foi lido nos autos e nenhum documento mostra consulta a CEIS ou CNEP.
+  Médio: prova só da base, inidoneidade que não alcança o Estado (TCU) sem consulta, ou contrato de sancionada passado a outra empresa. Fraco: consulta nos autos ou data incerta.
+explicacoes_inocentes:
+  - "Consulta a CEIS e CNEP guardada no processo da contratação"
+  - "Decisão judicial que suspendeu a sanção"
+  - "Contrato em curso: a sanção não o derruba sozinha; só o ato novo se confere"
+  - "Cisão ou incorporação real: a sucessora é outra pessoa jurídica"
+medicao: >
+  02/01/2027, VM-1: 430 processos de empresas com sanção lidos por inteiro e 19 contratos do SIGA-RJ: 21 acesos (3 médios, 18 fracos). Os 2 atos lidos no original confirmam data, CNPJ e sanção.
+  O caso de origem só tem texto na VM-3: lido de lá, acende médio. Os do SIGA-RJ dependem de abrir os autos: a data é a do registro.
+controle_positivo: SEI-220005/000060/2026 — termo aditivo 144268715
+controle_negativo: tests/test_padrao_ato_durante_sancao.py — impedimento de outro estado, ato depois da sanção, rescisão, apostila
+sancoes_vencidas:     # a CGU já as tirou do cadastro; cada uma conferida no original
+  - cadastro: CEIS
+    cpf_cnpj: "10981677000101"
+    categoria: Declaração de Inidoneidade com prazo determinado
+    data_inicio: "2025-11-26"
+    data_fim: "2026-11-26"
+    orgao: TRIBUNAL DE CONTAS DA UNIAO
+    uf: DF
+    processo: 006.195/2019-9
+    fundamentacao: LEI 8443 - ART. 46
