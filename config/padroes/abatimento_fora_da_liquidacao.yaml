@@ -1,0 +1,18 @@
+id: abatimento_fora_da_liquidacao
+nome: "Glosa ou desconto escrito nos autos e Nota de Liquidação pelo valor cheio"
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-030002/012642/2025
+  caso: "DEGASE × Le Card: nota fiscal 120461987 com desconto de 3% (R$ 37.225,50) e Nota de Liquidação 2025NL02117 pelo valor bruto de R$ 1.240.850,00"
+norma:
+  - "Lei 4.320/1964 art. 63, §1º, II"
+  - "Lei 14.133/2021 arts. 92, VI, e 143"
+sinal: >
+  O mesmo papel traz valor cheio, abatimento (glosa ou desconto) e valor devido, e a conta fecha ao centavo; a Nota de Liquidação do processo sai pelo valor cheio, e nenhuma nota do processo traz o abatimento nem o valor devido.
+explicacoes_inocentes:
+  - "Glosa retida ou estornada em outra Nota de Liquidação do processo (excluído)"
+  - "Dedução de material da base do ISS, que não é desconto no preço (excluído)"
+  - "Acerto em processo ou mês seguinte"
+  - "Nota fiscal substituída"
+controle_positivo: SEI-030002/012642/2025
+controle_negativo: tests/test_padrao_abatimento_fora_da_liquidacao.py::test_negativo_nl_pelo_devido_ou_glosa_retida_na_nl

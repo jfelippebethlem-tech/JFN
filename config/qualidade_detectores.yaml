@@ -5932,7 +5932,7 @@ detectores:
     estado: fundido
     fundido_em: iss_nao_retido
     familia: null
-    especificacao: config/padroes/iss_declarado_retido_nao_retido.yaml (YAML INVÁLIDO na linha 28 — lido por regex)
+    especificacao: config/padroes/iss_declarado_retido_nao_retido.yaml
     tier: 3
     tier_motivo: sem_medida
     fp_ic95: null
@@ -7082,7 +7082,7 @@ detectores:
     fp_medida: null
     estado: ativo
     familia: pagamento_atesto_retencoes_mrosc
-    especificacao: config/padroes/ob_antes_da_entrega.yaml (YAML INVÁLIDO na linha 28 — lido por regex)
+    especificacao: config/padroes/ob_antes_da_entrega.yaml
     tier: 3
     tier_motivo: sem_medida
     fp_ic95: null
@@ -8521,6 +8521,106 @@ detectores:
     estado: ativo
     familia: pagamento_atesto_retencoes_mrosc
     especificacao: config/padroes/cobertura_cobrada_sem_data.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.servido_sempre_no_teto:
+    modulo: compliance_agent/padroes/servido_sempre_no_teto.py
+    simbolo: varrer
+    afirma: "Refeição paga pela capacidade: a mesma quantidade «servida» todos os dias"
+    fonte:
+    - "data/sei_arquivo (controles diários, medições, termo de referência e contrato)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/servido_sempre_no_teto.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_servido_sempre_no_teto.py::test_positivo_todo_dia_igual
+    controle_negativo: tests/test_padrao_servido_sempre_no_teto.py::test_negativo_contagem_que_varia
+    hipoteses_inocentes:
+    - hipotese: "Fila maior que a oferta todos os dias (pedir catraca, senha ou caixa registradora)"
+      excluida_por: null
+    - hipotese: "Contrato por disponibilidade, e não por refeição servida"
+      excluida_por: null
+    - hipotese: "Hotel ou abrigo lotado no mês inteiro"
+      excluida_por: null
+    - hipotese: "Dia em que a unidade fechou"
+      excluida_por: compliance_agent/padroes/servido_sempre_no_teto.py:julgar
+    - hipotese: "Coluna miúda (faltas) ou total no rodapé"
+      excluida_por: compliance_agent/padroes/servido_sempre_no_teto.py:julgar
+    dominio: "Processo com controle diário de refeição legível (compliance_agent/padroes/servido_sempre_no_teto.py:quadro_diario)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/servido_sempre_no_teto.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.abatimento_fora_da_liquidacao:
+    modulo: compliance_agent/padroes/abatimento_fora_da_liquidacao.py
+    simbolo: varrer
+    afirma: "Glosa ou desconto escrito nos autos e Nota de Liquidação pelo valor cheio"
+    fonte:
+    - "data/sei_arquivo (notas fiscais, relatórios de fiscalização e Notas de Liquidação)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/abatimento_fora_da_liquidacao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_abatimento_fora_da_liquidacao.py::test_positivo_nl_pelo_valor_cheio
+    controle_negativo: tests/test_padrao_abatimento_fora_da_liquidacao.py::test_negativo_nl_pelo_devido_ou_glosa_retida_na_nl
+    hipoteses_inocentes:
+    - hipotese: "Glosa retida ou estornada em outra Nota de Liquidação do processo"
+      excluida_por: compliance_agent/padroes/abatimento_fora_da_liquidacao.py:julgar
+    - hipotese: "Dedução de material da base do ISS, que não é desconto no preço"
+      excluida_por: compliance_agent/padroes/abatimento_fora_da_liquidacao.py:abatimentos
+    - hipotese: "Acerto em processo ou mês seguinte"
+      excluida_por: null
+    - hipotese: "Nota fiscal substituída"
+      excluida_por: null
+    dominio: "Processo com Nota de Liquidação legível e abatimento escrito (compliance_agent/padroes/abatimento_fora_da_liquidacao.py:abatimentos)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/abatimento_fora_da_liquidacao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.multa_devolvida_a_empresa:
+    modulo: compliance_agent/padroes/multa_devolvida_a_empresa.py
+    simbolo: varrer
+    afirma: "Multa aplicada à contratada e depois devolvida ou trocada por obrigação de fazer"
+    fonte:
+    - "data/sei_arquivo (despachos, pareceres, acordos e notas do SIAFE)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/multa_devolvida_a_empresa.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_multa_devolvida_a_empresa.py::test_grau_forte_quando_a_ob_paga_o_valor
+    controle_negativo: tests/test_padrao_multa_devolvida_a_empresa.py::test_parcelamento_da_multa_nao_e_perdao
+    hipoteses_inocentes:
+    - hipotese: "Multa devolvida para ser cobrada em parcelas"
+      excluida_por: compliance_agent/padroes/multa_devolvida_a_empresa.py:julgar
+    - hipotese: "Pedido negado"
+      excluida_por: compliance_agent/padroes/multa_devolvida_a_empresa.py:devolucoes
+    - hipotese: "Cláusula de contrato, multa de trânsito, parceria ou convenção"
+      excluida_por: compliance_agent/padroes/multa_devolvida_a_empresa.py:devolucoes
+    - hipotese: "Recurso provido, retenção em duplicidade ou ordem judicial"
+      excluida_por: null
+    - hipotese: "Acordo homologado com contrapartida medida"
+      excluida_por: null
+    dominio: "Processo com despacho ou nota legível (compliance_agent/padroes/multa_devolvida_a_empresa.py:_do_processo)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/multa_devolvida_a_empresa.yaml
     tier: 3
     tier_motivo: sem_medida
     fp_ic95: null

@@ -176,3 +176,13 @@ def test_prova_card_sem_manchete(tmp_path):
     (repo / "static/js/src/abas").mkdir(parents=True)
     (repo / I.COCKPIT).write_text("g.innerHTML=[ckCard('novo','Novo','','bgteal','g_x')].join('');", encoding="utf-8")
     assert I.confrontar(repo, arq)["sem_entrada"]["manchetes"] == ["cki-novo"]
+
+
+def test_bloco_de_padrao_so_cita_arquivos_da_propria_regra():
+    """02/01/2027: a junção de dois ramos embaralhou seis blocos do cadastro (controles de uma regra no bloco da outra) e nenhum teste viu."""
+    dets = yaml.safe_load(DETECTORES_YAML.read_text(encoding="utf-8"))["detectores"]
+    trocados = {k: d["especificacao"] for k, d in dets.items() if k.startswith("padrao.") and d.get("especificacao")
+                and re.sub(r"\.ya?ml$", "", Path(d["especificacao"]).name) != k.removeprefix("padrao.")}
+    assert not trocados
+    sem_modulo = [k for k, d in dets.items() if not (d or {}).get("modulo")]
+    assert not sem_modulo
