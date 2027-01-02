@@ -17,6 +17,10 @@ def _bases(tmp_path):
     con = sqlite3.connect(tmp_path / "c.db")
     con.execute("CREATE TABLE edital_documento (numero_controle_pncp TEXT, orgao_cnpj TEXT, objeto TEXT, valor_estimado REAL, texto TEXT)")
     con.execute("CREATE TABLE pncp_certame_datas (certame TEXT, processo TEXT, unidade TEXT, data_publicacao TEXT)")
+    con.execute("CREATE TABLE pncp_resultado (certame TEXT, orgao_cnpj TEXT, modalidade TEXT, fornecedor_cnpj TEXT, valor_homologado REAL)")
+    con.execute("CREATE TABLE pncp_certame_itens (certame TEXT, n_itens INTEGER, n_com_resultado INTEGER)")
+    con.execute("CREATE TABLE contratos_siga (processo TEXT, valor_contrato REAL)")
+    con.execute("CREATE TABLE certame_julgamento (certame TEXT, licitantes INTEGER, inabilitados INTEGER)")
     linhas = {"000001/2026": VISITA, "000002/2026": "Da licitação. A vistoria não é obrigatória.",
               "000003/2026": "Habilitação: comprovação da cota de aprendizes.", "000004/2026": "Habilitação: comprovação da cota de aprendizes.",
               "000005/2026": "PREFEITURA DA CIDADE DO RIO DE JANEIRO " * 3 + VISITA}
@@ -66,3 +70,26 @@ def test_clausula_que_o_proprio_edital_desmente_nao_e_destaque(tmp_path):
     destaque = {p: json.loads(v)["destaque"] for p, v in ca.execute("SELECT processo, valores FROM achado_detector")}
     assert destaque["SEI-260007/000001/2026"] is True
     assert destaque["SEI-260007/000002/2026"] is False
+
+
+def test_o_efeito_no_certame_acompanha_a_clausula(tmp_path):
+    con, ca = _bases(tmp_path)
+    con.execute("INSERT INTO pncp_resultado VALUES (?, '42498600000171', '6', '11', 990)", (P + "000001/2026",))
+    con.execute("INSERT INTO pncp_certame_itens VALUES (?, 1, 1)", (P + "000001/2026",))
+    con.execute("INSERT INTO certame_julgamento VALUES (?, 5, 4)", (P + "000001/2026",))
+    con.execute("INSERT INTO pncp_resultado VALUES (?, '42498600000171', '6', '11', 700)", (P + "000004/2026",))
+    con.execute("INSERT INTO pncp_certame_itens VALUES (?, 2, 1)", (P + "000004/2026",))         # falta item: não se compara
+    con.execute("INSERT INTO contratos_siga VALUES ('SEI-260007/000001/2026', 990)")
+    D.gravar(con, ca)
+    por = {r.processo: r for _, r in D.resultados(con, ca)}
+    a, b = por["SEI-260007/000001/2026"], por["SEI-260007/000004/2026"]
+    assert a.valores["efeito"]["sem_desconto"]
+    assert "1,0% abaixo do estimado de R$ 1.000,00, com 1 vencedor; 5 licitantes, 4 inabilitados" in a.motivo_refutacao
+    assert b.valores["efeito"] is None and "Terminou" not in b.motivo_refutacao
+    con.execute("UPDATE contratos_siga SET valor_contrato = 800")                                 # o PNCP repetiu o estimado
+    c = {r.processo: r for _, r in D.resultados(con, ca)}["SEI-260007/000001/2026"]
+    assert not c.valores["efeito"]["sem_desconto"] and "a confirmar na ata e no contrato" in c.motivo_refutacao
+    con.execute("UPDATE contratos_siga SET valor_contrato = 1000")                                # SIGA e PNCP repetem o estimado
+    con.execute("UPDATE pncp_resultado SET valor_homologado = 1000 WHERE valor_homologado = 990")
+    d = {r.processo: r for _, r in D.resultados(con, ca)}["SEI-260007/000001/2026"]
+    assert not d.valores["efeito"]["sem_desconto"] and "a confirmar na ata" in d.motivo_refutacao

@@ -13,6 +13,33 @@ from compliance_agent.editais import clausula_julgado as K
 
 LEI = " Este edital segue a Lei 14.133/2021."
 CASOS = {
+    "rede_credenciada_na_habilitacao": (
+        "Qualificação técnica. Comprovação de que a licitante possui rede credenciada de postos de combustíveis apta a atender a frota.",
+        "Qualificação técnica. A comprovação da rede credenciada será exigida após a celebração do contrato."),
+    "seguro_na_habilitacao": (
+        "Qualificação técnica. Apólice de seguro de responsabilidade civil em geral, vigente, no valor mínimo de R$ 200.000,00.",
+        "Qualificação técnica. A contratada apresentará apólice de seguro de responsabilidade civil na execução do contrato."),
+    "laudo_na_habilitacao": (
+        "Qualificação técnica. Apresentar certificado de conformidade ou laudo de ensaio emitido por laboratório acreditado pelo INMETRO.",
+        "Qualificação técnica. O primeiro classificado deverá apresentar laudo emitido por laboratório acreditado pelo INMETRO."),
+    "boas_praticas_de_fabricacao": (
+        "Habilitação técnica. Certificado de Boas Práticas de Fabricação (obrigatório para fabricantes).",
+        "Habilitação técnica. Não será exigida a apresentação de Certificado de Boas Práticas de Fabricação e Controle (CBPF)."),
+    "registro_no_inpi": (
+        "Contratação de sistema de gestão. Como condição de contratação o software deve ser registrado no INPI ou na ABES.",
+        "Contratação de sistema de gestão. A contratada dará apoio ao registro do sistema no INPI pelo CONTRATANTE."),
+    "tecnica_pesa_demais": (
+        "Julgamento por técnica e preço, observada a proporção da proposta técnica de 70% (setenta por cento).",
+        "Julgamento por técnica e preço. Serão desclassificadas as propostas técnicas que não obtiverem 70% dos pontos."),
+    "consorcio_com_limite_de_empresas": (
+        "O consórcio deverá estar limitado a 2 (duas) empresas.",
+        "O consórcio deverá estar limitado a 2 (duas) empresas, o que se justifica pelo porte do objeto."),
+    "placa_mae_do_fabricante": (
+        "A placa mãe deve ser projetada e desenvolvida pelo mesmo fabricante do equipamento ofertado.",
+        "A placa mãe deve ser do mesmo fabricante do equipamento ofertado ou projetada em regime de OEM."),
+    "laudo_de_ergonomia": (
+        "Aquisição de cadeiras. Apresentar laudo de ergonomia, para linha e modelo, conforme a NR-17.",
+        "Aquisição de cadeiras. Apresentar laudo de ergonomia, para linha e modelo, conforme a NR-17, ou documento equivalente."),
     "visita_obrigatoria": (
         "Da licitação. A vistoria do local é obrigatória para os licitantes.",
         "Da licitação. A vistoria não é obrigatória. O licitante pode apresentar declaração de que conhece o local."),
