@@ -24,6 +24,7 @@ _ALHEIO = re.compile(r"certid|cadin|fgts|inss|darf|trabalhista|folha|contrato|ad
 _MES_ANO = C.MES + r"\s*(?:/|-|de|\.)?\s*(?:de\s*)?(20\d\d)"
 _MES = re.compile(r"(?:per[ií]odo(?:\s+(?:de|da presta[çc][ãa]o|do servi[çc]o))?|compet[êe]ncia|m[êe]s/ano da avalia[çc][ãa]o|servi[çc]os? prestados? (?:em|no m[êe]s de)|"
                   r"(?:fatura|nota fiscal)[^.;]{0,40}?m[êe]s de)\s*:?\s*[\"“«]?\s*" + _MES_ANO, re.I)
+_GUIA = re.compile(r"\bguias?\b|\bGPS\b|\bDARF?\b|tipo gui|c[óo]digo de (?:pagamento|receita)", re.I)
 _MES_DIG = re.compile(r"(?:per[ií]odo(?: de)?|compet[êe]ncia|ref(?:er[êe]ncia|erente)?\.?(?: a)?)\s*:?\s*(0?[1-9]|1[0-2])\s*/\s*(20\d\d)(?!\d)", re.I)
 _NOTA = (re.compile(r"n[úu]mero da nota.{0,110}?(?<![\d/])(0{2,}\d{1,7})(?![\d/])", re.I | re.S),
          re.compile(r"(?:nota fiscal|nfs-?e|\bnf\b)(?:\s*-?\s*(?:e|eletr[ôo]nica|de servi[çc]os?))?\s*(?:n[º°o.]*|:)\s*:?\s*(\d{1,7})(?![\d./])", re.I))
@@ -95,6 +96,8 @@ def _ditos(docs: list[tuple[int, str, str]]) -> dict[str, dict]:
     for n, t in _explica_se(docs):
         achou = [("mês", f"{C.mes_num(m[1]):02d}/{m[2]}", m) for m in _MES.finditer(t) if C.mes_num(m[1])]
         achou += [("mês", f"{int(m[1]):02d}/{m[2]}", m) for m in _MES_DIG.finditer(t)]
+        # o mês da guia de INSS, ISS ou DARF é o do tributo, e não o do serviço pago (SEI-150016/059503/2024: guia 10/2024 no aluguel de 12/2024)
+        achou = [x for x in achou if not _GUIA.search(t[max(0, x[2].start() - 120):x[2].end() + 120])]
         achou += [("nota fiscal", str(int(m[1])), m) for r in _NOTA for m in r.finditer(t) if int(m[1])]
         achou += [("parcela", str(int(m[1])), m) for m in _PARCELA.finditer(t)]
         for campo, v, m in achou:

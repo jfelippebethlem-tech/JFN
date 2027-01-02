@@ -116,3 +116,9 @@ def test_texto_de_ocr_por_ia_nao_serve_para_tirar_achado(monkeypatch, tmp_path):
     monkeypatch.setattr(R.C, "ler", lambda *a, **k: "x")
     monkeypatch.setattr(R, "TEXTO", tmp_path / "nada")
     assert [d[0] for d in R.papeis("SEI-030002/011202/2024")] == [84480212]
+
+
+def test_mes_da_guia_de_tributo_nao_e_o_mes_do_servico():
+    guia = [(89893790, "Guia", "11. INFORMAÇÕES COMPLEMENTARES 04, COMPETÊNCIA 10/2024 CNPJ 18.468.285/0001-16 (05. GUIA (PARA USO DO INSS)")]
+    aluguel = [(89859869, "Despacho", "para o pagamento do aluguel referente ao período de Dezembro/2024, no valor de R$ 1.153.450,00")]
+    assert R._ditos(guia)["mês"] == {} and list(R._ditos(aluguel)["mês"]) == ["12/2024"]
