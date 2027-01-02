@@ -70,6 +70,7 @@ def sis(monkeypatch, tmp_path):
     monkeypatch.setattr(S, "_VIVA", tmp_path / "viva.json")
     monkeypatch.setattr(S, "_LOGINS", tmp_path / "logins.json")
     monkeypatch.setattr(S, "_TRAVA_AVISO", tmp_path / "aviso.json")
+    monkeypatch.setattr(S, "_ANOS_BLOQUEADOS", tmp_path / "anos.json")
     return x
 
 
@@ -333,3 +334,30 @@ def test_a_janela_e_mantida_por_relogio_proprio_e_nao_pela_fila():
     assert "siafe_ob_orcamentaria, --manter" not in (raiz / "config/fluxo.yaml").read_text()
     minutos = int(re.search(r"OnUnitInactiveSec=(\d+)min", (raiz / "deploy/systemd/jfn-siafe-viva.timer").read_text())[1])
     assert minutos <= 15 and "--manter" in (raiz / "deploy/systemd/jfn-siafe-viva.service").read_text()
+
+
+def test_ano_bloqueado_gasta_um_login_so_e_nao_derruba_a_janela(sis, monkeypatch):
+    """02/01/2027: 2027 bloqueado para a conta; cada rotina tentava de novo (até 3 vezes), saía da janela boa de 2026 e as 6 entradas do dia acabaram às 5h22."""
+    bruto = S._login_bruto
+
+    async def fechado(pg, ex):
+        r = await bruto(pg, ex)
+        if ex != 2027:
+            return r
+        sis.viva = False
+        return {"ok": False, "erro": "exercicio_bloqueado", "ano": ex}
+    monkeypatch.setattr(S, "_login_bruto", fechado)
+    assert asyncio.run(S._login_e_navegar(sis.pg, 2027, tentativas=3))["erros"] == ["exercicio_bloqueado"]      # nem insiste
+    assert sis.logins == [2027]
+    assert asyncio.run(_coleta(2026))["ok"]
+    r = asyncio.run(_coleta(2027))
+    assert r["erro"] == "exercicio_bloqueado" and r["nao_tentei"] and sis.viva and sis.saidas == 0
+    assert asyncio.run(_coleta(2026))["mesma_sessao"] and sis.logins == [2027, 2026]
+
+
+def test_ano_bloqueado_e_tentado_de_novo_depois_do_prazo(sis):
+    import json
+    import time
+    S._ANOS_BLOQUEADOS.write_text(json.dumps({"2027": time.time() - 4 * 86400, "2023": time.time() - 4 * 86400}))
+    assert S._ano_bloqueado(2027, 2027) == 0 and S._ano_bloqueado(2023, 2027) > 0      # o ano novo abre a qualquer dia; o antigo, só com pedido
+    assert asyncio.run(_coleta(2027))["ok"] and "2027" not in json.loads(S._ANOS_BLOQUEADOS.read_text())

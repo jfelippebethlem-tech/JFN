@@ -472,6 +472,38 @@ def _contar_login() -> None:
     _LOGINS.write_text(json.dumps([*_logins_24h(), time.time()]), encoding="utf-8")      # sem o carimbo não há teto: erro sobe
 
 
+# ANO BLOQUEADO PARA A CONTA (02/01/2027): cada rotina redescobria o bloqueio de 2027, saía da janela boa de 2026 e gastava até três
+# logins; às 5h22 acabaram os seis do dia. O ano corrente abre a qualquer dia (tenta de novo em 3 dias); o antigo, só com pedido (30).
+_ANOS_BLOQUEADOS = _TRAVA_AVISO.with_name("siafe_anos_bloqueados.json")
+_ANOS_BLOQUEADOS_PADRAO = _ANOS_BLOQUEADOS
+RETESTE_DIAS = (3, 30)
+
+
+def _ler_anos_bloqueados() -> dict:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _ANOS_BLOQUEADOS == _ANOS_BLOQUEADOS_PADRAO:
+        return {}
+    try:
+        d = json.loads(_ANOS_BLOQUEADOS.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _ano_bloqueado(exercicio: int, corrente: int | None = None) -> float:
+    """Segundos até valer a pena tentar o ano de novo; 0 = pode tentar."""
+    dias = RETESTE_DIAS[int(exercicio or 0) < (corrente or time.localtime().tm_year)]
+    return max(0.0, float(_ler_anos_bloqueados().get(str(exercicio)) or 0) + dias * 86400 - time.time())
+
+
+def _anotar_ano(exercicio: int, bloqueado: bool) -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST") and _ANOS_BLOQUEADOS == _ANOS_BLOQUEADOS_PADRAO:
+        return
+    d = _ler_anos_bloqueados()
+    if bloqueado or str(exercicio) in d:
+        d.pop(str(exercicio), None)
+        _ANOS_BLOQUEADOS.write_text(json.dumps({**d, **({str(exercicio): time.time()} if bloqueado else {})}), encoding="utf-8")
+
+
 def porta_antiga() -> str:
     """Motivo para uma entrada antiga (navegador próprio) não abrir; vazio = liberada à mão por JFN_SIAFE_PORTA_ANTIGA=1."""
     if os.environ.get("JFN_SIAFE_PORTA_ANTIGA") == "1":
@@ -493,6 +525,9 @@ async def _login(pg, exercicio: int):
     if (falta := _espera_do_aviso()) > 0:
         return {"ok": False, "erro": "aviso_sefaz", "nao_tentei": True,
                 "detail": f"Não tentei: o SIAFE mostrou o aviso da SEFAZ há pouco; livre em {falta / 60:.0f} min."}
+    if (falta := _ano_bloqueado(exercicio)) > 0:             # antes de `retomar`, que sairia da janela boa do outro ano
+        return {"ok": False, "erro": "exercicio_bloqueado", "nao_tentei": True, "ano": exercicio,
+                "detail": f"Não tentei: o SIAFE disse que {exercicio} está bloqueado para esta conta; nova tentativa em {falta / 3600:.0f} h."}
     if (s := _SESSAO.get()) is not None and await s.retomar(pg, exercicio):
         return {"ok": True, "url": pg.url, "mesma_sessao": True}
     if (falta := _espera_do_teto()) > 0:
@@ -515,6 +550,8 @@ async def _login(pg, exercicio: int):
         _carimbar_login(entrou)
     if isinstance(r, dict) and r.get("erro") == "aviso_sefaz":
         _registrar_aviso()
+    if entrou or isinstance(r, dict) and r.get("erro") == "exercicio_bloqueado":
+        _anotar_ano(exercicio, not entrou)
     if s is not None and isinstance(r, dict) and r.get("ok"):
         s.entrou(pg, exercicio)
     if trava and u and p:
@@ -1564,7 +1601,7 @@ async def _login_e_navegar(pg, exercicio: int, tentativas: int = 3) -> dict:
         except PWError as exc:
             ultimo = {"ok": False, "erro": f"{type(exc).__name__}: {str(exc)[:90]}"}
         erros.append(str(ultimo.get("erro") or "navegacao"))
-        if ultimo.get("erro") in (*_CREDENCIAL_RECUSADA, *SEM_ENTRAR):      # repetir só aproxima o bloqueio da conta ou prolonga o aviso
+        if ultimo.get("erro") in (*_CREDENCIAL_RECUSADA, *SEM_ENTRAR, "exercicio_bloqueado"):      # repetir só aproxima o bloqueio da conta ou prolonga o aviso
             break
         # ERRO INTERNO = sessão do usuário ainda presa no servidor. Medido em 25/10/2026: re-login 45–90 s
         # depois falha de novo; com 240 s entra. Repetir em 4 s só empilhava tentativas e gastava as três.

@@ -161,6 +161,8 @@ def _parar(resumo: dict, saida: str) -> str | None:
     mais um login e mais um código pedido ao dono (16/11/2026: 13 logins seguidos com o MFA pendente) — ou o SIAFE
     ocupado por outra coleta (sessão única)."""
     etapa = str(resumo.get("etapa") or "")
+    if resumo.get("erro") == "exercicio_bloqueado":      # só aquele ano: em 02/01/2027 o item de 2027 parava a fila das notas de 2026
+        return None
     if etapa == "login" or "mfa" in str(resumo.get("erro") or "").lower():
         return f"login falhou ({resumo.get('erro') or etapa})"
     if "SIAFE ocupado" in saida:

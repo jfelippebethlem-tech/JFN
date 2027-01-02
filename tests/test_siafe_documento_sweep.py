@@ -111,6 +111,7 @@ def test_passada_para_no_login_e_no_siafe_ocupado():
     assert W._parar({"rc": 1}, "SIAFE ocupado: {...}") == "SIAFE ocupado por outra coleta"
     assert W._parar({"ok": False, "etapa": "prazo"}, "") is None
     assert W._parar({"ok": True, "ingeridas": 10}, "") is None
+    assert W._parar({"ok": False, "etapa": "login", "erro": "exercicio_bloqueado"}, "") is None      # 2027 fechado não para as notas de 2026
 
 
 def test_bloqueio_judicial_relido_uma_vez_por_dia(tmp_path):
