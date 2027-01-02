@@ -1851,6 +1851,8 @@ detectores:
       excluida_por: compliance_agent/sei/cotacoes_acervo.py:_sucessora
     - hipotese: cotação anterior à inaptidão, peça sem data, ou situação lançada pela Receita na data da abertura
       excluida_por: compliance_agent/sei/cotacoes_acervo.py:_fora_de_atividade
+    - hipotese: compra direta, em que quem vende é sempre um dos que cotaram (02/01/2027, 26 de 26 processos da VM-1 sem peça de licitação nos autos)
+      excluida_por: compliance_agent/processo_360.py:houve_disputa
     dominio: pesquisa de preços da fase de planejamento (IN SEGES 65/2021)
     fp_medida: null
     estado: ativo

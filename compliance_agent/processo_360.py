@@ -471,6 +471,15 @@ def _cnpj_vencedor(numero: str) -> str | None:
         return None
 
 
+_RX_DISPUTA = re.compile(r"preg[ãa]o|concorr[êe]ncia|homologa|adjudica", re.I)
+_RX_DISPUTA_ALHEIA = re.compile(r"registro de pre[çc]o|similar|outro [óo]rg[ãa]o|ades[ãa]o|carona|minuta", re.I)
+
+
+def houve_disputa(titulos: list[str]) -> bool:
+    """Alguma peça deste processo é de licitação própria (pregão, concorrência, homologação), e não de ata aderida ou preço de outro órgão."""
+    return any(_RX_DISPUTA.search(t or "") and not _RX_DISPUTA_ALHEIA.search(t) for t in titulos)
+
+
 _RX_CNPJ = re.compile(r"\b(\d{2})\.?(\d{3})\.?(\d{3})/?(\d{4})-?(\d{2})\b")
 # O ente público que nunca é "o contratado" sai pela NATUREZA JURÍDICA (O4.9: a lista `_RAIZES_PUBLICAS` com o Estado
 # do RJ e o Município do Rio saiu — os dois estão no cadastro com natureza 1236 e 1244, e uma lista de raízes nunca
@@ -976,7 +985,8 @@ def avaliar_pasta(pasta: Path, *, com_llm: bool = False, teto_docs_llm: int | No
                                 "texto": _texto_de(pasta, d, teto=200_000)} for d in docs])
         if len(cot) >= 2:
             r_p2 = _REG["P2"].avaliar({"processo": numero, "cotacoes": cot,
-                                       "vencedor_cnpj": _cnpj_vencedor(numero) or ""})
+                                       "vencedor_cnpj": _cnpj_vencedor(numero) or "",
+                                       "contratacao_direta": not houve_disputa([d.get("titulo", "") for d in docs])})
             resultados.append(r_p2)
             rodados.append("P2")
             achados += achados_de_detector(

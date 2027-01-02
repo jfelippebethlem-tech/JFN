@@ -15,6 +15,8 @@ PARÂMETROS OBJETIVOS (no CÓDIGO — limiar nunca vai ao prompt do LLM, spec §
       – Author/CreateDate idênticos (não só Producer) .......................................... 'forte'
       – só Producer idêntico (template de ERP) ................................................. 'fraco' (exculpatória)
   • VENCEDOR ∈ cotantes (quem cotou venceu o próprio teto que ajudou a formar) ..................... 'forte'
+      – só com peça de licitação nos autos: na compra direta quem vende é sempre um dos que cotaram. 02/01/2027, VM-1 (16.594 pastas): 26
+        processos acendiam «forte» por isso, nenhum com essa peça; 21 apagam e 5 ficam médios por outro motivo. Fica registrado em `vencedor_e_cotante`, sem pontuar
   • CV (coef. de variação) dos valores muito baixo (< 0,05) entre cotações independentes .......... agravante
   • Cotações ≥ 25% acima da referência PNCP/painel ................................................ +0.10 (soma c/ P3)
 
@@ -177,6 +179,7 @@ class P2CotacoesCombinadas(Detector):
           {telefone,email,endereco}, metadados_pdf?{Author,Producer,CreateDate,ModDate}}.
       contexto["qsa_por_cnpj"] (opcional): {cnpj: [socios]} p/ cruzar sócios (CPF mascarado/nome).
       contexto["vencedor_cnpj"] (opcional): CNPJ do vencedor do certame (p/ checar vencedor ∈ cotantes / vínculo).
+      contexto["contratacao_direta"] (opcional bool): não houve licitação → vencedor ∈ cotantes não pontua.
       contexto["ref_pncp"] (opcional float): valor de referência de painel/PNCP p/ o item (cotações ≥25% acima).
       contexto["item_preco_regulado"] (opcional bool): commodity/preço tabelado → exculpatória de CV baixo.
       contexto["gerar"] (opcional): callable p/ as rubricas (LLM-opcional, degrada honesto).
@@ -268,7 +271,7 @@ class P2CotacoesCombinadas(Detector):
 
         # ── REGRA OBJETIVA 3: vencedor ∈ cotantes ──
         cnpjs = {str(c.get("cnpj") or "").strip() for c in cotacoes if c.get("cnpj")}
-        if vencedor and vencedor in cnpjs:
+        if vencedor and vencedor in cnpjs and not contexto.get("contratacao_direta"):
             score = max(score, ancora("forte"))
             razoes.append("VENCEDOR está entre os cotantes (cotou o próprio teto que ajudou a formar)")
             res.add_evidencia(fonte="resultado × pesquisa de preços",
