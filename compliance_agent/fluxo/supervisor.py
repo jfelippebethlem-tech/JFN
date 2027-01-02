@@ -342,8 +342,9 @@ SUSPENDER_MIN_S = 1800.0
 
 def alvo_da_suspensao(filhos, rss: dict):
     """O filho a congelar sob pressão: o de maior RSS entre os não parados com prazo ≥ SUSPENDER_MIN_S (None se não
-    houver)."""
-    elegiveis = [f for f in filhos if not f.parado and f.tempo_max >= SUSPENDER_MIN_S]
+    houver). Job da assinatura (payload com `ritmo`) nunca: espera a rede, não a CPU, e a chamada paga vence congelada
+    (MEDIDO 01/01/2027, 30 h: 201 leituras e 6 perícias congeladas na VM-2 e na VM-3)."""
+    elegiveis = [f for f in filhos if not f.parado and f.tempo_max >= SUSPENDER_MIN_S and not (f.job.payload or {}).get("ritmo")]
     return max(elegiveis, key=lambda f: rss.get(id(f), 0), default=None)
 
 

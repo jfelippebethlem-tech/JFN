@@ -488,14 +488,16 @@ def test_governador_so_congela_job_de_prazo_longo():
     from types import SimpleNamespace as N
 
     from compliance_agent.fluxo import supervisor as S
-    curto_pesado = N(parado=False, tempo_max=975.0)
-    longo_leve = N(parado=False, tempo_max=3615.0)
-    longo_pesado = N(parado=False, tempo_max=7215.0)
+    curto_pesado = N(job=N(payload={}), parado=False, tempo_max=975.0)
+    longo_leve = N(job=N(payload={}), parado=False, tempo_max=3615.0)
+    longo_pesado = N(job=N(payload={}), parado=False, tempo_max=7215.0)
     rss = {id(curto_pesado): 900_000, id(longo_leve): 100_000, id(longo_pesado): 400_000}
     assert S.alvo_da_suspensao([curto_pesado, longo_leve, longo_pesado], rss) is longo_pesado
     assert S.alvo_da_suspensao([curto_pesado], rss) is None
     longo_pesado.parado = True
     assert S.alvo_da_suspensao([curto_pesado, longo_leve, longo_pesado], rss) is longo_leve
+    longo_leve.job.payload = {"ritmo": "pericia_integral"}           # 01/01/2027: a chamada paga vencia congelada
+    assert S.alvo_da_suspensao([curto_pesado, longo_leve, longo_pesado], rss) is None
 
 
 def test_volta_quieta_nao_vai_ao_log_info():
