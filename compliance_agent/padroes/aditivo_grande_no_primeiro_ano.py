@@ -1,10 +1,20 @@
 # -*- coding: utf-8 -*-
-"""aditivo_grande_no_primeiro_ano — acréscimo de 20% ou mais do contrato assinado nos primeiros doze meses.
+"""Aditivo de 20% ou mais do contrato assinado no primeiro ano.
 
-Necessidade que aparece tão cedo já existia na licitação: ou o valor licitado estava a menor, ou o contrato cresceu sem nova disputa.
-Soma os acréscimos que os próprios termos declaram em percentual do valor inicial e compara a data deles com a assinatura do contrato.
-Forte: até 180 dias da assinatura, ou soma acima de 25%. Médio: de 20% a 25%, entre 181 e 365 dias. Reajuste e repactuação não entram.
-Sem a data do contrato o processo fica de fora e é contado em `funil` (com_acrescimo_de_20 menos com_data_do_contrato): é lacuna, não é «regular».
+ORIGEM: as pavimentações da Secretaria das Cidades. Contrato 036/2025 (Nova Oriente, lote 8), assinado em 15/10/2025 e acrescido em 47,554%, R$ 35.599.432,94, em 16/12/2025: 62 dias
+(SEI-510001/000907/2026, docs 139448921 e 139450305). `acrescimo_colado_no_teto` mede o tamanho do aditivo; aqui o que conta é ele vir cedo.
+
+SINAL: a soma dos acréscimos declarados nos termos assinados até 365 dias depois do contrato chega a 20% do valor inicial.
+  forte = em até 180 dias, ou acima de 25%; medio = de 20% a 25% no resto do primeiro ano.
+FORA (por código): reajuste e repactuação; termo sem data; contrato cuja data não se lê no próprio contrato, no extrato dele ou no termo (portaria não serve); data de outro ano que o do número.
+Lê também o que só a esteira tem (data/sei_texto), pelo cabeçalho do papel, porque lá não há título.
+MEDIÇÃO (02/01/2027), nos 19.355 processos da VM-1: antes, 0. 1.386 têm termo aditivo, 164 somam 20% ou mais, 122 com data do contrato. A primeira versão acendia 50 processos de 20 contratos; abertos no
+original, 2 contratos eram falsos (despacho lido como termo, portaria lida como contrato) e a regra foi corrigida. Com a correção, conferida nos 109 processos candidatos, acendem 47 processos de 18
+contratos: 32 fortes e 15 médios. Abertos no original 7 dos 18, os 7 certos. O caso de origem acende.
+LIMITES: 2.000 termos aditivos sem texto; os outros contratos da mesma secretaria não têm o termo na VM-1. Cada processo de pagamento do contrato acende: contar contratos, não processos.
+INOCENTES NÃO EXCLUÍDAS: reforma de edifício, cujo teto é 50% (as três da FAETEC com a Scalle); fato posterior e provado; acréscimo qualitativo justificado. Até 25% o aditivo é permitido: o indício é de
+planejamento falho ou de licitação a menor, não de ilegalidade do percentual.
+Norma: Lei 8.666/1993 art. 65, §1º; Lei 14.133/2021 arts. 124 a 126.
 """
 from __future__ import annotations
 
@@ -26,6 +36,7 @@ _CAB_TERMO = re.compile(r"TERMO\s+(?:DE\s+)?ADITIVO\b.{0,160}\bCONTRATO\b.{0,200
 _CAB_CONTRATO = re.compile(r"\bCONTRATO\b.{0,30}[Nn][.º°oO]*\s*\d{1,4}/20\d\d")
 _NUM_SEI = re.compile(r"\((\d{6,})\)\s*$")
 TEXTO = C.RAIZ / "data" / "sei_texto"
+_OUTRO_ATO = re.compile(r"I\s*N\s*S\s*T\s*R\s*U\s*M\s*E\s*N\s*T\s*O\s*:|\bId:\s*\d")
 _EXTRATO = re.compile(r"D\s*A\s*T\s*A\s+D\s*[AE]\s+A\s*S\s*S\s*I\s*N\s*A\s*T\s*U\s*R\s*A\s*:?\s*(\d{2}/\d{2}/\d{4})", re.I)
 _DO_TERMO = r"contrato\s*(?:\w{{3,12}}\s+(?=n))?(?:n[º°o.]*\s*)?0*{num}\s*/\s*(?:20)?{ano}[^.;]{{0,60}}?(?:assinado|celebrado|firmado)\s+em\s+({data})"
 
@@ -36,9 +47,12 @@ def assinatura_do_contrato(docs: list[tuple[str, str]], contrato: str) -> tuple[
     num, ano = contrato.split("/")
     cita = re.compile(_DO_TERMO.format(num=num, ano=ano[2:], data=C.DATA_PADRAO), re.I)
     docs = [(tit, t) for tit, t in docs if not _TIT_FORA.search(tit)]
-    proprios = [(tit, t) for tit, t in docs if not re.search(r"aditivo|apostil", tit, re.I) and contrato in {C.norm_contrato(x) for x in C.RE_CONTRATO_NO.findall(f"{tit} {t[:1500]}")}]
+    proprios = [(tit, t) for tit, t in docs if not re.search(r"aditivo|apostil|\bTA\b", tit, re.I) and contrato in {C.norm_contrato(x) for x in C.RE_CONTRATO_NO.findall(f"{tit} {t[:1500]}")}]
+    paginas = [(tit, t) for tit, t in proprios if re.search(r"publica|extrato|di[áa]rio|\bD\.?O\b", tit, re.I)]           # a página do Diário traz atos alheios
+    proprios = [x for x in proprios if x not in paginas]
+    numero = re.compile(rf"(?<!\d)0*{num}\s*/\s*(?:20)?{ano[2:]}(?!\d)")
     for papeis, datas in ((proprios, lambda t: [C.data_assinatura_apos(t, 0, len(t))]), (proprios, lambda t: [str(P.data_ymd(m[3], P.mes_num(m[2]), m[1])) for m in P._RE_DATA_LOCAL.finditer(t)]),
-                          (proprios, lambda t: [C.data_br(m[1]) for m in _EXTRATO.finditer(t)]), (docs, lambda t: [C.data_br(m[1]) for m in cita.finditer(t)])):
+                          (paginas + proprios, lambda t: [C.data_br(m[1]) for m in _EXTRATO.finditer(_OUTRO_ATO.split(t[n.end():], maxsplit=1)[0])][:1] if (n := numero.search(t)) else []), (docs, lambda t: [C.data_br(m[1]) for m in cita.finditer(t)])):
         for tit, t in papeis:
             if d := next((d for d in datas(t) if d and d[:4] == ano), None):
                 return date.fromisoformat(d), tit

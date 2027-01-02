@@ -32,6 +32,15 @@ def test_a_assinatura_do_contrato_vale_mais_que_a_portaria_e_que_outro_extrato_n
     assert P.assinatura_do_contrato([("Portaria - Gestão de Contrato (1)", portaria), ("Contrato 08/2025 (2)", contrato)], "8/2025") == (date(2025, 6, 17), "Contrato 08/2025 (2)")
 
 
+def test_pagina_do_diario_so_vale_a_data_do_extrato_do_proprio_contrato():
+    pagina = ("INSTRUMENTO: Contrato nº 001/2025 DATA DA ASSINATURA: 13/03/2025\nINSTRUMENTO: Termo de Contrato nº 037/2025. DATA DA ASSINATURA: 20/04/2025\n"
+              "INSTRUMENTO: Contrato nº 040/2025 DATA DA ASSINATURA: 24/05/2025")
+    assert P.assinatura_do_contrato([("Publicação DOERJ do contrato nº 037/2025 (9)", pagina)], "37/2025")[0] == date(2025, 4, 20)
+    assert P.assinatura_do_contrato([("Publicação D.O. - Extrato TA 01 ao Contrato nº 037/2025 (9)", pagina)], "37/2025") is None
+    sem_data = "I N S T R U M E N TO : Contrato nº 037/2025. VALOR: R$ 1,00 Id: 123456\nI N S T R U M E N TO : Contrato nº 040/2025 DATA DA ASSINATURA: 24/05/2025"
+    assert P.assinatura_do_contrato([("Publicação do contrato nº 037/2025 (9)", sem_data)], "37/2025") is None
+
+
 def test_data_de_outro_ano_que_o_numero_do_contrato_nao_serve():
     t = "CONTRATO Nº 188/2024\nRio de Janeiro, 10 de março de 2019."
     assert P.assinatura_do_contrato([("Contrato 188/2024", t)], "188/2024") is None
