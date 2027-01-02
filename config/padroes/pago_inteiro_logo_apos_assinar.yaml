@@ -1,0 +1,20 @@
+id: pago_inteiro_logo_apos_assinar
+nome: "Contrato com prazo de entrega pago inteiro dias depois da assinatura"
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080005/000631/2022
+  caso: "Instituto Vital Brazil, contrato 021/2022: linhas de blíster de R$ 70.480.000,00, três meses de prazo, pagas seis dias depois da assinatura"
+norma:
+  - "Lei 4.320/1964 arts. 62 e 63, §2º, III"
+  - "Lei 14.133/2021 art. 145"
+  - "Lei 13.303/2016 art. 31"
+sinal: >
+  Contrato publicado no Diário Oficial, de R$ 300 mil ou mais e prazo de 30 dias ou mais; até três OBs da mesma unidade, em até 15 dias da assinatura, somam de 80% a 105% do valor. Forte: até 7 dias, R$ 1 milhão ou mais, com mesmo processo ou mesmo valor. Médio: o resto.
+explicacoes_inocentes:
+  - "Patrocínio, evento, curso, passagem ou licença, que se pagam antes ou na data (excluído)"
+  - "Serviço que já corria, pago em muitas ordens (excluído)"
+  - "Bem de pronta entrega recebido nos dias seguintes"
+  - "Contrato assinado depois da entrega"
+  - "Antecipação prevista no edital, com garantia"
+controle_positivo: SEI-080005/000631/2022
+controle_negativo: tests/test_padrao_pago_inteiro_logo_apos_assinar.py::test_negativos

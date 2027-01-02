@@ -9039,6 +9039,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.pago_inteiro_logo_apos_assinar:
+    modulo: compliance_agent/padroes/pago_inteiro_logo_apos_assinar.py
+    simbolo: varrer
+    afirma: "Contrato com prazo de entrega pago inteiro dias depois da assinatura"
+    fonte:
+    - "compliance.db/publicacoes_doerj (extratos de contrato)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/pago_inteiro_logo_apos_assinar.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_pago_inteiro_logo_apos_assinar.py::test_positivo_linha_de_blister_paga_em_seis_dias
+    controle_negativo: tests/test_padrao_pago_inteiro_logo_apos_assinar.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Patrocínio, evento, curso, passagem ou licença, que se pagam antes ou na data"
+      excluida_por: compliance_agent/padroes/pago_inteiro_logo_apos_assinar.py:_ANTES_POR_NATUREZA
+    - hipotese: "Serviço que já corria, pago em muitas ordens"
+      excluida_por: compliance_agent/padroes/pago_inteiro_logo_apos_assinar.py:julgar
+    - hipotese: "Bem de pronta entrega recebido nos dias seguintes"
+      excluida_por: null
+    - hipotese: "Contrato assinado depois da entrega"
+      excluida_por: null
+    - hipotese: "Antecipação prevista no edital, com garantia"
+      excluida_por: null
+    dominio: "Extrato de contrato no Diário Oficial do Estado com valor, prazo e assinatura, e empresa com OB no SIAFE (compliance_agent/padroes/pago_inteiro_logo_apos_assinar.py:julgar)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/pago_inteiro_logo_apos_assinar.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer
