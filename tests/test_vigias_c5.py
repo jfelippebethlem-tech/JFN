@@ -20,7 +20,8 @@ def _resultado(pasta, regra, horas, *processos):
 
 
 def test_regra_com_achado_que_nao_chegou_a_pericia_e_cobrada(tmp_path):
-    """31/12/2026: 44 regras com achado em 3.250 processos ficavam em arquivo, e a perícia só lia o banco."""
+    """catálogo «regra pronta que não chegava a quem decide»
+    31/12/2026: 44 regras com achado em 3.250 processos ficavam em arquivo, e a perícia só lia o banco."""
     p = "SEI-080002/000001/2026"
     _resultado(tmp_path, "publicada", 30, p)
     _resultado(tmp_path, "esquecida", 30, p, p, "SEI-080002/000002/2026")
@@ -38,7 +39,8 @@ def test_sensor_diz_a_regra_e_quantos_processos(monkeypatch):
 
 
 def test_valor_do_pncp_com_a_virgula_fora_do_lugar():
-    """29/12/2026: 10.875.213,58 publicado como 1.087.521.358,00. O estimado potência de dez exata do homologado é digitação, não preço."""
+    """catálogo «Erro de vírgula do PNCP»
+    29/12/2026: 10.875.213,58 publicado como 1.087.521.358,00. O estimado potência de dez exata do homologado é digitação, não preço."""
     from compliance_agent.pcrj.valor_do_contrato import virgula_fora_do_lugar as v
     linhas = [("tj", 8_475_000_000.0, 8_475_000.0), ("mp", 752_016.69, 75_201.66), ("homologado", 2_960.30, 2_960_300.0), ("normal", 110.0, 100.0), ("perto", 1_010.0, 100.0),
               ("desconto", 1_000.0, 990.0), ("zero", 100.0, 0.0), ("sem", None, 10.0)]
@@ -66,7 +68,8 @@ def _engole_saida(texto):
 
 
 def test_roteiro_nao_decide_pelo_codigo_de_saida_do_tail():
-    """31/12/2026: `comando | tail && publicar` publicou com teste vermelho."""
+    """catálogo «publica mesmo com teste vermelho»
+    31/12/2026: `comando | tail && publicar` publicou com teste vermelho."""
     assert _engole_saida("conferir | tail -3 && publicar\n") == [1] and _engole_saida("if conferir | tee x.log; then ok; fi") == [1]
     assert not _engole_saida("set -o pipefail\nconferir | tail -3 && publicar") and not _engole_saida("a | grep -q ok && b\nx || tail y && z\n# a | tail && b")
     assert _engole_saida('set -o pipefail\nwsl "importar | tail -1 && limpar"') == [2] and not _engole_saida('wsl "set -o pipefail; importar | tail -1 && limpar"')

@@ -2,7 +2,7 @@
 """Lista única do que ainda não tem vigia (pedidos 48 e 68 do dono). Junta, a cada medição e sem IA:
 
   · as falhas do catálogo (`~/vault/aprendizados/CATALOGO-DE-FALHAS.md`) que não apontam para nenhum teste, sensor ou catraca que EXISTA no repositório
-    (pelo nome do teste ou do sensor, pelo commit que trouxe teste ou pelo número da família em teste que cita o catálogo);
+    (pelo nome do teste ou do sensor, pelo commit que trouxe teste, pelo número da família ou por teste que diz `catálogo «trecho do título»`);
   · as rotinas agendadas conferidas só pelo código de saída (`fluxo.sensores.rotinas_sem_vigia`);
   · as regras de código sem teste próprio ou sem ponto da perícia que as calibre.
 
@@ -48,6 +48,7 @@ class Guardas:
     sensores: set[str] = field(default_factory=set)
     commits: set[str] = field(default_factory=set)      # SHA inteiro dos commits que mexeram em `tests/`
     familias: set[str] = field(default_factory=set)
+    citadas: dict[str, str] = field(default_factory=dict)   # trecho do título citado em teste → teste
     nomes: set[str] = field(default_factory=set)        # arquivos, funções e rotinas do repositório: dizem que a falha é de código
 
 
@@ -72,9 +73,17 @@ def entradas(texto: str) -> list[Entrada]:
     return [e for e in es if e.texto]                    # título que só agrupa itens não é falha
 
 
+def citacoes(texto: str, nome: str) -> dict[str, str]:
+    """O teste diz de que falha é a guarda: `catálogo «trecho do título»`."""
+    return dict.fromkeys(re.findall(r"catálogo «([^»\n]{8,})»", texto), nome)
+
+
 def guarda(e: Entrada, g: Guardas) -> str:
     """A guarda que a entrada aponta e que existe de verdade; «» quando não há."""
     t = f"{e.titulo}\n{e.texto}"
+    for trecho, nome in g.citadas.items():
+        if trecho.lower() in e.titulo.lower():
+            return f"teste `{nome}`"
     for nome in re.findall(r"\btest_\w+", t):
         if nome in g.testes:
             return f"teste `{nome}`"
@@ -113,15 +122,17 @@ def ler_guardas(raiz: Path = RAIZ) -> Guardas:
     def git(*a: str) -> str:
         return subprocess.run(["git", *a], cwd=raiz, capture_output=True, text=True, check=True).stdout
     arqs = git("ls-files").splitlines()
-    testes, familias = set(), set()
+    testes, familias, citadas = set(), set(), {}
     for a in arqs:
         if re.match(r"tests/.*test_\w+\.py$", a):
             t = (raiz / a).read_text(encoding="utf-8", errors="replace")
             testes |= {Path(a).stem, *re.findall(r"^\s*(?:async )?def (test_\w+)", t, re.M)}
+            if a != "tests/test_sem_vigia.py":
+                citadas |= citacoes(t, Path(a).stem)
             if "CATALOGO-DE-FALHAS" in t:
                 familias |= set(re.findall(r"def test_familia_(\d+)_", t))
     nomes = {Path(a).name for a in arqs} | set(re.findall(r"(\w+)$", git("grep", "-hoE", r"^\s*(async )?(def|class) \w+|^  \w+:$", "--", "*.py", "config/fluxo.yaml").replace(":\n", "\n"), re.M))
-    return Guardas(testes, set(SENSORES), set(git("log", "--format=%H", "--", "tests").split()), familias, nomes)
+    return Guardas(testes, set(SENSORES), set(git("log", "--format=%H", "--", "tests").split()), familias, citadas, nomes)
 
 
 def regras_sem_guarda(raiz: Path = RAIZ) -> tuple[list[str], list[str]]:

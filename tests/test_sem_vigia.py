@@ -36,6 +36,13 @@ def test_guarda_so_vale_se_existe_no_repositorio():
     assert V.guarda(V.Entrada("x", "o sensor `ritmo` avisa"), GUARDAS) == "sensor `ritmo`"
 
 
+def test_teste_que_cita_a_falha_pelo_titulo_vale_como_guarda():
+    g = V.Guardas(citadas={"vírgula do PNCP": "test_vigias_c5"})
+    assert V.guarda(V.Entrada("29/12/2026 — Erro de vírgula do PNCP somado", "x"), g) == "teste `test_vigias_c5`"
+    assert V.guarda(V.Entrada("Outra falha", "x"), g) == ""
+    assert V.citacoes("# catálogo «vírgula do PNCP» e «outra coisa»\n", "t") == {"vírgula do PNCP": "t"}
+
+
 def test_classe_separa_codigo_metodo_e_hipotese_descartada():
     assert [V.classe(e, GUARDAS) for e in V.entradas(CAT)][3:] == ["método", "código", "método", "descartada"]
 

@@ -92,6 +92,7 @@ def classificar(con: sqlite3.Connection, tacs: set[str], cache_ne: dict) -> dict
     for tag, v in cache_ne.items():
         if v.get("mod"):
             mod[ch(tag)].add(v["mod"])
+    # ob-qualquer-status: liga o processo que paga ao do empenho; o valor vem de `ob_paga_por_processo`
     for paga, emp, n in con.execute("SELECT DISTINCT o.processo, e.processo, e.natureza FROM ob_orcamentaria_siafe o JOIN nl_siafe n ON n.numero = o.nl AND "
                                     "n.ug_emitente = o.ug_emitente JOIN ne_siafe e ON e.numero = n.ne AND e.ug_emitente = n.ug_emitente"):
         nat[ch(paga)].add(n or "")
