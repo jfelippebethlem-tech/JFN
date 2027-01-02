@@ -475,7 +475,7 @@ def contrato_antes(texto: str, pos: int, alcance: int = 3000) -> str | None:
     return norm_contrato(ms[-1].group(1)) if ms else None
 
 
-_RE_RODAPE = re.compile(r"^[^\n]{0,120}SEI\s+SEI-\d{6}/\d{6}/\d{4}\s*/\s*pg\.\s*\d+[ \t]*$", re.M)
+_RE_RODAPE = re.compile(r"^[^\n]{0,120}SEI\s+SEI-\d{6}/\d{1,6}/\d{4}\s*/\s*pg\.\s*\d+[ \t]*$", re.M)
 
 
 def sem_rodape(texto: str) -> str:
