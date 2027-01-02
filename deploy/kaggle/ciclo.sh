@@ -45,5 +45,5 @@ echo "$s" | grep -q COMPLETE || { $K datasets delete "$DS" -y >/dev/null 2>&1 ||
 mkdir -p "$TMP/out"
 timeout 900 $K kernels output $CONTA/jfn-ocr-gpu -p "$TMP/out" --file-pattern 'resultados\.jsonl' >/dev/null
 it "$TMP/out/resultados.jsonl" "jfn_kaggle_$L.jsonl"
-wsl "cd ~/JFN-worker && mv /mnt/c/Users/iterj/jfn_kaggle_$L.jsonl ~/kaggle-ocr/$L/resultados.jsonl && JFN_NO=itcampo .venv/bin/python -m tools.ocr_kaggle importar --resultados ~/kaggle-ocr/$L/resultados.jsonl --manifesto ~/kaggle-ocr/$L/manifesto.json 2>/dev/null | tail -1 && rm -rf ~/kaggle-ocr/$L/pdfs"
+wsl "set -o pipefail; cd ~/JFN-worker && mv /mnt/c/Users/iterj/jfn_kaggle_$L.jsonl ~/kaggle-ocr/$L/resultados.jsonl && JFN_NO=itcampo .venv/bin/python -m tools.ocr_kaggle importar --resultados ~/kaggle-ocr/$L/resultados.jsonl --manifesto ~/kaggle-ocr/$L/manifesto.json 2>/dev/null | tail -1 && rm -rf ~/kaggle-ocr/$L/pdfs"
 $K datasets delete "$DS" -y >/dev/null 2>&1 || echo "[kaggle] aviso: dataset $DS não apagado"

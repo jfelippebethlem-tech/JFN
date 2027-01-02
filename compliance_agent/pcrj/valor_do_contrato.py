@@ -34,6 +34,18 @@ def no_texto(publicado: float | None, texto: str | None) -> tuple[float, str] | 
     return None
 
 
+def virgula_fora_do_lugar(linhas) -> list[dict]:
+    """Certames em que o estimado é 10, 100 ou 1.000 vezes o homologado (ou o contrário), na casa do centavo: erro de digitação na fonte, não preço.
+    `linhas` = (certame, estimado, homologado). Do maior valor ao menor."""
+    out = []
+    for certame, est, hom in linhas:
+        maior, menor = max(est or 0, hom or 0), min(est or 0, hom or 0)
+        vezes = next((k for k in (10, 100, 1000) if menor > 0 and abs(maior - k * menor) <= 0.01 * k + 1e-6), None)
+        if vezes:
+            out.append({"certame": certame, "estimado": est, "homologado": hom, "vezes": vezes})
+    return sorted(out, key=lambda x: -max(x["estimado"], x["homologado"]))
+
+
 def aplicar(con: sqlite3.Connection) -> int:
     """Troca o publicado pelo escrito onde a coleta o regravou. Barato: só as linhas de `contrato_valor_lido`."""
     con.execute(DDL)

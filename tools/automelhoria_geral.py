@@ -1713,6 +1713,42 @@ def sensor_casos() -> list[dict]:
                f"{c['processo']} — {c['grau']}", acao_humana=instr) for c in faltam[:3]]
 
 
+# REGRA CALADA (02/01/2027, catálogo «regra pronta que não chegava a quem decide»): o achado fica em arquivo e a perícia lê o banco.
+def sensor_regras_caladas() -> list[dict]:
+    from compliance_agent import sinais_regras as SR
+    no_banco = SR.publicadas()
+    if not no_banco:
+        raise RuntimeError("nenhuma regra publicada: a perícia está sem sinal de regra nenhuma")
+    return [_p("detector", f"regra_sem_publicar:{r}", f"regra {r} tem achado em {n} processo(s) e nenhum chegou à perícia", f"data/padroes/{r}.json sem linha em sinal_regra",
+               acao_humana="ler o log de sinais_regras_publicar; conferir que o nó roda a versão com a regra e publicar: python -m compliance_agent.sinais_regras publicar")
+            for r, n in SR.sem_publicar(DATA / "padroes", no_banco).items()]
+
+
+# VALOR DO PNCP (02/01/2027, catálogo «erro de vírgula do PNCP»: o conserto de 29/12 só cobre a Prefeitura, que tem texto de contrato). Um certame do
+# TJRJ de R$ 8.475.000,00 está publicado com estimado de R$ 8.475.000.000,00: uma soma por valor estimado sai bilionária por causa dele.
+VALOR_PNCP_MIN = 100_000.0
+
+
+def _certames_pncp() -> list[tuple]:
+    import sqlite3
+    from compliance_agent.collectors.pncp import CNPJ_PCRJ
+    con = sqlite3.connect(f"file:{DATA / 'compliance.db'}?mode=ro", uri=True, timeout=60)
+    try:
+        return con.execute("SELECT r.certame, d.valor_estimado, sum(r.valor_homologado) FROM pncp_resultado r JOIN pncp_certame_datas d ON d.certame = r.certame "
+                           "WHERE r.orgao_cnpj <> ? AND d.valor_estimado > 0 AND r.valor_homologado > 0 GROUP BY 1, 2", (CNPJ_PCRJ,)).fetchall()
+    finally:
+        con.close()
+
+
+def sensor_valor_pncp() -> list[dict]:
+    from compliance_agent.pcrj.valor_do_contrato import virgula_fora_do_lugar
+    from compliance_agent.reporting.intel_base import moeda
+    xs = [x for x in virgula_fora_do_lugar(_certames_pncp()) if max(x["estimado"], x["homologado"]) >= VALOR_PNCP_MIN]
+    return [_p("dados", "valor_pncp", f"{len(xs)} certame(s) do PNCP com a vírgula fora do lugar (estimado e homologado diferem por 10, 100 ou 1.000 vezes exatas)",
+               "; ".join(f"{x['certame']}: estimado R$ {moeda(x['estimado'])}, homologado R$ {moeda(x['homologado'])}" for x in xs[:3]),
+               acao_humana="abrir o termo na página do PNCP, ver qual lado está certo e não somar nem comparar preço com o errado")] if xs else []
+
+
 _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "catracas": (sensor_catracas, "catracas de código"), "systemd": (sensor_systemd, "serviços"),
              "voz": (sensor_voz, "voz do Yoda"), "ronda": (sensor_ronda, "API/LLM"), "siafe": (sensor_siafe, "SIAFE"),
@@ -1741,6 +1777,8 @@ _SENSORES = {"slo": (sensor_slo, "rotinas (SLO)"), "ci": (sensor_ci, "CI"),
              "achados": (sensor_achados, "achados da perícia que ainda não viraram padrão"),
              "originais": (sensor_originais, "original capturado sem lugar registrado"),
              "retorno": (sensor_retorno, "perícia × regras de código"),
+             "regras_caladas": (sensor_regras_caladas, "regra com achado que não chega à perícia"),
+             "valor_pncp": (sensor_valor_pncp, "valor do PNCP com a vírgula fora do lugar"),
              "casos": (sensor_casos, "casos do vault que nenhuma regra acende"),
              "avisos": (sensor_avisos, "avisos calados e quedas de serviço")}
 SENSORES = {nome: fn for nome, (fn, _) in _SENSORES.items()}

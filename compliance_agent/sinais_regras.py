@@ -17,6 +17,7 @@ import json
 import re
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -42,9 +43,9 @@ def _texto(v) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()
 
 
-def ler_padroes(pasta: Path):
+def ler_padroes(pasta: Path, nome: str = "*.json"):
     """(regra, arquivo lido) de cada resultado de `data/padroes`: leitor único do Lex e da perícia. O ilegível é dito e pulado."""
-    for arq in sorted(pasta.glob("*.json")):
+    for arq in sorted(pasta.glob(nome)):
         if arq.name.startswith("_"):
             continue
         try:
@@ -360,6 +361,31 @@ def acesos() -> dict[str, set[str]]:
             out.setdefault(dig, set()).add(regra)
     finally:
         con.close()
+    return out
+
+
+PUBLICA_ATE_H = 6               # a rotina publica de 3 em 3 horas: duas voltas perdidas é defeito
+
+
+def publicadas() -> set[str]:
+    from compliance_agent.aplicacao.estagios import detectar as D
+    con = D.conectar({})
+    try:
+        return {r for r, in con.execute(f"SELECT DISTINCT regra FROM {_tabela()}").fetchall()}
+    finally:
+        con.close()
+
+
+def sem_publicar(pasta: Path, no_banco: set[str], agora: float | None = None) -> dict[str, int]:
+    """{regra: processos} com achado em arquivo há mais de `PUBLICA_ATE_H` e nenhum sinal no banco que a perícia lê."""
+    out, agora = {}, agora or time.time()
+    for arq in sorted(pasta.glob("*.json")):
+        if arq.name.startswith("_") or arq.stem in no_banco or agora - arq.stat().st_mtime < PUBLICA_ATE_H * 3600:
+            continue
+        for regra, d in ler_padroes(pasta, arq.name):
+            n = len({p for _, x in achados_lidos(d) for p in x["processos"]})
+            if n and regra not in no_banco:
+                out[regra] = n
     return out
 
 
