@@ -1,0 +1,18 @@
+id: emergencia_seguida_de_tac
+nome: Contrato emergencial vencido e a mesma empresa paga por termo de ajuste de contas
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-080002/004743/3/2024
+  caso: "Bravo na Fundação Saúde: contrato emergencial até 30/11/2025 e onze termos mensais depois dele, R$ 7.471.408,20 pagos por OB"
+norma:
+  - "Lei 14.133/2021 art. 75, VIII e §6º"
+  - "STF ADI 6.890"
+  - "TCE-RJ processo 214.260-5/17"
+sinal: >
+  Depois do fim do contrato enquadrado como emergência, termo de ajuste da mesma empresa, unidade e serviço, com OB paga e sem outro contrato que cubra o mês. Forte: três termos pagos ou mais. Médio: um ou dois, ou contrato da empresa que não diz a unidade.
+explicacoes_inocentes:
+  - "Termo coberto por outro contrato que cita a unidade (excluído)"
+  - "Licitação parada por juiz ou tribunal"
+  - "Contrato novo assinado e ainda fora do SIGA"
+controle_positivo: "SEI-080002/004743/3/2024 — contratação 2024009141"
+controle_negativo: "tests/test_padrao_emergencia_seguida_de_tac.py — termo sem OB, pago a outra empresa, repetido em dois lotes"
