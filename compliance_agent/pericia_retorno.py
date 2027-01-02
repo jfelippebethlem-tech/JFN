@@ -61,7 +61,7 @@ ASSUNTO = {
     "P5": ("repactuacao_acima_da_convencao", "reajuste_pedido_fora_do_prazo", "retificacao_altera_valor"),
     "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc", "osc_contrata_empresa_do_dirigente", "diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "diretor_na_escala", "inss_socios"),
     "S5": ("propostas_gemeas", "concorrentes_mesma_autoria", "concorrentes_mesmo_contato", "cotantes_ligados", "cotacoes_diferenca_fixa", "dupla_proporcional_em_varios_processos"),
-    "X2": ("servido_sempre_no_teto", "medicao_acima_do_ritmo", "memoria_de_calculo_nao_fecha", "item_medido_acima_do_contratado", "memoria_de_outra_medicao",
+    "X2": ("servido_sempre_no_teto", "postos_pagos_acima_da_medicao", "medicao_acima_do_ritmo", "memoria_de_calculo_nao_fecha", "item_medido_acima_do_contratado", "memoria_de_outra_medicao",
            "municipio_medido_fora_do_diario", "boletim_rateado_por_igual", "reserva_tecnica_multiplicada", "mesma_equipe_em_dois_contratos",
            "marcacao_de_quadra_pela_area_cheia", "faixa_de_volume_estendida", "servico_de_obra_medido_duas_vezes", "medicao_acima_da_ordem_de_servico", "dias_medidos_acima_do_periodo",
            "atesto_antes_do_periodo", "liquidacao_antes_do_fim_do_periodo", "mrosc_atesto_contra_relatorio", "agua_cobrada_pela_media", "cobertura_cobrada_sem_data"),
