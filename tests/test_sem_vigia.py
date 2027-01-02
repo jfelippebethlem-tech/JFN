@@ -43,6 +43,19 @@ def test_teste_que_cita_a_falha_pelo_titulo_vale_como_guarda():
     assert V.citacoes("# catálogo «vírgula do PNCP» e «outra coisa»\n", "t") == {"vírgula do PNCP": "t"}
 
 
+def test_funcao_citada_que_ja_tem_teste_e_dita_na_nota():
+    """A guarda pode existir sem estar citada: a nota aponta onde procurar, sem dar a falha por vigiada."""
+    g = V.Guardas(nomes={"ja_tem", "outra_fn"}, usadas_em_teste={"ja_tem"})
+    a, b = V.Entrada("Fila furada", "- **Fila furada:** `ja_tem` aceitava vazio"), V.Entrada("Trava", "`outra_fn` prende")
+    assert (V.talvez(a, g), V.talvez(b, g), V.guarda(a, g)) == ("ja_tem", "", "")
+    n = V.nota([a, b], g, [], [], [])
+    assert "- Fila furada: `ja_tem` aceitava vazio (há teste que usa `ja_tem`" in n and "| …das quais com teste que usa a função citada (conferir e citar) | 1 |" in n
+
+
+def test_nota_nao_leva_nome_de_governante():
+    assert "governo anterior com 1 órgão" in V.nota([V.Entrada("Witzel com 1 órgão", "x")], V.Guardas(), [], [], [])
+
+
 def test_classe_separa_codigo_metodo_e_hipotese_descartada():
     assert [V.classe(e, GUARDAS) for e in V.entradas(CAT)][3:] == ["método", "código", "método", "descartada"]
 

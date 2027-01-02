@@ -50,6 +50,7 @@ class Guardas:
     familias: set[str] = field(default_factory=set)
     citadas: dict[str, str] = field(default_factory=dict)   # trecho do título citado em teste → teste
     nomes: set[str] = field(default_factory=set)        # arquivos, funções e rotinas do repositório: dizem que a falha é de código
+    usadas_em_teste: set[str] = field(default_factory=set)
 
 
 def entradas(texto: str) -> list[Entrada]:
@@ -98,13 +99,21 @@ def guarda(e: Entrada, g: Guardas) -> str:
     return ""
 
 
+def _citados(e: Entrada, g: Guardas) -> set[str]:
+    t = f"{e.titulo}\n{e.texto}"
+    return ({Path(x).name for x in re.findall(r"[\w./-]+\.(?:py|sh|yaml|js|mjs|ps1|cmd)\b", t)} | {x for c in re.findall(r"`([^`\n]+)`", t) for x in re.findall(r"\w*_\w+", c)}) & g.nomes
+
+
+def talvez(e: Entrada, g: Guardas) -> str:
+    """Função citada na falha que algum teste usa: pista de guarda existente, não prova."""
+    return min(_citados(e, g) & g.usadas_em_teste, default="")
+
+
 def classe(e: Entrada, g: Guardas) -> str:
     """«código» cita arquivo, função ou rotina do repositório: cabe vigia. «método» é instrução de leitura ou de trabalho. «descartada» é hipótese que não vingou."""
     if _RX_DESCARTE.search(e.titulo):
         return "descartada"
-    t = f"{e.titulo}\n{e.texto}"
-    citados = {Path(x).name for x in re.findall(r"[\w./-]+\.(?:py|sh|yaml|js|mjs|ps1|cmd)\b", t)} | {x for c in re.findall(r"`([^`\n]+)`", t) for x in re.findall(r"\w*_\w+", c)}
-    return "código" if citados & g.nomes else "método"
+    return "código" if _citados(e, g) else "método"
 
 
 def gravidade(e: Entrada) -> int:
@@ -122,17 +131,18 @@ def ler_guardas(raiz: Path = RAIZ) -> Guardas:
     def git(*a: str) -> str:
         return subprocess.run(["git", *a], cwd=raiz, capture_output=True, text=True, check=True).stdout
     arqs = git("ls-files").splitlines()
-    testes, familias, citadas = set(), set(), {}
+    testes, familias, citadas, usadas = set(), set(), {}, set()
     for a in arqs:
         if re.match(r"tests/.*test_\w+\.py$", a):
             t = (raiz / a).read_text(encoding="utf-8", errors="replace")
             testes |= {Path(a).stem, *re.findall(r"^\s*(?:async )?def (test_\w+)", t, re.M)}
             if a != "tests/test_sem_vigia.py":
+                usadas |= set(re.findall(r"\w*_\w+", t))
                 citadas |= citacoes(t, Path(a).stem)
             if "CATALOGO-DE-FALHAS" in t:
                 familias |= set(re.findall(r"def test_familia_(\d+)_", t))
     nomes = {Path(a).name for a in arqs} | set(re.findall(r"(\w+)$", git("grep", "-hoE", r"^\s*(async )?(def|class) \w+|^  \w+:$", "--", "*.py", "config/fluxo.yaml").replace(":\n", "\n"), re.M))
-    return Guardas(testes, set(SENSORES), set(git("log", "--format=%H", "--", "tests").split()), familias, citadas, nomes)
+    return Guardas(testes, set(SENSORES), set(git("log", "--format=%H", "--", "tests").split()), familias, citadas, nomes, usadas)
 
 
 def regras_sem_guarda(raiz: Path = RAIZ) -> tuple[list[str], list[str]]:
@@ -146,28 +156,30 @@ def regras_sem_guarda(raiz: Path = RAIZ) -> tuple[list[str], list[str]]:
 def nota(es: list[Entrada], g: Guardas, rotinas: list[str], sem_teste: list[str], sem_ponto: list[str]) -> str:
     linhas = [(e, guarda(e, g), classe(e, g)) for e in es]
     c = Counter("com vigia" if gd else cl for _, gd, cl in linhas)
-    faltam = {k: sorted((e for e, gd, cl in linhas if not gd and cl == k), key=lambda e: (-gravidade(e), e.titulo)) for k in ("código", "método")}
+    faltam = {k: sorted((e for e, gd, cl in linhas if not gd and cl == k), key=lambda e: (-gravidade(e), bool(talvez(e, g)), e.titulo)) for k in ("código", "método")}
     nomes = {4: "dinheiro ou acusação", 3: "coleta ou dado", 2: "painel", 1: "outros"}
 
-    def limpo(t: str) -> str:
+    def limpo(e: Entrada) -> str:
+        t = re.sub(r"^- \*\*(.+?)\*\*", r"\1", e.texto) if e.texto.startswith("- **" + e.titulo) else e.titulo
         return " ".join(t.split()).replace("|", "/")[:200]
     L = ["---", "tipo: nota", "tags: [jfn, automelhoria, vigia]", f"data: {date.today().isoformat()}", "---", "# O que ainda não tem vigia", "",
          "> GERADO por `tools/sem_vigia.py`, não editar à mão. «Sem vigia» = a entrada do catálogo não aponta teste, sensor ou catraca que exista. "
          "A guarda pode existir sem estar citada: então o remédio é citá-la na entrada.", "",
          "## 1. Resumo", "", "| Item | Quantidade |", "|---|---:|", f"| Falhas no catálogo | {len(es)} |", f"| Com vigia que existe | {c['com vigia']} |",
-         f"| Sem vigia, em código (cabe teste ou sensor) | {c['código']} |", f"| Sem vigia, de método ou leitura (é instrução) | {c['método']} |",
+         f"| Sem vigia, em código (cabe teste ou sensor) | {c['código']} |",
+         f"| …das quais com teste que usa a função citada (conferir e citar) | {sum(bool(talvez(e, g)) for e in faltam['código'])} |", f"| Sem vigia, de método ou leitura (é instrução) | {c['método']} |",
          f"| Hipótese testada e descartada | {c['descartada']} |", f"| Rotinas agendadas conferidas só pelo código de saída | {len(rotinas)} |",
          f"| Regras sem teste que as nomeie | {len(sem_teste)} |", f"| Regras fora da calibração com a perícia | {len(sem_ponto)} |", "",
          "## 2. Falhas de código sem vigia, da mais grave à menos grave", ""]
     for n in (4, 3, 2, 1):
         bloco = [e for e in faltam["código"] if gravidade(e) == n]
-        L += [f"### {nomes[n].capitalize()} ({len(bloco)})", "", *[f"- {limpo(e.titulo)}" for e in bloco], ""]
+        L += [f"### {nomes[n].capitalize()} ({len(bloco)})", "", *[f"- {limpo(e)}" + (f" (há teste que usa `{x}`: conferir e citar)" if (x := talvez(e, g)) else "") for e in bloco], ""]
     L += ["## 3. Rotinas agendadas conferidas só pelo código de saída", "", ", ".join(f"`{r}`" for r in rotinas) or "Nenhuma.", "",
           "## 4. Regras de código", "", "- Sem teste que as nomeie: " + (", ".join(f"`{r}`" for r in sem_teste) or "nenhuma") + ".",
           "- Fora da calibração com a perícia: " + (", ".join(f"`{r}`" for r in sem_ponto) or "nenhuma") + ".", "",
           "## 5. De método ou leitura: instrução, sem vigia automático", ""]
-    L += [f"- ({nomes[gravidade(e)]}) {limpo(e.titulo)}" for e in faltam["método"]]
-    return "\n".join(L) + "\n"
+    L += [f"- ({nomes[gravidade(e)]}) {' '.join(e.titulo.split())[:160]}" for e in faltam["método"]]
+    return re.sub(r"\b(?:Witzel|Pez[ãa]o)\b", "governo anterior", "\n".join(L)) + "\n"      # nota não leva nome de pessoa
 
 
 def main(argv: list[str] | None = None) -> int:
