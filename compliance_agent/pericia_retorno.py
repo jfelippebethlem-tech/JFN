@@ -54,7 +54,7 @@ ASSUNTO = {
            "retificacao_altera_valor", "placa_cobrada_em_dois_contratos", "beneficio_para_conta_do_orgao", "e10.ob_paga_acima_liquidado",
            "conta_glosada_sem_devolucao", "icms_sobre_demanda_nao_usada", "agua_cobrada_pela_media", "custo_indevido_na_planilha_do_tac", *_ENCARGO),
     "O8": ("inss_da_nota_nao_retido", "ir_da_nota_nao_retido", "iss_declarado_retido_nao_retido", "encargo_patronal_cobrado_sem_recolher", "inss_socios", *_ENCARGO),
-    "P1": ("quem_recebe_cotou_na_pesquisa_do_pagamento", "pesquisa_de_precos_vencida_reusada", "preco_de_fonte_unica_interessada", "cotantes_ligados", "cotacoes_diferenca_fixa", "dupla_proporcional_em_varios_processos", "cobrado_igual_a_propria_cotacao"),
+    "P1": ("cotacao_de_responsavel_tecnico_para_cargo_comum", "quem_recebe_cotou_na_pesquisa_do_pagamento", "pesquisa_de_precos_vencida_reusada", "preco_de_fonte_unica_interessada", "cotantes_ligados", "cotacoes_diferenca_fixa", "dupla_proporcional_em_varios_processos", "cobrado_igual_a_propria_cotacao"),
     "P2": ("item_acima_de_todas_as_cotacoes", "kit_acima_do_estimado_etp", "item_medido_acima_do_contratado", "reserva_tecnica_multiplicada", "icms_sobre_demanda_nao_usada", "custo_indevido_na_planilha_do_tac"),
     "P3": ("aditivo_grande_no_primeiro_ano", "acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "medicao_acima_da_ordem_de_servico", "execucao_acima_do_valor_antes_do_aditivo", "pago_acima_do_contrato", "aditivo_absorve_outro_lote",
            "faixa_de_volume_estendida"),

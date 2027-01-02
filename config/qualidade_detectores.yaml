@@ -9171,6 +9171,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.cotacao_de_responsavel_tecnico_para_cargo_comum:
+    modulo: compliance_agent/padroes/cotacao_de_responsavel_tecnico_para_cargo_comum.py
+    simbolo: varrer
+    afirma: "Preço do cargo de responsável técnico usado como referência do cargo comum"
+    fonte:
+    - "data/sei_arquivo (despachos da pesquisa de preços)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/cotacao_de_responsavel_tecnico_para_cargo_comum.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_cotacao_de_responsavel_tecnico_para_cargo_comum.py::test_positivo_despacho_do_hemorio
+    controle_negativo: tests/test_padrao_cotacao_de_responsavel_tecnico_para_cargo_comum.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Responsável técnico dos dois lados, ou só no cargo pago"
+      excluida_por: compliance_agent/padroes/cotacao_de_responsavel_tecnico_para_cargo_comum.py:trocas
+    - hipotese: "A planilha final não usou o par"
+      excluida_por: null
+    - hipotese: "Os dois cargos foram cotados pelo mesmo preço"
+      excluida_por: null
+    - hipotese: "O cobrado segue abaixo da estimativa refeita"
+      excluida_por: null
+    dominio: "Processo pago com despacho de pesquisa por similaridade legível (compliance_agent/padroes/cotacao_de_responsavel_tecnico_para_cargo_comum.py:trocas)"
+    fp_medida: null
+    estado: ativo
+    familia: superfaturamento_sobrepreco
+    especificacao: config/padroes/cotacao_de_responsavel_tecnico_para_cargo_comum.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer

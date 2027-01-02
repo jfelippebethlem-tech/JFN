@@ -1,0 +1,18 @@
+id: cotacao_de_responsavel_tecnico_para_cargo_comum
+nome: "Preço do cargo de responsável técnico usado como referência do cargo comum"
+familia: superfaturamento_sobrepreco
+origem:
+  processo: SEI-080002/024038/2026
+  caso: "Fundação Saúde, Hemorio: o despacho manda usar a cotação do biólogo responsável técnico para o biólogo comum, e a estimativa sobe R$ 554.082,21 no mês"
+norma:
+  - "Lei 14.133/2021 art. 23"
+  - "Decreto estadual 48.816/2023 (pesquisa de preços)"
+sinal: >
+  Despacho do processo pago lista cargos usados como pesquisa por similaridade, e o cargo cotado é de responsável técnico, coordenador, chefe ou supervisor, enquanto o cargo pago não é. Sempre médio.
+explicacoes_inocentes:
+  - "Responsável técnico dos dois lados, ou só no cargo pago (excluído)"
+  - "A planilha final não usou o par"
+  - "Os dois cargos foram cotados pelo mesmo preço"
+  - "O cobrado segue abaixo da estimativa refeita"
+controle_positivo: SEI-080002/024038/2026
+controle_negativo: tests/test_padrao_cotacao_de_responsavel_tecnico_para_cargo_comum.py::test_negativos

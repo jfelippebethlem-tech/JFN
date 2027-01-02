@@ -228,6 +228,7 @@ DETECTORES: dict[str, dict] = {
     "padrao.bem_pago_guardado_com_a_vendedora": {"ob_siafe": "execucao"},
     "padrao.pesquisa_de_precos_vencida_reusada": {"ob_siafe": "execucao"},
     "padrao.quem_recebe_cotou_na_pesquisa_do_pagamento": {"ob_siafe": "execucao"},
+    "padrao.cotacao_de_responsavel_tecnico_para_cargo_comum": {"ob_siafe": "execucao"},
     "padrao.mesma_pessoa_atesta_e_autoriza": {"ob_siafe": "execucao"},
     "padrao.atesto_antes_do_periodo": {"ob_siafe": "execucao"},
     "padrao.beneficio_para_conta_do_orgao": {"ob_siafe": "universo"},    # o alvo é o benefício pago ao órgão
