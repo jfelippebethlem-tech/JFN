@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 
 from compliance_agent.padroes import _pagamento_comum as C
-from compliance_agent.padroes.ir_da_nota_nao_retido import _ANULADA, _NOTA, _NOTAS
+from compliance_agent.padroes.ir_da_nota_nao_retido import _ANULADA, _NOTAS
 
 ID = "nota_paga_em_dois_processos"
 MIN_VALOR = 1000.0
@@ -36,6 +36,8 @@ _CNPJ = re.compile(r"(?<!\d)\d{2}\.\d{3}\.\d{3}/\d{4}-?\d{2}(?!\d)")
 _NF = re.compile(r"\b(?:NFS?-?e?|Nota Fiscal|DANFE)[ :nNº°.]*0*(\d{1,9})\b", re.I)
 _DATA = re.compile(r"\b\d{2}/\d{2}/20\d{2}\b")
 _NL = re.compile(r"\b20\d{2}NL\d{5}\b")
+# o SIAFE escreve «9.884» e parte o número longo em «2025000000 00963»
+_NOTA = re.compile(r"Nota Fiscal(?: de Servi[cç]os?)?(?: Eletr[oô]nica)? ?(\d{10} \d{1,9}|\d[\d.]*)(?!\d).{0,60}?\d{2}/\d{2}/\d{4} ?(" + C.MOEDA + ")", re.I)
 _CREDOR = re.compile(r"\bCredor (\d{14})\b")
 _VALOR = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)")
 
@@ -86,7 +88,7 @@ def da_liquidacao(texto: str) -> dict | None:
     nl, credor, d = _NL.search(t), _CREDOR.search(t), _NOTAS.search(t)
     if not (nl and credor and d) or not re.search(r"Nota de Liquida[cç][aã]o", t, re.I) or _ANULADA.search(t):
         return None
-    notas = [(str(int(n)), C.num(v)) for n, v in _NOTA.findall(d[1])]
+    notas = [(str(int(re.sub(r"\D", "", n))), C.num(v)) for n, v in _NOTA.findall(d[1])]
     if not notas or abs(sum(v for _, v in notas) - C.num(d[2])) > 0.02:
         return None
     return {"nl": nl[0], "credor": credor[1], "notas": notas}

@@ -89,3 +89,9 @@ def test_liquidacao_anulada_ou_que_nao_fecha_a_conta_nao_vale():
     t = _nl("2025NL1", "030001/069189/25", [("1391", 61344.0)]).replace("2025NL1", "2025NL00001")
     assert P.da_liquidacao(t)["notas"] == [("1391", 61344.0)]
     assert P.da_liquidacao(t + " Anulação") is None and P.da_liquidacao(t.replace("Comprobatórios 61.344,00", "Comprobatórios 61.345,00")) is None
+
+
+def test_numero_da_nota_com_ponto_de_milhar_ou_partido_em_dois():
+    """O número lido só até o ponto ou até o espaço igualava notas diferentes: 9.884 e 9.890 (SEI-420001/003394/2024 × 003431/2024), 202500000000963 e …917."""
+    t = _nl("2025NL04593", "420001/005956/25", [("2025000000 00963", 13440.78), ("9.884", 1555344.0), ("77", 2000.0)])
+    assert P.da_liquidacao(t)["notas"] == [("202500000000963", 13440.78), ("9884", 1555344.0), ("77", 2000.0)]
