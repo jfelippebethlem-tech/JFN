@@ -12,6 +12,10 @@ SINAIS (a competência é a do SIAFE; o histórico da OB, do espelho TFE, é lid
   · `ano_anterior_sem_dea`: serviço de um exercício pago com empenho de exercício seguinte, fora do elemento 92 (despesa de exercícios anteriores).
     `medio` quando o histórico confirma o mês do serviço; `fraco` quando ele não diz, em dezembro e em reajuste, repactuação ou restituição de glosa.
 
+A RAZÃO (ordem do dono, 02/01/2027: «Dois pagamentos no mesmo mês tem que saber no processo as razões disso»): todo par é levado aos autos, e
+ali se lê o que instruiu cada liquidação. Mês, nota ou parcela diferente nos autos: explicado, fora. A mesma nota nas duas: `medio`, mesmo com
+histórico mudo. Sem os papéis: «razão INDISPONÍVEL», com o que falta, e o processo vai em `capturar` para ser buscado no SEI.
+
 FORA, por código: nota que o histórico diz dividida em partes; histórico que dá notas, meses, parcelas ou unidades diferentes; três OB iguais ou mais (unidades e lotes); OB do mesmo dia, da mesma
 liquidação ou de liquidações vizinhas; órgão público, tributo, concessionária e seguro; repasse do piso da enfermagem; OB com guia de devolução ou reemitida.
 EXPLICAÇÕES INOCENTES que ficam: histórico copiado do mês anterior; competência digitada errada; duas parcelas iguais da mesma nota; dois
@@ -22,8 +26,10 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
+from functools import lru_cache
 
 from compliance_agent.padroes import _pagamento_comum as C
+from compliance_agent.padroes import _razao_segundo_pagamento as RZ
 
 ID = "competencia_do_pagamento"
 MIN_VALOR = 10_000.0
@@ -180,12 +186,20 @@ def _achado(sinal: str, grau: str, motivo: str, obs: list[dict], porque: str) ->
             "fonte": "OB, NL e NE do SIAFE; histórico do TFE"}
 
 
+def razao_nos_autos(a: dict, b: dict, papeis=RZ.papeis) -> dict:
+    """A razão do segundo pagamento, lida no processo de cada OB."""
+    if not (a["processo"] and b["processo"]):
+        return {"razao": "INDISPONÍVEL: a OB não traz o número do processo", "explica": None, "prova": ""}
+    return RZ.razao(*(papeis(x["processo"]) for x in (a, b)), a["nl"], b["nl"], a["numero_ob"], b["numero_ob"])
+
+
 def varrer(limite: int | None = None) -> dict:
     from compliance_agent.cruzamentos_intel import _ob_paga
     con, serve = C.con_ro(), _fornecedor()
     con.row_factory = sqlite3.Row
     cob = defaultdict(int)
-    achados, paga = [], _ob_paga(con)
+    achados, capturar, paga = [], {}, _ob_paga(con)
+    papeis = lru_cache(maxsize=64)(lambda p: RZ.papeis(p) or None)
     try:
         pares = []
         for credor, ug in con.execute(_SQL_PARES.format(paga=paga) + (f" LIMIT {int(limite)}" if limite else ""), (MIN_VALOR,)).fetchall():
@@ -198,10 +212,25 @@ def varrer(limite: int | None = None) -> dict:
             a["historico"], b["historico"] = _historico(con, a), _historico(con, b)
             cob["pares_sem_historico"] += not (a["historico"] and b["historico"])
             cob["pares_sem_nota_no_historico"] += not all(ler_historico(x["historico"])["notas"] for x in (a, b))
-            if any(_FORA_TEXTO.search(x["historico"]) for x in (a, b)) or not (r := mes_dobrado(a, b, serie)):
+            if any(_FORA_TEXTO.search(x["historico"]) for x in (a, b)):
                 continue
-            achados.append(_achado("mes_pago_duas_vezes", *r, [a, b],
-                                   f"{b['nome']} recebeu duas vezes R$ {C.fmt(b['valor'])} pela competência {b['competencia']}, com notas de liquidação diferentes."))
+            r, z = mes_dobrado(a, b, serie), razao_nos_autos(a, b, papeis)
+            cob["explicados_nos_autos"] += z["explica"] is True
+            if z["explica"]:
+                continue
+            if z["explica"] is None:
+                cob["razao_indisponivel"] += 1
+                for x in (a, b):
+                    if x["processo"] and papeis(x["processo"]) is None:
+                        k = capturar.setdefault(x["processo"], {"processo": x["processo"], "valor": 0.0, "achado": False})
+                        k["valor"], k["achado"] = round(k["valor"] + x["valor"], 2), k["achado"] or bool(r)
+            else:
+                r = ("medio", z["razao"])
+            if r:
+                achados.append({**_achado("mes_pago_duas_vezes", *r, [a, b],
+                                          f"{b['nome']} recebeu duas vezes R$ {C.fmt(b['valor'])} pela competência {b['competencia']}, com notas de liquidação "
+                                          f"diferentes. Razão do segundo pagamento nos autos: {z['razao']}."),
+                                "razao_nos_autos": z["razao"], "prova_dos_autos": z["prova"]})
         for o in [dict(r) for r in con.execute(_SQL_ANO.format(paga=paga), (MIN_VALOR,))]:
             if not serve(o["credor"]):
                 continue
@@ -218,4 +247,5 @@ def varrer(limite: int | None = None) -> dict:
                                        "corre pelo elemento 92, com reconhecimento da dívida (Lei 4.320/1964, art. 37)."))
     finally:
         con.close()
-    return C.resultado(ID, cob["pares_iguais"] + cob["pagas_em_ano_seguinte"], dict(cob), achados, "OB × NL × NE do SIAFE × Receita; histórico do TFE")
+    d = C.resultado(ID, cob["pares_iguais"] + cob["pagas_em_ano_seguinte"], dict(cob), achados, "OB × NL × NE do SIAFE × Receita; histórico do TFE; autos")
+    return {**d, "capturar": sorted(capturar.values(), key=lambda k: (not k["achado"], -k["valor"]))}

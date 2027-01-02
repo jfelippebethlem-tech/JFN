@@ -331,6 +331,37 @@ def publicar(con=None, raiz: Path = RAIZ) -> dict:
     return {"regras": len(regras), "processos": len({x[0] for x in linhas}), "sinais": len(linhas)}
 
 
+def pedir_captura(pasta: Path, con=None) -> int:
+    """Põe na fila do SEI os processos que as regras dizem faltar para saber a razão (`capturar` no resultado); quem já foi pedido fica como está.
+    O que sustenta achado vai na frente; o resto espera a vez do estágio."""
+    from compliance_agent.aplicacao.estagios import arvore as A
+    from compliance_agent.fluxo import fila as F
+    from compliance_agent.fluxo import grafo as G
+    querem = {}
+    for regra, d in ler_padroes(pasta):
+        for k in d.get("capturar") or []:
+            if re.fullmatch(r"\d{6}/\d{6}/\d{4}", n := re.sub(r"^SEI-", "", str(k.get("processo") or ""))):
+                querem[n] = (querem.get(n, (False,))[0] or bool(k.get("achado")), regra)
+    if not querem:
+        return 0
+    proprio, con = con is None, con or A.conectar()
+    try:
+        con.execute("SET search_path TO fluxo")
+        ja = {c[7:] for c, in con.execute("SELECT chave FROM jobs WHERE tipo = 'arvore' AND chave = ANY(%s)", ([f"arvore:{n}" for n in querem],)).fetchall()}
+        g, novos = G.carregar(), 0
+        k, base = g.contrato_do_estagio("E2"), g.payload_do_estagio("E2")
+        for n, (achado, regra) in querem.items():
+            if n not in ja:
+                novos += F.enfileirar(con, "arvore", f"arvore:{n}", {**base, "processo": n, "origem": f"regra:{regra}"}, prioridade=12 if achado else k["prioridade"],
+                                      recursos=k["recursos"], volta=k["volta"], no_preferido=k["no_preferido"], correlation_id=f"regra:{regra}") is not None
+        if not con.autocommit:
+            con.commit()
+        return novos
+    finally:
+        if proprio:
+            con.close()
+
+
 def do_processo(processo: str, con=None) -> list[dict]:
     """Os sinais do processo, os mais fortes primeiro, no formato de `pericia_ficha.sinais_e10`."""
     from compliance_agent.aplicacao.estagios import detectar as D
@@ -393,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["publicar"]:
         print("sinais_regras: publicado " + json.dumps(publicar(), ensure_ascii=False))
+        print(f"sinais_regras: {pedir_captura(RAIZ / 'data' / 'padroes')} processos pedidos ao SEI para saber a razão de um achado")
         return 0
     if len(args) == 2 and args[0] == "processo":
         print(json.dumps(do_processo(args[1]), ensure_ascii=False, indent=1))

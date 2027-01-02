@@ -1,0 +1,79 @@
+# -*- coding: utf-8 -*-
+"""A razão do segundo pagamento do mês, lida nos autos. Trechos copiados do SEI-030002/011202/2024 (Manutec) e do SEI-210098/000128/2023."""
+from compliance_agent.padroes import _razao_segundo_pagamento as R
+
+NL = "Nota de Liquidação - NL ({})"
+REG = "Governo do Estado do Rio de Janeiro Nota de Liquidação {} Documentos Comprobatórios Nota Fiscal 25 SEI-030002/011202/24 09/2024 01/10/2024 197.177,55"
+SET = (84480211, "Despacho de Formalização de Liquidação de Despesa 84480211", "Nota Fiscal: 25 - Competência: Setembro 2024 - Valor : R$ 197.177,55")
+NL1 = (84646883, NL.format(84646883), REG.format("2024NL01368"))
+NL2 = (86874719, NL.format(86874719), REG.format("2024NL01653"))
+
+
+def _r(*meio, antes=(SET,)):
+    docs = sorted([*antes, NL1, *meio, NL2])
+    return R.razao(docs, docs, "2024NL01368", "2024NL01653", "2024OB02246", "2024OB02591")
+
+
+def test_a_liquidacao_repetiu_a_nota_mas_o_despacho_diz_outubro():
+    z = _r((86714590, "Despacho de Solicitação de Liquidação de Despesa 86714590",
+            "(SEFIP), referente ao mês de Setembro de 2024, sendo certo. Limpeza no CENSE NOVA FRIBURGO no período de Outubro 2024, autorizo a emissão da PD"))
+    assert z["explica"] is True and z["razao"] == "mês diferente (09/2024 e 10/2024)" and "86714590" in z["prova"]
+
+
+def test_notas_diferentes_explicam():
+    z = _r((86000000, "Despacho 86000000", "através da nota fiscal nº 28 - 88099620. Total geral a ser liquidado"))
+    assert z["explica"] is True and z["razao"].startswith("nota fiscal diferente (25 e 28)")
+
+
+def test_a_mesma_nota_nas_duas_nao_explica():
+    z = _r((86000000, "Despacho 86000000", "Nota Fiscal: 25 - Competência: Setembro 2024 - Valor : R$ 197.177,55"))
+    assert z["explica"] is False and "mesma nota fiscal 25" in z["razao"]
+
+
+def test_tela_do_siafe_e_certidao_nao_sao_razao():
+    z = _r((86000000, "Anexo 86000000", "Domicílio Bancário Destino 237 - 2507 Competência 10/2024 Processo"),
+           (86000001, "Certidão (86000001)", "competência: outubro de 2024"))
+    assert z["explica"] is None and z["razao"].startswith("INDISPONÍVEL")
+
+
+def test_reajuste_citado_nao_basta_e_duplicidade_so_desta_conta():
+    z = _r((86000000, "Despacho 86000000", "esse instrumento ampara apenas a diferença de reajuste, não justificando a integralidade"))
+    assert z["explica"] is None and "reajuste" in z["razao"]
+    z = _r((86000000, "Despacho 86000000", "pagamentos realizados em duplicidade para determinados colaboradores"))
+    assert z["explica"] is None
+    z = _r((86000000, "Despacho 86000000", "houve pagamento em duplicidade na 2024OB02591"))
+    assert z["explica"] is False
+
+
+def test_sem_autos_ou_sem_a_liquidacao_diz_o_que_falta():
+    assert "não foi capturado" in R.razao(None, [SET], "a", "b")["razao"]
+    assert "falta nos autos lidos a liquidação 2024NL01653" in R.razao([SET, NL1], [SET, NL1], "2024NL01368", "2024NL01653")["razao"]
+
+
+def test_numero_de_processo_nao_vira_nota():
+    assert not R._ditos([(1, "Carta", "o número da Nota Nota: ALFA - Processo: SEI - 080017/002673/2022 Empenho: 2024NE05008")])["nota fiscal"]
+
+
+def test_regra_pede_ao_sei_so_o_que_nunca_foi_pedido(tmp_path, monkeypatch):
+    import json
+
+    from compliance_agent import sinais_regras as S
+    from compliance_agent.fluxo import fila
+    (tmp_path / "x.json").write_text(json.dumps({"id": "x", "achados": [], "capturar": [
+        {"processo": "SEI-350005/010030/2024", "achado": True}, {"processo": "SEI-350005/000001/2024"}, {"processo": "número antigo"}]}), encoding="utf-8")
+    pedidos = []
+    monkeypatch.setattr(fila, "enfileirar", lambda con, t, chave, *a, **k: pedidos.append((chave, k["prioridade"])) or 1)
+
+    class Con:
+        autocommit = True
+
+        def execute(self, sql, *a):
+            return self
+
+        def fetchall(self):
+            return [("arvore:350005/000001/2024",)]
+    assert S.pedir_captura(tmp_path, Con()) == 1 and pedidos == [("arvore:350005/010030/2024", 12)]
+
+
+def test_processo_fora_do_padrao_nao_abre_pasta():
+    assert R.papeis("..") == [] and R.papeis("") == [] and R.papeis("001.131-8/25") == []

@@ -13,8 +13,10 @@ sinal: >
   liquidações distintas e 8 dias ou mais entre elas, e os dois históricos citando a mesma nota fiscal. Médio com a série de meses
   completa; fraco quando falta mês. Ano anterior: serviço de um exercício pago com empenho do seguinte fora do elemento 92. Médio
   quando o histórico confirma o mês; fraco quando não diz, em dezembro e em reajuste, repactuação ou glosa. Nunca forte.
+  A razão é lida nos autos (ordem do dono, 02/01/2027): mês, nota ou parcela diferente antes de cada liquidação explica e tira do achado; a mesma
+  nota nas duas dá médio, mesmo com histórico mudo; sem os papéis, «razão INDISPONÍVEL» com o que falta, e o processo é pedido ao SEI.
 explicacoes_inocentes:
-  - "Histórico copiado do mês anterior — vira fraco quando falta mês na série (SEI-030002/011202/2024)"
+  - "Histórico copiado do mês anterior — fora quando os autos mostram o outro mês (SEI-030002/011202/2024); sem autos, fraco se falta mês na série"
   - "Nota dividida em partes, parcelas, lotes, turmas, OB devolvida ou reemitida — fora por código"
   - "Ano da competência digitado errado — fora por código quando o histórico o desmente"
   - "Valor devolvido ou compensado depois, fora da guia de devolução — não excluída"
