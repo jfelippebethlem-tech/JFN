@@ -248,12 +248,11 @@ def test_exercicio_anterior_desce_a_fraco_e_indenizacao_nao(monkeypatch, tmp_pat
         assert a["grau"] == grau and trecho in a["porque"]
 
 
-def test_positivo_falta_do_empenho_admitida_em_parecer_interno():
-    """SES × Rike, SEI-080001/029187/2026, despacho 139955574: a falta é admitida sem as palavras «sem prévio empenho»."""
-    t = ("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio\nempenho. 2 - Todavia, no caso em que a despesa foi regularmente "
-         "contratada, a falha da administração\nou a ausência de emissão do prévio empenho não afasta o dever de quitar o débito junto ao fornecedor.")
-    assert len(confissoes(t)) == 1
-    assert confissoes("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio empenho até o limite das dotações") == []
+def test_negativo_paragrafo_padrao_do_despacho_da_saude():
+    """SES, 02/01/2027: o mesmo parágrafo está em 33 processos do acervo (SEI-080001/029187/2026, 004471/2025, 009431/2024…): é modelo, não confissão."""
+    t = ("no caso em que a despesa foi regularmente contratada, a falha da administração\nou a ausência de emissão do prévio empenho não afasta o dever de "
+         "quitar o débito junto ao fornecedor.")
+    assert confissoes(t) == []
 
 
 def test_nota_do_distrito_federal_tem_a_data_depois_dos_rotulos(monkeypatch):

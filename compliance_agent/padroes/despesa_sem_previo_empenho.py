@@ -48,8 +48,7 @@ _PRE = re.compile(rb"pr[\xc3][\xa9a]vio\s+empenho|previo\s+empenho|PR[\xc3][\x89
 _RE_CONFISSAO = re.compile(
     r"justificativa\s+(?:de\s+|para\s+(?:a\s+)?)?(?:realiza[çc][ãa]o\s+de\s+)?despesas?\s+sem\s+(?:o\s+)?pr[ée]vio\s+empenho|"
     r"(?:efetuad|realizad|executad|prestad|feit)[oa]s?\s+sem\s+(?:o\s+|seu\s+|a\s+emiss[ãa]o\s+d[eo]\s+)?pr[ée]vio\s+empenho|"
-    r"n[ãa]o\s+(?:existia|havia|houve)\s+(?:o\s+)?pr[ée]vio\s+empenho|"
-    r"aus[êe]ncia\s+(?:d[ae]\s+emiss[ãa]o\s+)?d[eo]\s+pr[ée]vio\s+empenho\s+n[ãa]o\s+(?:afasta|exime|desobriga)", re.I)
+    r"n[ãa]o\s+(?:existia|havia|houve)\s+(?:o\s+)?pr[ée]vio\s+empenho", re.I)
 _RE_NORMATIVO = re.compile(r"vedad|\bveda\b|proib|n[ãa]o\s+(?:ser[áa]|poder[áa]|se\s+admite)|art(?:igo)?\.?\s*60|"
                            r"4\.?320", re.I)
 _RE_TIT_NF = re.compile(r"nota\s+fiscal|\bNF|DANFE|NFS-?e", re.I)
