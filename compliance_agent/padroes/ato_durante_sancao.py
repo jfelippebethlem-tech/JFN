@@ -156,6 +156,12 @@ def consulta_nos_autos(docs: list[dict], desde: str = "", raiz: str = "") -> tup
     return (False if lidos else None), None, lidos
 
 
+def pagina_do_diario(texto: str) -> bool:
+    """Página do Diário Oficial guardada como «Termo Aditivo»: atos de muitas empresas, cada um fechado por «Id: NNNNNNN». Não prova ato deste processo.
+    02/01/2027: a sanção da Cruz Vermelha, citada num aviso da mesma página, caía sobre a Agile e a Kitfire. Função pura."""
+    return len(re.findall(r"\bId:\s*\d{6,8}\b", texto)) >= 2
+
+
 def atos_dos_autos(docs: list[dict], sanc: dict[str, list[dict]]) -> list[dict]:
     """Contratos e termos aditivos do processo com empresa que tem sanção no cadastro: [{tipo, data, cnpj, outros, que, sancao, doc, trecho}]."""
     out = {}
@@ -165,6 +171,8 @@ def atos_dos_autos(docs: list[dict], sanc: dict[str, list[dict]]) -> list[dict]:
         if d.get("alheio") or not (ad or _TIT_CONTRATO.search(tit) and not _TIT_NAO.search(tit)):
             continue
         t = C.sem_rodape(C.ler(d))
+        if pagina_do_diario(t):
+            continue
         cab = t[:6000]
         achou = [c for c in cnpjs(cab) if c[:8] in sanc]
         if not achou or not (tipo := tipo_do_ato(t, ad)):
