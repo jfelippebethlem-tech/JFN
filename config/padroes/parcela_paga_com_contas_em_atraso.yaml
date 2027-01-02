@@ -1,0 +1,19 @@
+id: parcela_paga_com_contas_em_atraso
+nome: Parcela da parceria paga depois de o órgão escrever que faltam as contas anteriores
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-220005/000228/2026
+  caso: "Jucerja × IBAM: e-mail do fiscal 135458642 cobra cinco trimestres de contas; a parcela de R$ 4.042.360,56 sai em 25/08/2026 (2026OB01541)"
+norma:
+  - "Lei 13.019/2014 art. 48, II e III"
+  - "Lei 13.019/2014 art. 39, II"
+  - "IN AGE-RJ 45/2018 art. 5º"
+sinal: >
+  O órgão afirma, em e-mail, ofício, despacho ou parecer, que a prestação de contas anterior não foi apresentada; há OB paga depois, e nada entre os dois traz as contas ou a aprovação. Forte: contas desta parceria. Médio: contas de parceria anterior da mesma entidade.
+explicacoes_inocentes:
+  - "Contas apresentadas ou aprovadas antes do pagamento (excluído)"
+  - "Frase condicional, cláusula ou modelo (excluído)"
+  - "Contas no CONVERJ ou em outro processo"
+  - "Justificativa aceita fora dos autos"
+controle_positivo: "SEI-220005/000228/2026 — e-mail 135458642"
+controle_negativo: "tests/test_padrao_parcela_paga_com_contas_em_atraso.py — condicional, termo, contas aprovadas no meio, pagamento anterior"

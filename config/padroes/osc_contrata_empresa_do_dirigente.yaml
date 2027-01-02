@@ -1,0 +1,18 @@
+id: osc_contrata_empresa_do_dirigente
+nome: Entidade paga, com dinheiro da parceria, empresa do próprio dirigente
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-300001/000079/2026
+  caso: "Federação de esportes eletrônicos: o diretor de projetos é sócio-administrador da empresa que recebeu R$ 1.516.462,00 (relação de pagamentos 135597740)"
+norma:
+  - "Lei 13.019/2014 arts. 5º e 6º, VIII"
+  - "Lei RJ 6.043/2011 arts. 30, §3º, e 46 (organização social de saúde)"
+sinal: >
+  O CNPJ de uma empresa está em papel de pagamento ou de cotação da parceria, e um sócio dela é dirigente da entidade, com nome completo e seis dígitos do CPF iguais. Forte: papel de pagamento. Médio: só cotação.
+explicacoes_inocentes:
+  - "Homônimo (excluído: exige o CPF mascarado)"
+  - "Empresa citada sem pagamento nem preço, como doadora (excluído)"
+  - "O plano de trabalho aprovado já previa a empresa"
+  - "Dirigente já fora do cargo na data"
+controle_positivo: "SEI-300001/000079/2026 — relação de dirigentes 127941367 e relação de pagamentos 135597740"
+controle_negativo: "tests/test_padrao_osc_contrata_empresa_do_dirigente.py — homônimo, CPF ausente, atestado, relatório e doação"

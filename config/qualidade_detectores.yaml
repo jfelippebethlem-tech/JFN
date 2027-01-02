@@ -8525,6 +8525,104 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.parcela_paga_com_contas_em_atraso:
+    modulo: compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py
+    simbolo: varrer
+    afirma: "O próprio órgão registrou que faltavam prestações de contas da parceria e a parcela seguinte foi paga sem que os autos mostrem a entrega"
+    fonte:
+    - "data/sei_arquivo (e-mails, ofícios, despachos e pareceres das parcerias)"
+    - "compliance.db/ob_orcamentaria_siafe (OB paga depois da cobrança)"
+    grava: data/padroes/parcela_paga_com_contas_em_atraso.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_parcela_paga_com_contas_em_atraso.py::test_positivo_fiscal_cobra_as_contas_e_a_parcela_sai
+    controle_negativo: tests/test_padrao_parcela_paga_com_contas_em_atraso.py::test_negativo_contas_aprovadas_ou_juntadas_antes_do_pagamento
+    hipoteses_inocentes:
+    - hipotese: "Contas apresentadas ou aprovadas antes do pagamento"
+      excluida_por: compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py:pagas_depois
+    - hipotese: "Frase condicional, cláusula ou modelo"
+      excluida_por: compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py:falta
+    - hipotese: "Contas no CONVERJ ou em outro processo"
+      excluida_por: null
+    - hipotese: "Justificativa aceita fora dos autos"
+      excluida_por: null
+    dominio: "Parceria com e-mail, ofício, despacho ou parecer do órgão que fale da prestação de contas (compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py:falta)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/parcela_paga_com_contas_em_atraso.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.osc_contrata_empresa_do_dirigente:
+    modulo: compliance_agent/padroes/osc_contrata_empresa_do_dirigente.py
+    simbolo: varrer
+    afirma: "Empresa paga ou cotada com dinheiro da parceria tem como sócio um dirigente da própria entidade"
+    fonte:
+    - "data/sei_arquivo (relação de pagamentos, notas, orçamentos e relação de dirigentes)"
+    - "compliance.db/socios_receita e socios_reverso (QSA da Receita)"
+    - "compliance.db/ob_orcamentaria_siafe (entidade paga)"
+    grava: data/padroes/osc_contrata_empresa_do_dirigente.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_osc_contrata_empresa_do_dirigente.py::test_positivo_dirigente_na_relacao_dos_autos
+    controle_negativo: tests/test_padrao_osc_contrata_empresa_do_dirigente.py::test_negativo_homonimo_ou_cpf_ausente
+    hipoteses_inocentes:
+    - hipotese: "Homônimo"
+      excluida_por: compliance_agent/padroes/osc_contrata_empresa_do_dirigente.py:elo
+    - hipotese: "Empresa citada sem pagamento nem preço"
+      excluida_por: compliance_agent/padroes/osc_contrata_empresa_do_dirigente.py:papel
+    - hipotese: "O plano de trabalho aprovado já previa a empresa"
+      excluida_por: null
+    - hipotese: "Dirigente já fora do cargo na data"
+      excluida_por: null
+    dominio: "Processo com OB paga a entidade sem fins lucrativos e papel de pagamento ou de cotação na pasta (compliance_agent/padroes/osc_contrata_empresa_do_dirigente.py:papel)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/osc_contrata_empresa_do_dirigente.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.emergencia_seguida_de_tac:
+    modulo: compliance_agent/padroes/emergencia_seguida_de_tac.py
+    simbolo: varrer
+    afirma: "Contrato emergencial venceu e a mesma empresa continuou no mesmo serviço, paga por termo de ajuste de contas"
+    fonte:
+    - "compliance.db/compras_diretas_tcerj (enquadramento em emergência)"
+    - "compliance.db/contratos_siga (vigência) e doerj_tac (termos publicados)"
+    - "compliance.db/ob_orcamentaria_siafe (OB paga nos processos dos termos)"
+    grava: data/padroes/emergencia_seguida_de_tac.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_emergencia_seguida_de_tac.py::test_positivo_tres_meses_de_termo_pago_depois_do_fim
+    controle_negativo: tests/test_padrao_emergencia_seguida_de_tac.py::test_negativo_termo_sem_ob_paga_ou_pago_a_outra_empresa
+    hipoteses_inocentes:
+    - hipotese: "Termo que serve a mais de um lote"
+      excluida_por: compliance_agent/padroes/emergencia_seguida_de_tac.py:sem_repetir
+    - hipotese: "Termo publicado e não pago"
+      excluida_por: compliance_agent/padroes/emergencia_seguida_de_tac.py:termos_pagos
+    - hipotese: "Licitação parada por juiz ou tribunal"
+      excluida_por: null
+    - hipotese: "Contrato novo assinado e ainda fora do SIGA"
+      excluida_por: null
+    dominio: "Contrato do SIGA com enquadramento de emergência no TCE-RJ e fim de vigência conhecido (compliance_agent/emergencia_prazo.py:emergenciais)"
+    fp_medida: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/emergencia_seguida_de_tac.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.dezembro_pago_em_dobro:
     modulo: compliance_agent/padroes/dezembro_pago_em_dobro.py
     simbolo: varrer
