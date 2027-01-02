@@ -153,12 +153,15 @@ def alvos(fonte: sqlite3.Connection) -> list[tuple]:
     from compliance_agent import tac_pago as T
     from compliance_agent.dominio import processo_id as PID
     from compliance_agent.reincidencia import credores
-    per: dict[str, tuple[int, int]] = {}
-    for proc, objeto in fonte.execute("SELECT processo, objeto FROM doerj_tac WHERE processo <> '' AND valor > 0"):
-        k = PID.chave_processo(proc)
-        if k and (x := T._periodo(T._maiusculas(objeto))):
-            per.setdefault(k, x)
+    from compliance_agent.tac_irregularidades import pagamentos
+    termos: dict[str, list[tuple]] = {}
+    for proc, objeto, valor, publicado in fonte.execute("SELECT processo, objeto, valor, data_doe FROM doerj_tac WHERE processo <> '' AND valor > 0"):
+        if k := PID.chave_processo(proc):
+            termos.setdefault(k, []).append((float(valor), T._periodo(T._maiusculas(objeto)), publicado))
+    obs = pagamentos(fonte, set(termos))
     pagos = credores(fonte, {PID.chave_processo(p) for (p,) in fonte.execute("SELECT DISTINCT processo FROM doerj_tac WHERE processo <> ''")} - {None})
+    per = {k: p for k, c in pagos.items() if (p := T.periodo_pago(termos.get(k, []), [
+        (o["valor"], o["mes"], o["dia"]) for o in obs.get(k, []) if o["cnpj"][:8] == c["cnpj"][:8]]))}
     return [(k, c["cnpj"][:8], c["nome"], *((_mes(per[k][0]), _mes(per[k][1])) if k in per else (None, None)), c["pago"])
             for k, c in pagos.items() if c.get("cnpj") and c.get("pago")]
 
