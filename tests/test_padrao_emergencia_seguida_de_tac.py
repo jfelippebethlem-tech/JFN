@@ -51,3 +51,49 @@ def test_termo_de_dois_lotes_fica_no_que_venceu_por_ultimo():
 
 def test_a_pericia_conhece_a_regra():
     assert P.ID in R.ASSUNTO["J3"] and P.ID in R.ASSUNTO["O4"]
+
+
+# --- segundo braço: o contrato emergencial lido no Diário (Instituto Vital Brazil × Betel, 02/01/2027) ---
+def _contrato(**k):
+    from datetime import date
+    x = {"contrato": "4/2023", "termo": False, "ordinal": None, "processo": "SEI-080005/000501/2023", "assinatura": date(2023, 6, 5), "publicado": date(2023, 6, 7), "cabecalho": "CONTRATO Nº 004/2023",
+         "partes": "INSTITUTO VI- TAL BRAZIL S.A (IVB) e EMPRESA ALFA SERVIÇOS DISTRIBUI- ÇÃO LTDA", "texto": "Contratação emergencial 13.303", "orgao": "",
+         "campos": {"OBJETO": "Contratação emergencial de empresa especializada, para locação de Grupo de Geradores, para fornecimento de energia alternativa", "PRAZO": "180 (cento e oitenta) dias"}}
+    return {**x, **k}
+
+
+def _termo_doe(n, dia, **k):
+    from datetime import date
+    from compliance_agent.nome_empresa import nome_empresa
+    emp = k.pop("empresa", "EMPRESA ALFA SERVIÇOS DISTRIBUIÇÃO LTDA")
+    return {"processo": f"080004/00{n:04d}/2024", "numero": f"{n:03d}/2024", "assinado": date(2024, *dia), "orgao": "INSTITUTO VITAL BRAZIL S/A", "empresa": emp, "chave": nome_empresa(emp), "cnpj": None,
+            "valor": 100.0, "periodo": None, "objeto": "Reconhecer valores do serviço de locação de grupo de geradores, para fornecimento de energia alternativa", **k}
+
+
+def test_no_diario_junta_contrato_e_termos_depois_do_fim():
+    ts = [_termo_doe(1, (1, 10)), _termo_doe(2, (2, 10)), _termo_doe(3, (3, 10)), _termo_doe(4, (4, 10), empresa="OUTRA EMPRESA BETA LTDA"), _termo_doe(5, (5, 10), orgao="SECRETARIA DE ESTADO DE POLÍCIA CIVIL"),
+          _termo_doe(6, (6, 10), objeto="Reconhecer valores do serviço de limpeza predial")]
+    meus, fim, outros = P.no_diario(_contrato(), ts, [_contrato()])
+    assert [t["numero"] for t in meus] == ["001/2024", "002/2024", "003/2024"] and str(fim) == "2023-12-02" and not outros
+    obs = {f"SEI-080004/00{n:04d}/2024": [{"valor": 170000.0, "nome_credor": "Empresa Alfa Serviços Distribuição Ltda"}] for n in (1, 2, 3)}
+    a = P.julgar_no_diario(_contrato(), meus, fim, obs)
+    assert (a["grau"], a["termos_pagos"], a["valor_pago_nos_termos"]) == ("forte", 3, 510000.0)
+    assert P.julgar_no_diario(_contrato(), meus, fim, {}) is None                  # termo sem OB não conta
+
+
+def test_no_diario_aditivo_estica_o_fim_e_outro_contrato_tira_o_caso():
+    from datetime import date
+    adit = _contrato(termo=True, ordinal=1, assinatura=date(2023, 12, 1), cabecalho="PRIMEIRO TERMO ADITIVO AO CONTRATO Nº 004/2023", campos={"OBJETO": "prorrogação do prazo"})
+    ts = [_termo_doe(1, (1, 10)), _termo_doe(7, (7, 10))]
+    meus, fim, _ = P.no_diario(_contrato(), ts, [_contrato(), adit])
+    assert str(fim) == "2024-05-30" and [t["numero"] for t in meus] == ["007/2024"]      # aditivo sem duração no extrato supõe a do contrato
+    novo = _contrato(contrato="9/2024", assinatura=date(2024, 6, 1))
+    caso = (_contrato(), *P.no_diario(_contrato(), ts, [_contrato(), novo]))
+    assert caso[3] == ["9/2024"] and P.so_os_limpos([caso]) == ([], 1)
+
+
+def test_no_diario_cada_termo_num_contrato_so():
+    from datetime import date
+    t = _termo_doe(1, (7, 10))
+    limpos, fora = P.so_os_limpos([(_contrato(), [t], date(2023, 12, 2), []), (_contrato(contrato="5/2023"), [t], date(2024, 1, 2), [])])
+    assert [(x["contrato"], len(m)) for x, m, _ in limpos] == [("5/2023", 1)] and fora == 0

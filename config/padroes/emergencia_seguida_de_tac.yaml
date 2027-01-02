@@ -10,6 +10,7 @@ norma:
   - "TCE-RJ processo 214.260-5/17"
 sinal: >
   Depois do fim do contrato enquadrado como emergência, termo de ajuste da mesma empresa, unidade e serviço, com OB paga e sem outro contrato que cubra o mês. Forte: três termos pagos ou mais. Médio: um ou dois, ou contrato da empresa que não diz a unidade.
+  Sinal no_diario: o contrato emergencial vem do extrato do Diário Oficial (estatal e órgão fora do SIGA). Só acusa se nenhum outro contrato publicado da empresa no órgão puder cobrir o serviço; os demais são contados na cobertura.
 explicacoes_inocentes:
   - "Termo coberto por outro contrato que cita a unidade (excluído)"
   - "Licitação parada por juiz ou tribunal"
