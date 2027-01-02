@@ -28,5 +28,5 @@ def test_validade_superada():
 
 def test_grau():
     """Idade sozinha não acende: 080002/018469/2026 diz «não foi elaborada com base na pesquisa»."""
-    assert [P.grau(*x) for x in ((True, True, 1), (True, False, 12), (True, False, 3), (False, True, 0), (False, False, 0))] == ["forte", "medio", "fraco", None, None]
+    assert [P.grau(*x) for x in ((True, True, 1), (True, False, 12), (True, False, 3), (False, True, 0), (False, False, 0))] == ["medio", "medio", "fraco", None, None]
     assert P.velha("080007/004827/2022", 2024) and not P.velha("080002/031709/2025", 2026) and not P.velha("080002/031709/2025", None)

@@ -9,7 +9,7 @@ norma:
   - "Lei 14.133/2021 art. 23, §1º"
   - "Lei 8.666/1993 arts. 15, V, e 43, IV"
 sinal: >
-  Despacho, parecer ou relatório do processo pago apoia o preço em pesquisa de outro processo e admite que ela venceu. Forte: o processo da pesquisa é de dois anos ou mais antes do pagamento. Médio: a mesma pesquisa vencida serviu a 10 pagamentos ou mais. Fraco: o resto.
+  Despacho, parecer ou relatório do processo pago apoia o preço em pesquisa de outro processo e admite que ela venceu. Médio: a mesma pesquisa vencida serviu a 10 pagamentos ou mais, ou o processo dela é de dois anos ou mais antes do pagamento. Fraco: o resto.
 explicacoes_inocentes:
   - "Aviso do Diário Oficial de processo em fase de pesquisa (excluído)"
   - "Número que é só rodapé de página (excluído)"
