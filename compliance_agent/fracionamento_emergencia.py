@@ -72,8 +72,8 @@ _RE_EMERGENCIA = re.compile(r"emergenc|emerg[êe]ncia", re.IGNORECASE)
 # INCISO IV"; perdia a emergência da ESTATAL (Lei 13.303, art. 29, XV — 40 linhas: EMOP, CEASA, IVB); e lia o art.
 # 75, XVIII como VIII (o \D absorvia o "X"). Numeral romano agora é palavra inteira.
 _RE_ENQ_EMERGENCIA = re.compile(
-    r"(?:art\.?\s*)?75\D{0,6}(?<![IVX])VIII(?![IVX])"                     # Lei 14.133/2021, art. 75, VIII
-    r"|(?:art\.?\s*)?24\D{0,14}(?<![IVX])IV(?![IVX])"                     # Lei 8.666/93, art. 24, IV
+    r"(?<!\d)75\D{0,6}(?:(?<![A-Z])|(?<=inciso))VIII(?=da\b|[^A-Z]|$)"            # Lei 14.133/2021, art. 75, VIII
+    r"|(?<!\d)24(?!\d)\D{0,14}(?:(?<![A-Z])|(?<=inciso))IV(?=da\b|[^A-Z]|$)"     # Lei 8.666/93, art. 24, IV («2024. PARTES: Univ…» não é; «IVda Lei» é)
     r"|inciso\s*IV(?![IVX])\D{0,15}art\.?\s*24\b"                          # ... inciso antes do artigo
     r"|inciso\s*VIII(?![IVX])\D{0,15}art\.?\s*75\b"
     r"|13\.?303(?:/\d{2,4})?\D{0,20}29\D{0,6}(?<![IVX])XV(?![IVX])"          # Lei 13.303/2016, art. 29, XV

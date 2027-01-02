@@ -116,3 +116,10 @@ def test_carregar_entrega_UMA_linha_por_processo(tmp_path):
     con.close()
     assert len(linhas) == 2, "seis itens do mesmo processo são UMA contratação"
     assert sum(l[3] for l in linhas) == 24_806_748.42 + 1_000.0
+
+
+def test_data_seguida_de_universidade_nao_e_artigo_24_iv():
+    """02/01/2027: «2024. PARTES: Univ…» era lido como art. 24, IV; e «IVda Lei», sem espaço, é real (20 dispensas do TCE)."""
+    from compliance_agent.fracionamento_emergencia import _RE_ENQ_EMERGENCIA as R
+    assert not R.search("DATA: 10/03/2024. PARTES: Universidade do Estado")
+    assert R.search("FUNDAMENTADO NO ART. 24, IVda Lei 8666/93.") and R.search("art. 24, INCISOIV") and R.search("art. 75, VIII, da Lei 14.133")
