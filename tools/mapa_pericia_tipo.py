@@ -2,8 +2,8 @@
 """Mapa de perícia por tipo de processo (pedido 47 do dono): que regras e que pontos da perícia valem para cada tipo e o que não tem cobertura.
 
 Sai do código e dos dados, não da memória de ninguém: os pontos vêm de `periciar.EIXOS`; a ligação ponto → regra, de `pericia_retorno.ASSUNTO`; o que
-acende, de `sinal_regra` e dos detectores do E10; o tipo, do SIGA, do SIAFE, do Diário Oficial e da nota de empenho lida nos autos; o valor é só ordem
-bancária paga (`fatos.ob_paga_por_processo`). Um tipo por processo, na ordem de `TIPOS`. Só leitura, sem IA.
+acende, de `sinal_regra` e dos detectores do E10; o tipo, do SIGA, do SIAFE, do Diário Oficial e da nota de empenho lida nos autos e, no que sobra, do que a
+ordem bancária diz (`mapa_pericia_sinal`); o valor é só ordem bancária paga (`fatos.ob_paga_por_processo`). Um tipo por processo. Só leitura, sem IA.
 
     nice -n 15 .venv/bin/python -m tools.mapa_pericia_tipo <nota.md>
 """
@@ -19,12 +19,15 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
+from tools import mapa_pericia_sinal as S  # noqa: E402
+
 SEM_TIPO = "Sem tipo identificado"
-INDENIZA = "Indenização, exercício anterior e sentença"
+INDENIZA = "Indenização e exercício anterior"
 _TRANSFERE = {"20", "22", "30", "31", "32", "35", "36", "40", "41", "42", "45", "46", "50", "60", "67", "70", "71", "72", "73", "74", "75", "76", "80"}
 _AUXILIO = {"01", "03", "04", "05", "06", "08", "11", "12", "13", "16", "17", "46", "49", "94", "96"}
 TIPOS = ("TAC", "Diária", "Folha, encargos e auxílios", "Convênio, parceria e repasse", "Emergencial", "Adesão a ata", "Aditivo e renovação", "Pregão",
-         "Outras licitações", "Inexigibilidade", "Dispensa", INDENIZA, SEM_TIPO)
+         "Outras licitações", "Inexigibilidade", "Dispensa", INDENIZA, S.BOLSA, S.DIVIDA, S.ORGAO, S.UNIDADE, S.TRIBUTO, S.SENTENCA, S.TARIFA, S.TRANSPORTE,
+         S.FORNECEDOR, SEM_TIPO)
 # Ponto que não tem como ser avaliado no tipo. É JUÍZO, não medida: na dúvida o ponto fica (melhor sobrar cobrança que faltar).
 _SEM_DISPUTA = ("C4", "C5", "C7", "J3")
 NAO_SE_APLICA = {
@@ -41,7 +44,10 @@ NAO_SE_APLICA = {
     "Outras licitações": ("J2", "J3"),
     "Inexigibilidade": _SEM_DISPUTA,
     "Dispensa": ("J3",),
+    S.TARIFA: _SEM_DISPUTA,
+    S.TRANSPORTE: _SEM_DISPUTA,
 }
+NAO_SE_APLICA |= {t: NAO_SE_APLICA[S.FOLHA] for t in S.SEM_CONTRATO if t not in NAO_SE_APLICA}
 
 
 def pontos() -> dict[str, str]:
@@ -72,6 +78,8 @@ def tipo(tac: bool = False, naturezas=(), modalidades=(), fundamentos=()) -> str
                      (r"Dispensa|Pequenas Compras", "Dispensa")):
         if re.search(rx, mods, re.I):
             return nome
+    if nats and all(n[4:] == "91" for n in nats):
+        return S.SENTENCA
     if nats and all(n[4:] in ("91", "92", "93") for n in nats):
         return INDENIZA
     return SEM_TIPO
@@ -102,6 +110,67 @@ def classificar(con: sqlite3.Connection, tacs: set[str], cache_ne: dict) -> dict
         # a modalidade do próprio processo vence a do processo do empenho
         fonte = [p] if mod[p] - {"", "Solicitação de Compra", "07 - Não Aplicável"} else [p, *sorted(origem[p] - {p})]
         out[p] = tipo(p in tac, sorted(nat[p]), [m for q in fonte for m in sorted(mod[q])], [f for q in fonte for f in sorted(fun[q])])
+    return out
+
+
+def _modalidades_do_siga(con: sqlite3.Connection, ch) -> tuple[dict, dict]:
+    """Modalidade e fundamento por processo no SIGA inteiro, nas compras diretas do TCE-RJ e no PNCP. Um contrato pode trazer vários processos no campo."""
+    mod, fun = defaultdict(set), defaultdict(set)
+    for p, m, e in con.execute("SELECT DISTINCT processo, tipo_aquisicao, emergencial FROM contratos_siga"):
+        for k in {ch(x) for x in re.split(r"[,;]", p or "")} - {""}:
+            mod[k] |= {m or "", "Emergencial" if str(e) == "1" else ""}
+    for p, m, f in con.execute("SELECT DISTINCT processo, afastamento, enquadramento_legal FROM compras_diretas_tcerj"):
+        mod[ch(p)].add(m or "")
+        fun[ch(p)].add(f or "")
+    for p, m, f in con.execute("SELECT DISTINCT processo, modalidade, amparo_legal FROM pncp_certame_datas"):
+        mod[ch(p)].add(m or "")
+        fun[ch(p)].add(f or "")
+    return mod, fun
+
+
+def ordens_pagas(con: sqlite3.Connection, ch) -> tuple[dict[str, list], dict[str, set[str]]]:
+    """({processo: [(classe da OB, valor)]}, {processo: processos de contratação que a OB liquida ou cita}), só OB paga. O processo sem OB própria fica com a do
+    empenho dele e, sem empenho, com a que o cita na observação: a mesma ordem de `fatos.ob_paga_por_processo`."""
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent.ob_processo import processo_da_observacao
+    jur = {c: str(n or "") for t in ("empresas_min", "empresas_cadastro") for c, n in con.execute(f"SELECT cnpj_basico, natureza_cod FROM {t}")}
+    proprias, empenho, citada, liga = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(set)
+    for p, cred, nome, ug, fin, vinc, v, nat, pe, obs in con.execute(
+            "SELECT o.processo, o.credor, o.nome_credor, o.ug_emitente, o.finalidade, o.vinculacao_pagamento, o.valor, e.natureza, e.processo, (SELECT b.observacao "
+            "FROM ordens_bancarias b WHERE b.numero_ob = o.numero_ob AND b.ug_codigo = o.ug_emitente AND abs(b.valor - o.valor) < 0.01 LIMIT 1) "
+            "FROM ob_orcamentaria_siafe o LEFT JOIN nl_siafe n ON n.numero = o.nl AND n.ug_emitente = o.ug_emitente "
+            f"LEFT JOIN ne_siafe e ON e.numero = n.ne AND e.ug_emitente = n.ug_emitente WHERE {ob_paga_sql(con, 'o')}"):
+        x = (S.classe_ob(cred, nome, nat or "", obs or "", ug, fin or "", vinc or "", v or 0.0, jur.get((cred or "")[:8], "")), float(v or 0.0))
+        k, ke, kc = ch(p), ch(pe), ch(processo_da_observacao(obs, p)) if obs else ""
+        for destino, q in ((proprias, k), (empenho, ke), (citada, kc)):
+            if q:
+                destino[q].append(x)
+        if k:
+            liga[k] |= {ke, kc} - {"", k}
+    return {**citada, **empenho, **proprias}, liga
+
+
+def pelo_pagamento(con: sqlite3.Connection, tipos: dict[str, str]) -> dict[str, str]:
+    """O tipo de quem ficou «sem tipo»: despesa que não é compra, pela OB (a fundação que recebe do fundo tem «dispensa» no SIGA e é repasse); modalidade do próprio
+    processo no SIGA; modalidade do contrato que a OB liquida ou cita; tarifa e fornecedor."""
+    from functools import lru_cache
+    from compliance_agent.dominio.processo_id import chave_processo as chave
+    ch = lru_cache(maxsize=None)(lambda p: chave(p or "") or "")
+    (mod, fun), (pagas, liga), out = _modalidades_do_siga(con, ch), ordens_pagas(con, ch), dict(tipos)
+
+    def do_contrato(k: str) -> str:
+        t = tipo(modalidades=sorted(mod.get(k, ())), fundamentos=sorted(fun.get(k, ())))
+        return t if t != SEM_TIPO else tipos.get(k, SEM_TIPO)
+    for p in set(pagas) | set(mod):
+        if tipos.get(p, SEM_TIPO) != SEM_TIPO or not p:
+            continue
+        c = S.classe_do_processo(pagas.get(p, []))
+        t = c if c and c not in (*S.COMPRA, S.TARIFA) else do_contrato(p)
+        if t == SEM_TIPO:                                # duas contratações de modalidade diferente: não se sabe qual
+            ditos = {do_contrato(q) for q in liga.get(p, ())} & set(S.COMPRA) - {S.FORNECEDOR, "TAC"}
+            t = ditos.pop() if len(ditos) == 1 else c or SEM_TIPO
+        if p in pagas or t != SEM_TIPO:
+            out[p] = t
     return out
 
 
@@ -169,7 +238,11 @@ def texto(tipos: dict[str, str], pago: dict[str, float], acesos: dict[str, set[s
     sem_ponto = sorted({x for rs in acesos.values() for x in rs} - {x for rs in assunto.values() for x in rs} - set(tac_regras))
     L += ["", "## 4. Limites", "", "- Um tipo por processo, na ordem: " + "; ".join(TIPOS) + ".",
           "- «Não se aplica» é juízo escrito no código (`NAO_SE_APLICA`), a confirmar pelo dono.",
-          f"- «{SEM_TIPO}»: o SIGA, o empenho e os autos lidos na VM-1 não trazem a modalidade. Não é o mesmo que irregular.",
+          f"- «{SEM_TIPO}»: nem SIGA, empenho e autos, nem a ordem bancária dizem o que é. Não é o mesmo que irregular.",
+          f"- «{S.FORNECEDOR}»: a ordem bancária paga empresa, mas nenhuma base traz a modalidade. É compra e pede perícia.",
+          "- Não pedem perícia de contrato: " + "; ".join(S.SEM_CONTRATO) + ".",
+          "- O processo sem ordem bancária própria aparece com o que o empenho dele pagou em outros processos, e esse valor também está no processo que pagou: a "
+          "soma dos tipos conta as duas pontas e não é o total pago pelo Estado.",
           "- «Aditivo e renovação» só traz o processo que o SIGA cadastra como aditivo; o aditivo costuma correr no processo da própria contratação. A cobertura dele está nos pontos P3, J4 e J5 de cada tipo.",
           "- Regra calada pode ser tipo limpo, falta de texto lido ou regra que não alcança o tipo: o mapa não distingue.",
           f"- Regras acesas que falam da unidade ou do fornecedor, não do processo, e por isso fora dos pontos (S1, S3 e S6 podem ter sinal delas): {', '.join(f'`{x}`' for x in sem_ponto) or 'nenhuma'}."]
@@ -199,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     con = sqlite3.connect(f"file:{caminho_db()}?mode=ro", uri=True, timeout=120)
     try:
         cache = json.loads((dir_dados() / "padroes" / "_cache_ne_carona.json").read_text(encoding="utf-8"))
-        tipos = classificar(con, tacs, cache)
+        tipos = pelo_pagamento(con, classificar(con, tacs, cache))
         pago = defaultdict(float)
         for p, (v, _) in E8.ob_paga_por_processo(con).items():
             pago[chave(p) or p] += v
