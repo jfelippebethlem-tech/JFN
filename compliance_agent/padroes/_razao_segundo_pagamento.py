@@ -32,7 +32,9 @@ _MOTIVO = (("pagamento devolvido ou cancelado e refeito", re.compile(
            ("complemento de pagamento", re.compile(r"(?:pagamento|liquida[çc][ãa]o|nota) complementar|complementa[çc][ãa]o (?:do|de) pagamento|saldo remanescente da (?:nota|fatura)", re.I)),
            ("glosa paga depois", re.compile(r"(?:devolu[çc][ãa]o|restitui[çc][ãa]o|revers[ãa]o|libera[çc][ãa]o) d[ae]s? (?:valor(?:es)? )?glosa|valor(?:es)? glosado[s]? (?:anterior|a restituir)", re.I)),
            ("reajuste ou retroativo (conferir se cobre o valor)", re.compile(r"(?:pagamento|valor(?:es)?|diferen[çc]a)[^.;]{0,50}(?:retroativ|repactua[çc]|reajust)", re.I)))
-_DOBRO = re.compile(r"(?:pag(?:o|a|amento)|liquidad[ao]|liquida[çc][ãa]o|cobran[çc]a|nota fiscal)[^.;]{0,50}(?:em duplicidade|em dobro|duas vezes)", re.I)
+_DOBRO = re.compile(r"(?:pag(?:o|a|amento)|liquidad[ao]|liquida[çc][ãa]o|cobran[çc]a|nota fiscal)[^.;]{0,50}(?:em duplicidade|em dobro|duas vezes)|duplicidade d[eo] pagamento", re.I)
+_ABATE = re.compile(r"compensa[çc][ãa]o|abatimento|abatid|descont(?:o|ad|ar)|glosa|devolu[çc][ãa]o|restitui[çc][ãa]o|ressarcimento", re.I)
+_NOTA_DA_NL = re.compile(r"Nota Fiscal\s+(\d{1,9})\s+SEI-", re.I)
 
 
 def _num(titulo: str, doc_id: str = "") -> int:
@@ -106,9 +108,15 @@ def razao(docs_a: list | None, docs_b: list | None, nl_a: str, nl_b: str, ob_a: 
     ta, tb = trecho_da_liquidacao(docs_a, nl_a), trecho_da_liquidacao(docs_b, nl_b)
     if tb is None:
         return nada(f"falta nos autos lidos a liquidação {nl_b}")
-    for n, t in _explica_se([d for d in docs_b if d[0] >= (tb[0][0] if tb else 0)]):       # a duplicidade tem de ser desta conta, não de um empregado na folha
-        if (m := _DOBRO.search(t)) and any(x and x in t for x in (nl_a, nl_b, ob_a, ob_b)):
-            return {"razao": "os autos falam em pagamento em duplicidade", "explica": False, "prova": f"doc SEI {n}: «{C.trecho(t, m.start(), m.end(), 90)}»"}
+    # a duplicidade tem de ser desta conta, não de um empregado na folha: o papel cita a OB, a liquidação ou a nota que as duas registram
+    notas = [{m[1] for _, tit, tx in d if nl in tit + tx[:1500] and (m := _NOTA_DA_NL.search(re.sub(r"\s+", " ", tx)))} for d, nl in ((docs_a, nl_a), (docs_b, nl_b))]
+    conta = [re.escape(x) for x in (nl_a, nl_b, ob_a, ob_b) if x] + [rf"nota fiscal[^.;]{{0,12}}?(?<!\d){x}(?!\d)" for x in notas[0] & notas[1]]
+    for n, t in _explica_se([d for d in docs_b if d[0] >= (tb[0][0] if tb else 0)]):
+        for m in _DOBRO.finditer(t):
+            perto = t[max(0, m.start() - 250):m.end() + 250]
+            if conta and re.search("|".join(conta), perto, re.I):
+                return {"razao": "o órgão reconhece nos autos o pagamento em duplicidade" + (" e manda descontar ou devolver: conferir se foi feito" if _ABATE.search(perto) else ""),
+                        "explica": False, "prova": f"doc SEI {n}: «{C.trecho(t, m.start(), m.end(), 170)}»"}
     if ta is None:
         return nada(f"falta nos autos lidos a liquidação {nl_a}")
     a, b = _ditos(ta), _ditos(tb)

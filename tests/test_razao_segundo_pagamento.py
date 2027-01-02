@@ -45,6 +45,18 @@ def test_reajuste_citado_nao_basta_e_duplicidade_so_desta_conta():
     assert z["explica"] is False
 
 
+def test_orgao_reconhece_a_duplicidade_citando_so_a_nota():
+    """SEI-310001/000021/2026, doc 132164793: nota 2017 paga na 2026OB00525 e na 2026OB00724."""
+    depois = (132164793, "Despacho de Encaminhamento de Processo 132164793", "devendo ser efetuada a compensação/abatimento do valor de R$ 12.017,50, "
+              "em razão de pagamento realizado em duplicidade referente à Nota Fiscal nº {}, do contrato")
+    docs = [SET, NL1, NL2]
+    def r(nota):
+        d = [*docs, (*depois[:2], depois[2].format(nota))]
+        return R.razao(d, d, "2024NL01368", "2024NL01653")
+    assert r(25)["explica"] is False and "manda descontar" in r(25)["razao"]
+    assert r(99)["explica"] is None                                    # a duplicidade é de outra nota
+
+
 def test_sem_autos_ou_sem_a_liquidacao_diz_o_que_falta():
     assert "não foi capturado" in R.razao(None, [SET], "a", "b")["razao"]
     assert "falta nos autos lidos a liquidação 2024NL01653" in R.razao([SET, NL1], [SET, NL1], "2024NL01368", "2024NL01653")["razao"]

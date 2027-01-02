@@ -20,7 +20,7 @@ explicacoes_inocentes:
   - "Nota dividida em partes, parcelas, lotes, turmas, OB devolvida ou reemitida — fora por código"
   - "Ano da competência digitado errado — fora por código quando o histórico o desmente"
   - "Valor devolvido ou compensado depois, fora da guia de devolução — não excluída"
-controle_positivo: "SEI-310001/000021/2026: nota fiscal 2017 (126026015), de R$ 12.017,50, paga na 2026OB00525 e de novo na 2026OB00724"
+controle_positivo: "SEI-310001/000021/2026: nota fiscal 2017 (126026015), de R$ 12.017,50, paga na 2026OB00525 e de novo na 2026OB00724; o órgão reconheceu a duplicidade (doc 132164793) e abateu o valor na conta de maio (2026OB01693, 04/08/2026)"
 controle_negativo: "SEI-050003/000006/2024: 2024OB00681 e 2024OB00777, mesmo valor e mês, são as parcelas 1 e 2 do mesmo evento"
 nao_coberto:
   - "Par sem a nota fiscal nos dois históricos, ou sem histórico na base: só contado, não vira achado"
