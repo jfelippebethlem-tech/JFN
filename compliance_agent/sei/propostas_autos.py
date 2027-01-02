@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import collections
 import itertools
+import os
 import re
 import unicodedata
 
@@ -258,6 +259,49 @@ def _frases(texto: str) -> set[str]:
     return {f for p in CP._paragrafos(texto, 12) if not _RX_CHAVAO.search(f := CP._n(p))}
 
 
+MIN_ERROS, PARTE_ERROS = 2, 1 / 3
+
+
+def _uma_letra(w: str, v: str) -> bool:
+    """`w` é `v` com uma letra a mais, a menos, trocada ou invertida. Flexão (as duas últimas letras) e inicial não contam."""
+    i = len(os.path.commonprefix([w, v]))
+    a, b = w[i:], v[i:]
+    return i > 0 and min(len(a), len(b)) > 2 and (a[1:] == b[1:] or a[1:] == b or a == b[1:] or a[:2] == b[1::-1] and a[2:] == b[2:])
+
+
+def _palavras(texto: str) -> list[str]:
+    return re.findall(r"[A-Z0-9]+", nz(texto))
+
+
+def erros_sobre_o_orgao(texto: str, orgao: list[str]) -> dict[str, tuple[str, str]]:
+    """{palavra errada: (a que o órgão escreveu no mesmo lugar da frase, trecho)}. O dicionário é o papel do próprio processo: mesmas duas palavras antes ou
+    depois, uma letra de diferença, e a forma errada em nenhum papel do órgão."""
+    vizinhas: dict[tuple, set[str]] = collections.defaultdict(set)
+    for a, b, c in zip(orgao, orgao[1:], orgao[2:]):
+        vizinhas[a, b, 1].add(c)
+        vizinhas[b, c, 0].add(a)
+    dele, t, out = set(orgao), _palavras(texto), {}
+    for i, w in enumerate(t):
+        if len(w) < 6 or w in dele or not w.isalpha():
+            continue
+        antes, depois = t[max(0, i - 2):i], t[i + 1:i + 3]
+        for v in vizinhas.get((*antes, 1), set()) | vizinhas.get((*depois, 0), set()):
+            if _uma_letra(w, v):
+                out[w] = (v, " ".join((*antes, w, *depois)))
+    return out
+
+
+def mesmos_erros(x: str, y: str, orgao: str, terceiras: list[str]) -> dict | None:
+    """Erros de digitação iguais nas duas peças, em frase que o órgão escreveu certo, e em nenhuma terceira empresa. Leitura ruim de imagem dá muitos erros e
+    poucos em comum; cópia repete quase todos. Erro que já está no papel do órgão não conta: a descrição do item vem dele."""
+    dele = _palavras(orgao)
+    ex, ey = erros_sobre_o_orgao(x, dele), erros_sobre_o_orgao(y, dele)
+    de = min(len(ex), len(ey))
+    de_fora = {w for t in terceiras for w in _palavras(t)} if set(ex) & set(ey) else set()
+    erros = [{"errado": w, "certo": ex[w][0], "trecho": ex[w][1]} for w in sorted(set(ex) & set(ey) - de_fora)]
+    return {"erros": erros, "de": de} if len(erros) >= max(MIN_ERROS, PARTE_ERROS * de) else None
+
+
 # 1º/01/2027, primeira passada no acervo inteiro (1.696 processos, 50 achados): 27 eram dois laboratórios que cotam pela tabela SUS (080002/028381/2026).
 # Preço de tabela oficial é igual nas duas por ofício. Outros 7 eram planilha com o preço dado, em que se disputa só o desconto:
 # mesmo total de R$ 6.902.193,12, um com 1% e o outro com 20% (080002/004811/2026). Desconto linear sobre a EMOP dá diferença fixa entre quaisquer duas (270042/001138/2021).
@@ -383,6 +427,9 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
                 ind.append({"tipo": tipo, **base, **r, **({"postos": True} if postos else {})})
         if (n := mesmo_numero(x["texto"], y["texto"], texto_do_orgao)) and sum(re.sub(r"[^\dA-Z]", "", n["numero"]) in numeros(d["texto"]) for d in dados.values()) == 2:
             ind.append({"tipo": "mesmo_numero", **base, **n})
+        if not any(tabela_oficial(d["texto"]) for d in (x, y)) and (
+                n := mesmos_erros(x["texto"], y["texto"], texto_do_orgao, [d["texto"] for k, d in dados.items() if k not in (a, b)])):
+            ind.append({"tipo": "mesmos_erros", **base, **n})
         fr = sorted((x["frases"] & y["frases"]) - do_orgao - f3, key=len, reverse=True)
         # Trecho igual SOZINHO não é indício: na varredura de 23/12/2026 os 85 eram convenção coletiva, resolução da
         # Anvisa, planilha-modelo e frase pronta de proposta. Só entra como apoio de um sinal de preço do mesmo par.
@@ -434,6 +481,8 @@ def do_processo(documentos: list[tuple[str, str, str]], publicos: frozenset[str]
 
 
 _DIZ = {
+    "mesmos_erros": lambda i: (f"os mesmos {len(i['erros'])} erros de digitação nas duas, de {i['de']} na que tem menos, em frases que o órgão escreveu certo: " + ", ".join(
+        f"«{e['errado']}» por {e['certo']}" for e in i["erros"][:5])),
     "mesmo_numero": lambda i: f"o mesmo número de orçamento («{i['numero']}») e a mesma data ({i['data']}) nas duas",
     "markup_uniforme": lambda i: f"{i['n_itens']} itens com a mesma diferença de {i['pct']:+.2f}% entre as duas listas",
     "markup_linear": lambda i: f"os preços de uma lista são os da outra multiplicados por um fator constante ({i.get('n_itens')} itens)",

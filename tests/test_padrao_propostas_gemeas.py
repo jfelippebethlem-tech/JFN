@@ -49,3 +49,39 @@ def test_tabela_oficial_lote_e_a_mesma_empresa_nao_contam():
     assert PA.nao_disputam(_peca("Proposta (108728316)", ""), _peca("Proposta (108744857)", "")) == ""
     junto = {**_peca("Anexo cotações recebidas de fornecedor (53388215)", "CNPJ 46.841.451/0001-52")}
     assert PA.nao_disputam(junto, {"peca": {"titulo": "Proposta COMERCIAL BRUTAL BITE", "cnpj": "46841451000152"}, "texto": ""}) == "a compilação contém a outra"
+
+
+TR = ("Termo de Referência. O capacete será usado em resgate em altura e resgate terrestre. A luva terá punho na cor laranja. A faixa refletiva terá tipo colmeia. "
+      "O fornecedor indicará a garantia do produto.")
+COPIA = "Capacete para resgate veicular, regate em altura e resgate terrestre. Luva com punho na cor lranja, reforço externo. Faixa reletiva terá tipo colmeia."
+
+
+def test_mesmos_erros_que_o_orgao_nao_escreveu():
+    """Erro de digitação igual nas duas, na frase que o órgão escreveu certo."""
+    r = PA.mesmos_erros(COPIA, COPIA + " Entrega em 10 dias.", TR, [])
+    assert [(e["errado"], e["certo"]) for e in r["erros"]] == [("LRANJA", "LARANJA"), ("REGATE", "RESGATE"), ("RELETIVA", "REFLETIVA")] and r["de"] == 3
+    assert PA.mesmos_erros(COPIA, TR, TR, []) is None
+    assert PA._uma_letra("PROFISISONAL", "PROFISSIONAL") and not PA._uma_letra("PRODUTOS", "PRODUTO") and not PA._uma_letra("COLETIVA", "REFLETIVA")
+
+
+def test_mesmos_erros_inocentes():
+    assert PA.mesmos_erros(COPIA, COPIA, TR + COPIA, []) is None                       # o erro já estava no papel do órgão
+    assert PA.mesmos_erros(COPIA, COPIA, TR, [COPIA]) is None                          # três empresas: veio de fora
+    assert PA.mesmos_erros(COPIA, COPIA, "objeto diverso", []) is None                 # termo de referência cortado antes do item: 270006/001060/2024
+    frases = [f"item {a}{b} bomba hidraulica modelo {b}{a}" for a in "abcd" for b in "efgh"]
+    orgao = TR + " ".join(frases)                                                      # leitura ruim da imagem: muitos erros, poucos em comum
+    x, y = (COPIA + " " + " ".join(f.replace("hidraulica", p + chr(98 + n) + q) for n, f in enumerate(frases)) for p, q in (("hidr", "ulica"), ("hidra", "lica")))
+    assert len(PA.erros_sobre_o_orgao(x, PA._palavras(orgao))) >= 15
+    assert PA.mesmos_erros(x, x, orgao, []) and PA.mesmos_erros(x, y, orgao, []) is None
+
+
+def test_mesmos_erros_entram_na_comparacao_das_propostas():
+    a = ("201", "Cotação Alfa (201)", "60.417.378/0001-17 ALFA SOLUÇÕES LTDA " + COPIA)
+    b = ("202", "Cotação Beta (202)", "23.211.605/0001-27 BETA COMERCIO LTDA " + COPIA)
+    tr = ("100", "Termo de Referência (100)", TR)
+    (i,) = [i for i in PA.do_processo([a, b, tr])["indicios"] if i["tipo"] == "mesmos_erros"]
+    assert len(i["erros"]) == 3
+    prova = G.montar({"processo": "SEI-1", "indicios": [i]})
+    assert prova["grau"] == "medio" and "«REGATE» por RESGATE" in prova["prova"] and "que o órgão escreveu certo" in prova["prova"]
+    emop = " ".join(f"12.003.008{n}-A" for n in range(6))                       # catálogo oficial com erro próprio: 350006/010440/2024
+    assert PA.do_processo([a, (b[0], b[1], b[2] + emop), tr])["indicios"] == []
