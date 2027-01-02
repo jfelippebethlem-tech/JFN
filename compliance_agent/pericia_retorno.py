@@ -34,7 +34,7 @@ _TEMPO = ("atesto_antes_do_periodo", "atesto_depois_da_ob", "atesto_assinado_dep
 _ENCARGO = ("darf_recolhido_com_multa_e_juros", "multa_de_tributo_recolhido_tarde", "juros_de_conta_paga_em_atraso")
 # ponto da rubrica (`periciar.EIXOS`) → regras que tratam do mesmo assunto. Ponto fora daqui ainda não tem regra.
 ASSUNTO = {
-    "C3": ("ratificacao_depois_da_ob", "compra_fora_do_siafe", "contrato_acima_do_ato", "errata_sem_reabrir_prazo"),
+    "C3": ("contrato_assinado_depois_do_inicio", "ratificacao_depois_da_ob", "compra_fora_do_siafe", "contrato_acima_do_ato", "errata_sem_reabrir_prazo"),
     "C4": ("errata_sem_reabrir_prazo", "EDITAL-PRAZO", "e10.prazo_edital"),
     "C5": ("CLAUSULA-JULGADO", "fianca_de_quem_nao_e_banco"),
     "C6": ("e10.p4_fracionamento_objeto",),
@@ -49,7 +49,7 @@ ASSUNTO = {
     "O1": ("empenho_acima_do_credito",),
     "O2": ("despesa_sem_previo_empenho", "empenho_depois_da_medicao", "obra_iniciada_antes_do_empenho", "valor_empenhado_antes_de_medir",
            "empenho_acima_do_credito", "compra_fora_do_siafe"),
-    "O3": ("mesma_conta_bancaria", *_TEMPO, "credor_sem_beneficiario", "e10.ob_paga_acima_liquidado"), "O4": ("tac_irregularidade", "emergencia_seguida_de_tac", "multa_de_tributo_recolhido_tarde", "darf_recolhido_com_multa_e_juros"), "O5": _TEMPO, "X6": _TEMPO,
+    "O3": ("mesma_conta_bancaria", *_TEMPO, "credor_sem_beneficiario", "e10.ob_paga_acima_liquidado"), "O4": ("contrato_assinado_depois_do_inicio", "tac_irregularidade", "emergencia_seguida_de_tac", "multa_de_tributo_recolhido_tarde", "darf_recolhido_com_multa_e_juros"), "O5": _TEMPO, "X6": _TEMPO,
     "O6": ("abatimento_fora_da_liquidacao", "nota_paga_em_dois_processos", "competencia_do_pagamento", "memoria_de_calculo_nao_fecha", "mesmo_link_cobrado_duas_vezes", "consorcio_reparte_diferente",
            "retificacao_altera_valor", "placa_cobrada_em_dois_contratos", "beneficio_para_conta_do_orgao", "e10.ob_paga_acima_liquidado",
            "conta_glosada_sem_devolucao", "icms_sobre_demanda_nao_usada", "agua_cobrada_pela_media", "custo_indevido_na_planilha_do_tac", *_ENCARGO),

@@ -8864,6 +8864,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.contrato_assinado_depois_do_inicio:
+    modulo: compliance_agent/padroes/contrato_assinado_depois_do_inicio.py
+    simbolo: varrer
+    afirma: "Contrato assinado depois do início do prazo"
+    fonte:
+    - compliance.db/publicacoes_doerj (extratos de contrato e de termo aditivo)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/contrato_assinado_depois_do_inicio.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_contrato_assinado_depois_do_inicio.py::test_positivo_prazo_comecou_120_dias_antes_da_assinatura
+    controle_negativo: tests/test_padrao_contrato_assinado_depois_do_inicio.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Data de assinatura posterior à publicação, ou mais de seis meses antes dela: erro no extrato"
+      excluida_por: compliance_agent/padroes/_extrato_doe.py:assinatura_plausivel
+    - hipotese: "Extrato republicado com a data corrigida"
+      excluida_por: compliance_agent/padroes/_extrato_doe.py:ultimos
+    - hipotese: "Locação de imóvel, que se rege pela Lei 8.245/1991"
+      excluida_por: null
+    - hipotese: "Início só nominal, sem serviço antes da assinatura"
+      excluida_por: null
+    - hipotese: "Data digitada errada no extrato"
+      excluida_por: null
+    - hipotese: "Contrato de adesão de concessionária de serviço público"
+      excluida_por: compliance_agent/padroes/contrato_assinado_depois_do_inicio.py:julgar
+    dominio: "Extrato de contrato no Diário Oficial do Estado com data de assinatura legível (compliance_agent/padroes/contrato_assinado_depois_do_inicio.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/contrato_assinado_depois_do_inicio.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.aditivo_grande_no_primeiro_ano:
     modulo: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py
     simbolo: varrer
