@@ -94,7 +94,22 @@ def no_diario(x: dict, termos: list[dict], contratos: list[dict]) -> tuple[list[
     return sorted(meus, key=lambda t: t["de"]), fim, outros
 
 
-def julgar_no_diario(x: dict, meus: list[dict], fim: date, outros: list[str], obs: dict[str, list[dict]]) -> dict | None:
+def so_os_limpos(casos: list[tuple]) -> tuple[list[tuple], int]:
+    """(casos sem outro contrato que possa cobrir, cada termo num contrato só: o que venceu por último; quantos ficaram de fora). Na Fundação Saúde a
+    empresa tem dezenas de contratos e o extrato não diz a unidade: 144 casos só de dúvida em 02/01/2027. Função pura."""
+    usados, out, fora = set(), [], 0
+    for x, meus, fim, outros in sorted(casos, key=lambda c: c[2], reverse=True):
+        if outros:
+            fora += 1
+            continue
+        livres = [t for t in meus if (t["processo"], t["numero"]) not in usados]
+        usados |= {(t["processo"], t["numero"]) for t in livres}
+        if livres:
+            out.append((x, livres, fim))
+    return out, fora
+
+
+def julgar_no_diario(x: dict, meus: list[dict], fim: date, obs: dict[str, list[dict]]) -> dict | None:
     """Só contam os termos com OB paga à empresa; cada processo uma vez. Função pura."""
     pagos = {}
     for t in meus:
@@ -106,11 +121,10 @@ def julgar_no_diario(x: dict, meus: list[dict], fim: date, outros: list[str], ob
         return None
     valor = round(sum(v for _, v in pagos.values()), 2)
     lista = ", ".join(f"{t['numero']} ({p}, {_br(t['de'])})" for p, (t, _) in list(pagos.items())[:4])
-    return {"processo": x["processo"], "grau": "forte" if len(pagos) >= ROTINA and not outros else "medio", "sinal": "no_diario", "contrato": x["contrato"], "fato": f"{x['processo']}|{x['contrato']}",
+    return {"processo": x["processo"], "grau": "forte" if len(pagos) >= ROTINA else "medio", "sinal": "no_diario", "contrato": x["contrato"], "fato": f"{x['processo']}|{x['contrato']}",
             "empresa": meus[0]["empresa"], "fim_do_contrato": str(fim), "termos_pagos": len(pagos), "termos_publicados": len(meus), "valor_pago_nos_termos": valor, "processos_dos_termos": list(pagos),
             "prova": (f"DOERJ de {x['publicado']:%d/%m/%Y}, contrato emergencial {x['contrato']} ({E.partes_publicas(x['partes'])}), assinado em {x['assinatura']:%d/%m/%Y}; com os aditivos publicados, até "
-                      f"{fim:%d/%m/%Y}. Depois disso, {len(meus)} termo(s) de ajuste publicados e {len(pagos)} com OB paga, R$ {C.fmt(valor)}: {lista}" + (", e outros" if len(pagos) > 4 else "")
-                      + (f". Conferir se cobrem o serviço: contratos {', '.join(outros)}" if outros else "")),
+                      f"{fim:%d/%m/%Y}. Depois disso, {len(meus)} termo(s) de ajuste publicados e {len(pagos)} com OB paga, R$ {C.fmt(valor)}: {lista}" + (", e outros" if len(pagos) > 4 else "")),
             "porque": ("a emergência acabou no papel e seguiu sem contrato nem disputa, com a mesma empresa. Pedir a licitação que deveria ter substituído o contrato e a apuração de quem deu causa "
                        "(Lei 14.133/2021, art. 75, §6º; nas estatais, Lei 13.303/2016, art. 29, §2º). Inocentes não excluídas: licitação parada por decisão de terceiro; contrato novo não publicado. Não prova dano"),
             "fonte": "Diário Oficial (contrato, aditivos e termos) × OB do SIAFE"}
@@ -147,7 +161,8 @@ def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
         contratos = [x for x in E.ultimos(E.publicados(con, PA.CONSULTA)) if x["contrato"] and x["assinatura"]]
         termos = TI.termos(con)
         diario = [(x, *r) for x in contratos if x["processo"] and (r := no_diario(x, termos, contratos)) and not {processo_sei(t["processo"]) for t in r[0]} & ja]
-        obs = C.obs_pagas(con, sorted(ja | {p for _, ts, _, _ in diario for t in ts if (p := processo_sei(t["processo"]))}))
+        diario, com_outro = so_os_limpos(diario)
+        obs = C.obs_pagas(con, sorted(ja | {p for _, ts, _ in diario for t in ts if (p := processo_sei(t["processo"]))}))
     finally:
         con.close()
     achados = [a for c in casos if (a := julgar(c, obs))] + [a for d in diario if (a := julgar_no_diario(*d, obs))]
@@ -157,5 +172,5 @@ def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
     achados.sort(key=lambda a: (a["grau"] != "forte", -a["valor_pago_nos_termos"]))
     achados = achados[: limite or None]
     C.completar_com_ob(achados)
-    cob = {"contratos_emergenciais": base["emergenciais"], "com_termo_depois_do_fim": len(base["nao_acabou"]), "no_diario": len(diario), "sem_ob_paga": len(casos) - sum(1 for c in casos if julgar(c, obs))}
+    cob = {"contratos_emergenciais": base["emergenciais"], "com_termo_depois_do_fim": len(base["nao_acabou"]), "no_diario": len(diario), "no_diario_com_outro_contrato": com_outro, "sem_ob_paga": len(casos) - sum(1 for c in casos if julgar(c, obs))}
     return C.resultado(ID, base["emergenciais"], cob, achados, "compliance.db: compras_diretas_tcerj, contratos_siga, doerj_tac, ob_orcamentaria_siafe (_ob_paga)")
