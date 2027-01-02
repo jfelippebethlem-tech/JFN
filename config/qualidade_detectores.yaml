@@ -8481,6 +8481,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.parcela_paga_com_contas_em_atraso:
+    modulo: compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py
+    simbolo: varrer
+    afirma: "O próprio órgão registrou que faltavam prestações de contas da parceria e a parcela seguinte foi paga sem que os autos mostrem a entrega"
+    fonte:
+    - "data/sei_arquivo (e-mails, ofícios, despachos e pareceres das parcerias)"
+    - "compliance.db/ob_orcamentaria_siafe (OB paga depois da cobrança)"
+    grava: data/padroes/parcela_paga_com_contas_em_atraso.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_parcela_paga_com_contas_em_atraso.py::test_positivo_fiscal_cobra_as_contas_e_a_parcela_sai
+    controle_negativo: tests/test_padrao_parcela_paga_com_contas_em_atraso.py::test_negativo_contas_aprovadas_ou_juntadas_antes_do_pagamento
+    hipoteses_inocentes:
+    - hipotese: "Contas apresentadas ou aprovadas antes do pagamento"
+      excluida_por: compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py:pagas_depois
+    - hipotese: "Frase condicional, cláusula ou modelo"
+      excluida_por: compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py:falta
+    - hipotese: "Contas no CONVERJ ou em outro processo"
+      excluida_por: null
+    - hipotese: "Justificativa aceita fora dos autos"
+      excluida_por: null
+    dominio: "Parceria com e-mail, ofício, despacho ou parecer do órgão que fale da prestação de contas (compliance_agent/padroes/parcela_paga_com_contas_em_atraso.py:falta)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/parcela_paga_com_contas_em_atraso.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.emergencia_seguida_de_tac:
     modulo: compliance_agent/padroes/emergencia_seguida_de_tac.py
     simbolo: varrer
