@@ -158,7 +158,7 @@ def _possivel(per: tuple[int, int], publicado: str, meses_da_ob) -> tuple[int, i
     if per[1] <= int(publicado[:4]) * 12 + int(publicado[5:7]) - 1:
         return per
     antes = (per[0] - 12, per[1] - 12)
-    return antes if any(m is not None and antes[0] <= m <= antes[1] for m in meses_da_ob) else None
+    return antes if any(m is not None and antes[0] <= m <= antes[1] and m < per[0] for m in meses_da_ob) else None
 
 
 def periodo_pago(termos: list[tuple[float, tuple[int, int] | None, str]], obs: list[tuple[float, int | None, date | None]]) -> tuple[int, int] | None:

@@ -155,4 +155,6 @@ def test_periodo_posterior_a_publicacao_e_impossivel():
     t = (191681.33, (_m(12, 2025), _m(12, 2025)), "2025-03-12")
     assert T.periodo_pago([t], [(185650.99, _m(12, 2024), date(2025, 4, 3))]) == (_m(12, 2024), _m(12, 2024))
     assert T.periodo_pago([t], [(185650.99, _m(1, 2025), date(2025, 4, 3))]) is None                         # só se troca o ano com a OB confirmando
+    longo = (14500.0, (_m(7, 2024), _m(7, 2025)), "2024-09-17")                                              # SEI-080002/017842/2024: só o fim está errado
+    assert T.periodo_pago([longo], [(13804.0, _m(7, 2024), date(2024, 9, 27))]) is None
     assert T.periodo_pago([(1.0, (_m(3, 2025), _m(3, 2025)), "2025-03-12")], []) == (_m(3, 2025), _m(3, 2025))   # mês da publicação vale
