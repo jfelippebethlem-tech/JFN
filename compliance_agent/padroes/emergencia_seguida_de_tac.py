@@ -99,7 +99,7 @@ def julgar_no_diario(x: dict, meus: list[dict], fim: date, outros: list[str], ob
     pagos = {}
     for t in meus:
         p = processo_sei(t["processo"])
-        v = sum(float(o["valor"] or 0) for o in obs.get(p, []) if nome_empresa(o.get("nome") or "") == t["chave"])
+        v = sum(float(o["valor"] or 0) for o in obs.get(p, []) if nome_empresa(o.get("nome_credor") or "") == t["chave"])
         if p and v:
             pagos[p] = (t, v)
     if not pagos or not x["processo"]:
