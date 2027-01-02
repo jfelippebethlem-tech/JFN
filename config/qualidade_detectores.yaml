@@ -8900,6 +8900,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.prorrogacao_assinada_depois_do_fim:
+    modulo: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py
+    simbolo: varrer
+    afirma: "Prorrogação assinada depois do fim do contrato"
+    fonte:
+    - compliance.db/publicacoes_doerj (extratos de contrato e de termo aditivo)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/prorrogacao_assinada_depois_do_fim.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_prorrogacao_assinada_depois_do_fim.py::test_positivo_quarenta_e_cinco_dias_depois
+    controle_negativo: tests/test_padrao_prorrogacao_assinada_depois_do_fim.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Termo anterior que cobria o intervalo"
+      excluida_por: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:coberto
+    - hipotese: "Obra ou contrato de escopo, cuja vigência se estende até a conclusão"
+      excluida_por: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:julgar
+    - hipotese: "Prazo de execução, que não extingue o contrato"
+      excluida_por: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:ler
+    - hipotese: "Data digitada errada no extrato"
+      excluida_por: null
+    - hipotese: "Termo anterior não publicado ou não achado"
+      excluida_por: null
+    dominio: "Extrato de termo aditivo de prorrogação no Diário Oficial do Estado com data de assinatura legível (compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/prorrogacao_assinada_depois_do_fim.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.aditivo_grande_no_primeiro_ano:
     modulo: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py
     simbolo: varrer

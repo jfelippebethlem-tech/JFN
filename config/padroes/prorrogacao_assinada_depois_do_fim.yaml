@@ -1,0 +1,19 @@
+id: prorrogacao_assinada_depois_do_fim
+nome: "Prorrogação assinada depois do fim do contrato"
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-260006/020129/2024
+  caso: "UERJ, contrato 43/2024 (Elevator), de 30 dias: termo 01 assinado em 04/10/2024 para período de 10/08/2024 e termo 02 assinado em 13/03/2025 para período de 01/10/2024"
+norma:
+  - "Lei 8.666/1993 art. 57, §2º"
+  - "Lei 14.133/2021 arts. 107 e 111"
+sinal: >
+  O termo aditivo de prorrogação foi assinado quando o período novo já corria, e nenhum termo anterior cobria o dia. Forte: 30 dias ou mais. Médio: de 10 a 29 dias, ou 30 dias ou mais com construtora ou contrato de escopo. Fraco: o resto.
+explicacoes_inocentes:
+  - "Termo anterior que cobria o intervalo (excluído)"
+  - "Obra ou contrato de escopo, cuja vigência se estende até a conclusão (excluído)"
+  - "Prazo de execução, que não extingue o contrato (excluído)"
+  - "Data digitada errada no extrato"
+  - "Termo anterior não publicado ou não achado"
+controle_positivo: SEI-260006/020129/2024
+controle_negativo: tests/test_padrao_prorrogacao_assinada_depois_do_fim.py::test_negativos
