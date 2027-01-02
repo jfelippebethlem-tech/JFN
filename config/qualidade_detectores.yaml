@@ -5237,6 +5237,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.postos_pagos_acima_da_medicao:
+    modulo: compliance_agent/padroes/postos_pagos_acima_da_medicao.py
+    simbolo: varrer
+    afirma: Planilha comparativa da Administração, que dá o valor a pagar, conta mais postos de trabalho do que a medição da própria empresa no mesmo processo
+    fonte:
+    - data/sei_arquivo (planilha comparativa e planilha de medição)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/postos_pagos_acima_da_medicao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_postos_pagos_acima_da_medicao.py::test_positivo_planilha_da_administracao_conta_cinco_postos_a_mais_que_a_medicao
+    controle_negativo: tests/test_padrao_postos_pagos_acima_da_medicao.py::test_negativo_a_administracao_corrige_a_medicao_para_menos
+    hipoteses_inocentes:
+    - hipotese: Remanejamento entre funções, com a mesma soma de postos
+      excluida_por: compliance_agent/padroes/postos_pagos_acima_da_medicao.py:julgar
+    - hipotese: Medição em várias folhas, uma por unidade
+      excluida_por: compliance_agent/padroes/postos_pagos_acima_da_medicao.py:confrontar
+    - hipotese: Comparativa refeita depois, com a quantidade corrigida
+      excluida_por: compliance_agent/padroes/postos_pagos_acima_da_medicao.py:confrontar
+    - hipotese: Quadro da medição tirado no fim do mês, depois de demissões
+      excluida_por: null
+    - hipotese: Posto vago descontado depois do total
+      excluida_por: null
+    dominio: 'Processo com planilha comparativa da Administração e medição da empresa com quatro preços unitários iguais (compliance_agent/padroes/postos_pagos_acima_da_medicao.py:confrontar)'
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/postos_pagos_acima_da_medicao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.valor_empenhado_antes_de_medir:
     modulo: compliance_agent/padroes/valor_empenhado_antes_de_medir.py
     simbolo: varrer
