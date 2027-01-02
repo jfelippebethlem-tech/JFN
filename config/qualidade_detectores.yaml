@@ -8466,6 +8466,38 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.abatimento_fora_da_liquidacao:
+    modulo: compliance_agent/padroes/abatimento_fora_da_liquidacao.py
+    simbolo: varrer
+    afirma: "Glosa ou desconto escrito nos autos e Nota de Liquidação pelo valor cheio"
+    fonte:
+    - "data/sei_arquivo (notas fiscais, relatórios de fiscalização e Notas de Liquidação)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/abatimento_fora_da_liquidacao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_abatimento_fora_da_liquidacao.py::test_positivo_nl_pelo_valor_cheio
+    controle_negativo: tests/test_padrao_abatimento_fora_da_liquidacao.py::test_negativo_nl_pelo_devido_ou_glosa_retida_na_nl
+    hipoteses_inocentes:
+    - hipotese: "Glosa retida ou estornada em outra Nota de Liquidação do processo"
+      excluida_por: compliance_agent/padroes/abatimento_fora_da_liquidacao.py:julgar
+    - hipotese: "Dedução de material da base do ISS, que não é desconto no preço"
+      excluida_por: compliance_agent/padroes/abatimento_fora_da_liquidacao.py:abatimentos
+    - hipotese: "Acerto em processo ou mês seguinte"
+      excluida_por: null
+    - hipotese: "Nota fiscal substituída"
+      excluida_por: null
+    dominio: "Processo com Nota de Liquidação legível e abatimento escrito (compliance_agent/padroes/abatimento_fora_da_liquidacao.py:abatimentos)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/abatimento_fora_da_liquidacao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer
