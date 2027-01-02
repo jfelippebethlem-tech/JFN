@@ -121,3 +121,40 @@ def test_retencao_de_quem_cede_mao_de_obra_conta_como_pago(monkeypatch):
     assert T.por_empresa(f)["batem"] == 2
     f.execute("UPDATE ob_orcamentaria_siafe SET valor = 70.0 WHERE valor = 79.2")
     assert T.por_empresa(f)["batem"] == 1
+
+
+def _m(mes, ano):
+    return ano * 12 + mes - 1
+
+
+def test_periodo_do_termo_que_a_ordem_pagou():
+    """02/01/2027, SEI-100005/001761/2026: dois termos no processo; a OB de 07/04/2026, competência 02/2026, é do 002/2026 (janeiro e
+    fevereiro), e o leitor dizia maio e junho, do 005/2026."""
+    from datetime import date
+    t5, t2 = (53027.80, (_m(5, 2026), _m(6, 2026)), "2026-08-14"), (97872.47, (_m(1, 2026), _m(2, 2026)), "2026-04-01")
+    ob = (82408.62, _m(2, 2026), date(2026, 4, 7))
+    assert T.periodo_pago([t5, t2], [ob]) == (_m(1, 2026), _m(2, 2026))
+    assert T.periodo_pago([t5, t2], [(82408.62, None, date(2026, 4, 7))]) == (_m(1, 2026), _m(2, 2026))      # sem competência: valor e data
+    assert T.periodo_pago([t5, t2], [(10.0, None, date(2026, 9, 7))]) is None                                # nada diz qual dos dois foi
+    assert T.periodo_pago([t5], [(10.0, None, None)]) == t5[1]                                               # termo único não se escolhe
+    assert T.periodo_pago([], [ob]) is None
+
+
+def test_periodo_de_dois_termos_pagos():
+    from datetime import date
+    a, b, c = ((100.0, (_m(x, 2026), _m(x, 2026)), "2026-05-01") for x in (1, 2, 4))
+    def ob(v, mes):
+        return (v, _m(mes, 2026), date(2026, 5, 20))
+    assert T.periodo_pago([a, b, c], [ob(90.0, 1), ob(90.0, 2)]) == (_m(1, 2026), _m(2, 2026))               # meses seguidos: vale o conjunto
+    assert T.periodo_pago([a, b, c], [ob(85.0, 1), ob(95.0, 4)]) == (_m(4, 2026), _m(4, 2026))               # com buraco: o maior pagamento
+
+
+def test_periodo_posterior_a_publicacao_e_impossivel():
+    """SEI-310003/000023/2025: publicado em 12/03/2025 para «01 a 31 de dezembro de 2025»; a OB diz competência 12/2024."""
+    from datetime import date
+    t = (191681.33, (_m(12, 2025), _m(12, 2025)), "2025-03-12")
+    assert T.periodo_pago([t], [(185650.99, _m(12, 2024), date(2025, 4, 3))]) == (_m(12, 2024), _m(12, 2024))
+    assert T.periodo_pago([t], [(185650.99, _m(1, 2025), date(2025, 4, 3))]) is None                         # só se troca o ano com a OB confirmando
+    longo = (14500.0, (_m(7, 2024), _m(7, 2025)), "2024-09-17")                                              # SEI-080002/017842/2024: só o fim está errado
+    assert T.periodo_pago([longo], [(13804.0, _m(7, 2024), date(2024, 9, 27))]) is None
+    assert T.periodo_pago([(1.0, (_m(3, 2025), _m(3, 2025)), "2025-03-12")], []) == (_m(3, 2025), _m(3, 2025))   # mês da publicação vale

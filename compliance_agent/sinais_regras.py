@@ -165,7 +165,8 @@ def _atesto_depois(j: dict):
     for x in j["atesto_depois"]:
         quem = " e ".join(f"{q['cargo'].lower()} em {_dia_br(q['em'])}" for q in x["quem"][:2])
         yield x["processo"], "atesto_depois_da_ob", 3 if not x["outros_antes"] else 1, (
-            f"pago em {_dia_br(x['pago_em'])} ({x['ob']}, R$ {fmt(x['pago'])} a {x['empresa']}) e atestado {x['dias']} dias depois: {quem} ({x['doc_id']})"), (
+            f"pago em {_dia_br(x['pago_em'])} ({x['ob']}, R$ {fmt(x['pago'])} a {x['empresa']}) e atestado {x['dias']} dias depois: {quem} ({x['doc_id']})"
+            + (f". Conferir o número: {x['ligacao']}" if x.get("ligacao") else "")), (
             "atesto anterior que não foi juntado ou que não se leu; segunda assinatura de um atesto já feito; ordem bancária de outro processo, com o número "
             "digitado errado no SIAFE (conferir se ela é posterior ao serviço)")
 
@@ -256,7 +257,22 @@ def so_do_piso(banco: Path) -> set[str]:
     return {p for p, v in por.items() if all(v)}
 
 
-def do_tac(con, piso: set[str] = frozenset()) -> tuple[list[tuple], set[str]]:
+def ligacoes_das_obs(banco: Path) -> dict[str, str]:
+    """{dígitos do processo: aviso} onde uma OB paga traz um processo e a liquidação dela traz outro (`processo_da_ob`)."""
+    from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent.processo_da_ob import divergencias
+    con = sqlite3.connect(f"file:{banco}?mode=ro", uri=True, timeout=60)
+    try:
+        div, paga, avisos = divergencias(con), ob_paga_sql(con), {}
+        for i, d in div.items():
+            if con.execute(f"SELECT 1 FROM ob_orcamentaria_siafe WHERE rowid = ? AND {paga}", (i,)).fetchone():
+                avisos.setdefault(_digitos(d.vale), d.texto)
+    finally:
+        con.close()
+    return avisos
+
+
+def do_tac(con, piso: set[str] = frozenset(), avisos: dict[str, str] = {}) -> tuple[list[tuple], set[str]]:
     """Pago por termo de ajuste (TAC), com empresa, período e valor da ordem bancária. 31/12/2026 MEDIDO: `tac_alvo` já trazia 154 dos
     164 processos em que a perícia deu grave por TAC, e ela relia tudo para redescobrir (5.838 fatias em 169 processos; 158 graves)."""
     from compliance_agent.padroes._pagamento_comum import fmt
@@ -278,7 +294,8 @@ def do_tac(con, piso: set[str] = frozenset()) -> tuple[list[tuple], set[str]]:
         resumo = (f"pago por termo de ajuste (TAC), sem contrato que cobrisse o serviço: R$ {fmt(pago)} em ordem bancária a {empresa}{periodo}"
                   + (f". A mesma empresa recebeu assim em {n} processos deste órgão (R$ {fmt(soma)})" if n > 1 else "")
                   + (". Os autos falam em apuração de responsabilidade instaurada" if instaurada else
-                     ". Nos documentos lidos não se localizou apuração de responsabilidade instaurada" if lido else ""))
+                     ". Nos documentos lidos não se localizou apuração de responsabilidade instaurada" if lido else "")
+                  + (f". Conferir o número: {avisos[_digitos(p)]}" if _digitos(p) in avisos else ""))
         linhas.append((_digitos(p), "pago_por_tac", 3, _texto(resumo)[:600],
                        "serviço essencial que não podia parar enquanto a licitação corria: conferir a causa do atraso", ""))
     return linhas, {"pago_por_tac"}
@@ -315,7 +332,7 @@ def publicar(con=None, raiz: Path = RAIZ) -> dict:
     c, rc = de_pessoas(raiz / "data")
     proprio, con, t = con is None, con or D.conectar({}), _tabela()
     try:
-        e, re_ = do_tac(con, so_do_piso(raiz / "data" / "compliance.db"))
+        e, re_ = do_tac(con, so_do_piso(raiz / "data" / "compliance.db"), ligacoes_das_obs(raiz / "data" / "compliance.db"))
         linhas, regras = numerar(sem_tac_repetido(a + b + c + e)), sorted(ra | rb | rc | re_)
         if not regras:
             raise RuntimeError("nenhuma regra lida: a tabela fica como está")

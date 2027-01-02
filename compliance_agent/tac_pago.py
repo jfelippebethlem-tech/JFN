@@ -152,6 +152,39 @@ def _periodo_solto(t: str) -> tuple[int, int] | None:
     return _cabe(ini, fim)
 
 
+def _possivel(per: tuple[int, int], publicado: str, meses_da_ob) -> tuple[int, int] | None:
+    """O período, se não acaba depois do mês da publicação: indenização é de serviço já prestado. Se acaba, é ano digitado errado, e só se
+    troca pelo anterior quando a competência da OB confirma (SEI-310003/000023/2025: «dezembro de 2025» publicado em 12/03/2025, OB de 12/2024)."""
+    if per[1] <= int(publicado[:4]) * 12 + int(publicado[5:7]) - 1:
+        return per
+    antes = (per[0] - 12, per[1] - 12)
+    return antes if any(m is not None and antes[0] <= m <= antes[1] and m < per[0] for m in meses_da_ob) else None
+
+
+def periodo_pago(termos: list[tuple[float, tuple[int, int] | None, str]], obs: list[tuple[float, int | None, date | None]]) -> tuple[int, int] | None:
+    """O período de serviço do termo que as OBs do processo pagaram; None se não dá para saber qual foi. `termos` = (valor, período, publicação
+    AAAA-MM-DD); `obs` = (valor, mês da competência, dia). 02/01/2027: valia o primeiro extrato do banco, e a OB de janeiro e fevereiro saía
+    como de maio e junho (SEI-100005/001761/2026). Manda a competência da OB; depois, o valor."""
+    meses = [m for _, m, _ in obs]
+    ts = [(v, _possivel(p, pub, meses), pub) for v, p, pub in termos if p]
+    if len({p for _, p, _ in ts}) < 2 and len(ts) == len(termos):
+        return ts[0][1] if ts else None
+    pagos: dict[tuple[int, int], float] = defaultdict(float)
+    for valor, mes, dia in obs:
+        notas = defaultdict(set)
+        for v, p, pub in ts:
+            if p and not (dia and (dia - date.fromisoformat(pub[:10])).days < DIAS[0]):         # a OB não sai antes do termo
+                notas[mes is not None and p[0] <= mes <= p[1], bool(v) and MINIMO <= valor / v <= MAXIMO].add(p)
+        melhor = max(notas, default=(False, False))
+        if any(melhor) and len(notas[melhor]) == 1:
+            pagos[next(iter(notas[melhor]))] += valor
+    if not pagos:
+        return None
+    ps = sorted(pagos)
+    seguidos = all(b[0] <= a[1] + 1 for a, b in zip(ps, ps[1:]))
+    return (ps[0][0], max(b for _, b in ps)) if seguidos else max(ps, key=lambda p: pagos[p])
+
+
 def _mes(m: int) -> str:
     return f"{m % 12 + 1:02d}/{m // 12}"
 

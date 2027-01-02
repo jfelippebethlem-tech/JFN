@@ -30,6 +30,8 @@ _RE_VALOR_DELA = re.compile(r"(?:valor\s+(?:total(?:\s+da\s+medi[çc][ãa]o)?|da
                             r"|no\s+valor(?:\s+total)?(?:\s+de)?)\s*:?\s*" + _VAL, re.I)
 _RE_VALOR_ALHEIO = re.compile(r"(?:contratad[oa]|contrato|empenho|ordem\s+de\s+servi[çc]o|da\s+OS)\s*:?\s*(?:[ée]\s+de\s+)?" + _VAL, re.I)
 
+# 02/01/2027: a EMOP chama a medição de «Planilha Valorada» e «Atestado de Realização de Serviços»; sem «medição» no título, o processo de origem era pulado
+_RE_TIT_MED = re.compile(E._RE_TIT_MED.pattern + r"|planilha\s+(?:valorada|com\s+mem)|atesta(?:do|[çc][ãa]o)\s+de\s+(?:realiza|execu)", re.I)
 _RE_NE_ANTES = re.compile(r"nota\s+de\s+empenho|\d{4}NE\d{5}", re.I)      # «Nota de Empenho nº …, no valor de R$ …»: o valor é o do empenho
 
 
@@ -70,7 +72,7 @@ def varrer(limite: int | None = None) -> dict:
     cob = {"notas_de_empenho_ilegiveis": 0}
     achados = []
     for tag, p in idx.items():
-        if not any(E._RE_TIT_MED.search(d["titulo"] or "") for d in p["docs"]):
+        if not any(_RE_TIT_MED.search(d["titulo"] or "") for d in p["docs"]):
             continue
         funil["com_medicao"] += 1
         onde: dict[tuple[date, date, float], dict] = {}

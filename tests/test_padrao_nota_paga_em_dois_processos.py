@@ -54,3 +54,38 @@ def test_varrer_cruza_as_pastas_e_leva_a_ob(tmp_path, monkeypatch):
     a, = P.varrer()["achados"]
     assert (a["processo"], a["outro_processo"], a["grau"]) == ("SEI-300001/003854/2026", "SEI-300001/003616/2026", "forte")
     assert "143571462" in a["prova"] and "147667248" in a["prova"] and "R$ 139.600,00" in a["prova"]
+
+
+def _nl(numero, processo, notas, credor="11210951000101"):
+    from compliance_agent.padroes._pagamento_comum import fmt
+    soma = sum(v for _, v in notas)
+    return (f"Governo do Estado do Rio de Janeiro Nota de Liquidação 180100 - SECRETARIA {numero} 14/07/25 Valor Bruto {fmt(soma)} Credor {credor} - BRASIL COMERCIO "
+            "Documentos Comprobatórios Tipo Número Processo Competência Data Valor "
+            + " ".join(f"Nota Fiscal {n} SEI-{processo} 06/2025 06/06/2025 {fmt(v)}" for n, v in notas) + f" Total Documentos Comprobatórios {fmt(soma)}")
+
+
+def _liq(ob_b="2025OB16015", **troca):
+    """SEEDUC, contrato 20/2025: a nota 1391 está na 2025NL13182 (069189) e na 2025NL13648 (069278), cada NL com a sua OB paga."""
+    nls = {"a": P.da_liquidacao(_nl("2025NL13182", "030001/069189/25", [("1385", 44934.48), ("1391", 61344.0)])),
+           "b": P.da_liquidacao(_nl("2025NL13648", "030001/069278/25", [("1391", troca.get("valor", 61344.0)), ("1458", 125778.8)], troca.get("credor", "11210951000101")))}
+    obs = {"a": [{"nl": "2025NL13182", "numero_ob": "2025OB14154", "data_emissao": "09/07/2025"}],
+           "b": [{"nl": "2025NL13648", "numero_ob": ob_b, "data_emissao": "14/07/2025"}] if ob_b else []}
+    return P.liquidadas_duas_vezes({p: [{**n, "doc": "doc"}] for p, n in nls.items()}, obs)
+
+
+def test_positivo_nota_em_duas_liquidacoes_pagas():
+    r, = _liq()
+    assert (r["cnpj"], r["grau"], r["valor"], r["notas"]) == ("11210951000101", "forte", 61344.0, [("1391", 61344.0)])
+    assert [(x["processo"], x["nl"], x["ob"]) for x in r["pagamentos"]] == [("a", "2025NL13182", "2025OB14154"), ("b", "2025NL13648", "2025OB16015")]
+
+
+def test_negativo_liquidacao_sem_ob_paga_outro_valor_ou_outro_credor():
+    assert _liq(ob_b=None) == []                          # a NL refeita em outro processo não foi paga duas vezes
+    assert _liq(valor=30000.0) == []                      # a nota dividida entre duas NL
+    assert _liq(credor="99888777000100") == []
+
+
+def test_liquidacao_anulada_ou_que_nao_fecha_a_conta_nao_vale():
+    t = _nl("2025NL1", "030001/069189/25", [("1391", 61344.0)]).replace("2025NL1", "2025NL00001")
+    assert P.da_liquidacao(t)["notas"] == [("1391", 61344.0)]
+    assert P.da_liquidacao(t + " Anulação") is None and P.da_liquidacao(t.replace("Comprobatórios 61.344,00", "Comprobatórios 61.345,00")) is None

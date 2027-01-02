@@ -153,12 +153,15 @@ def alvos(fonte: sqlite3.Connection) -> list[tuple]:
     from compliance_agent import tac_pago as T
     from compliance_agent.dominio import processo_id as PID
     from compliance_agent.reincidencia import credores
-    per: dict[str, tuple[int, int]] = {}
-    for proc, objeto in fonte.execute("SELECT processo, objeto FROM doerj_tac WHERE processo <> '' AND valor > 0"):
-        k = PID.chave_processo(proc)
-        if k and (x := T._periodo(T._maiusculas(objeto))):
-            per.setdefault(k, x)
+    from compliance_agent.tac_irregularidades import pagamentos
+    termos: dict[str, list[tuple]] = {}
+    for proc, objeto, valor, publicado in fonte.execute("SELECT processo, objeto, valor, data_doe FROM doerj_tac WHERE processo <> '' AND valor > 0"):
+        if k := PID.chave_processo(proc):
+            termos.setdefault(k, []).append((float(valor), T._periodo(T._maiusculas(objeto)), publicado))
+    obs = pagamentos(fonte, set(termos))
     pagos = credores(fonte, {PID.chave_processo(p) for (p,) in fonte.execute("SELECT DISTINCT processo FROM doerj_tac WHERE processo <> ''")} - {None})
+    per = {k: p for k, c in pagos.items() if (p := T.periodo_pago(termos.get(k, []), [
+        (o["valor"], o["mes"], o["dia"]) for o in obs.get(k, []) if o["cnpj"][:8] == c["cnpj"][:8]]))}
     return [(k, c["cnpj"][:8], c["nome"], *((_mes(per[k][0]), _mes(per[k][1])) if k in per else (None, None)), c["pago"])
             for k, c in pagos.items() if c.get("cnpj") and c.get("pago")]
 
@@ -330,8 +333,9 @@ def atesto_depois(fonte: sqlite3.Connection, assinam: list[tuple]) -> list[dict]
     """Atesto assinado depois da ÚLTIMA ordem bancária à empresa: o dinheiro saiu antes de alguém declarar que o serviço foi prestado
     (Lei 4.320/1964, art. 63). Um item por documento; `outros_antes` = quantos já haviam assinado o MESMO papel antes do pagamento."""
     from compliance_agent.dominio.pagamento import ob_paga_sql
+    from compliance_agent import processo_da_ob as PO
     from compliance_agent.ob_processo import grafias_gravadas
-    paga = ob_paga_sql(fonte)
+    paga, div = ob_paga_sql(fonte), PO.divergencias(fonte)
     por: dict[tuple[str, str], dict[str, list]] = {}
     for proc, raiz, doc, nome, cargo, em, papel in assinam:
         if papel == "atestou":
@@ -339,8 +343,8 @@ def atesto_depois(fonte: sqlite3.Connection, assinam: list[tuple]) -> list[dict]
     itens = []
     for (proc, raiz), docs in por.items():
         grafias = sorted(grafias_gravadas(fonte, [f"SEI-{proc}"]))
-        obs = fonte.execute("SELECT substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2), numero_ob, valor, nome_credor "
-                            f"FROM ob_orcamentaria_siafe WHERE processo IN ({','.join('?' * len(grafias))}) AND substr(credor,1,8) = ? AND {paga}",
+        obs = fonte.execute("SELECT substr(data_emissao,7,4)||'-'||substr(data_emissao,4,2)||'-'||substr(data_emissao,1,2), numero_ob, valor, nome_credor, rowid "
+                            f"FROM ob_orcamentaria_siafe WHERE {PO.onde(fonte, 'processo IN (' + ','.join('?' * len(grafias)) + ')', [proc])} AND substr(credor,1,8) = ? AND {paga}",
                             (*grafias, raiz)).fetchall()
         if not obs:                                      # sem a OB não se sabe: não é «em dia»
             continue
@@ -350,7 +354,8 @@ def atesto_depois(fonte: sqlite3.Connection, assinam: list[tuple]) -> list[dict]
             if tarde:
                 itens.append({"processo": proc, "cnpj_raiz": raiz, "empresa": ultima[3], "doc_id": doc, "pago_em": ultima[0], "ob": ultima[1],
                               "pago": round(sum(o[2] for o in obs), 2), "dias": (date.fromisoformat(tarde[-1][0]) - date.fromisoformat(ultima[0])).days,
-                              "quem": [{"nome": n, "cargo": c, "em": e} for e, n, c in tarde], "outros_antes": len(ass) - len(tarde)})
+                              "quem": [{"nome": n, "cargo": c, "em": e} for e, n, c in tarde], "outros_antes": len(ass) - len(tarde),
+                              "ligacao": div[ultima[4]].texto if ultima[4] in div else None})
     return sorted(itens, key=lambda x: (x["outros_antes"] > 0, -x["dias"], x["processo"]))
 
 

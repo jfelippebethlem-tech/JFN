@@ -227,6 +227,7 @@ def ob_pagas(processos: set[str]) -> dict[str, dict]:
     A devolução sai da soma pela régua de `ob_processo`: `valor` é o que ficou pago; OB com guia de devolução de valor
     desconhecido fica fora e aparece em `devolucao_sem_valor` (R$ bruto), para que 0,00 não se leia como "nada pago"."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.processo_da_ob import PID, divergencias, onde
     from compliance_agent.ob_processo import _consolidar, _gds, _linha, _select, grafias_gravadas
     if not processos or not DB.exists():
         return {}
@@ -234,16 +235,17 @@ def ob_pagas(processos: set[str]) -> dict[str, dict]:
     con = con_ro()
     try:
         de = grafias_gravadas(con, canons)
-        variantes = sorted(de)
+        variantes, div = sorted(de), divergencias(con)
         # filtro no SQL (IN em C): o laço Python sobre 1,36 mi de linhas levava ~15 min na VM-1 carregada
         achadas: dict[str, dict] = {}
         for k in range(0, len(variantes), 500):
             lote = variantes[k:k + 500]
-            for r in con.execute(f"SELECT {_select(con)}, nome_credor, processo FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND processo IN "
-                                 f"({','.join('?' * len(lote))})", lote):
+            for r in con.execute(f"SELECT {_select(con)}, nome_credor, rowid, processo FROM ob_orcamentaria_siafe WHERE {_ob_paga(con)} AND "
+                                 + onde(con, f"processo IN ({','.join('?' * len(lote))})", lote), lote):
                 o = _linha(r)
-                achadas.setdefault(de[r[-1]], {})[(o["numero_ob"], o["ug_emitente"])] = {
-                    **o, "nome_credor": r[-2], "via": "processo"}
+                d = div.get(r[-2])
+                achadas.setdefault(de[r[-1]] if d is None or d.vale == d.na_ob else PID.legivel(d.vale), {})[(o["numero_ob"], o["ug_emitente"])] = {
+                    **o, "nome_credor": r[-3], "via": "processo"}
         gds = _gds(con) if achadas else {}
         out: dict[str, dict] = {}
         for proc, obs in achadas.items():

@@ -268,3 +268,15 @@ def test_pesquisa_de_precos_nao_e_relacao_de_pessoal(pg):  # noqa: F811
         con.execute("INSERT INTO documentos(processo, doc_id, titulo, visto_em) VALUES (%s,%s,%s,now())", (P, f"sei:{i}", titulo))
         con.execute("INSERT INTO tac_pessoa(processo, doc_id, cpf6, contexto, peca, mes) VALUES (%s,%s,%s,'C','escala','')", (P, f"sei:{i}", f"00000{i}"))
     assert [x[6] for x in PT.Linhas(con)] == ["sei:3", "sei:4"]
+
+
+def test_alvo_leva_o_periodo_do_termo_que_a_ordem_pagou():
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE doerj_tac(processo, valor, objeto, data_doe)")
+    con.execute("CREATE TABLE ob_orcamentaria_siafe(processo, credor, status, status_envio, data_emissao, numero_ob, valor, nome_credor, competencia, ug_emitente, nl)")
+    con.executemany("INSERT INTO doerj_tac VALUES (?,?,?,?)", [
+        (f"SEI-{P}", 53027.80, "serviços prestados no período de 01/05/2026 a 30/06/2026.", "2026-08-14"),
+        (f"SEI-{P}", 97872.47, "serviços prestados no período de 02/01/2026 a 28/02/2026.", "2026-04-01")])
+    con.execute("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+        f"SEI-{P}", "11222333000144", "Contabilizado", "Enviado", "07/04/2026", "2026OB1", 82408.62, "EMPRESA X LTDA", "02/2026", "313300", "2026NL1"))
+    assert PT.alvos(con) == [(P, "11222333", "EMPRESA X LTDA", "2026-01", "2026-02", 82408.62)]

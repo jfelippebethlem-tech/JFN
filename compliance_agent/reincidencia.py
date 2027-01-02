@@ -72,9 +72,10 @@ def credores(fonte: sqlite3.Connection, processos: set[str]) -> dict[str, dict]:
     from compliance_agent.dominio import processo_id as PID
     from compliance_agent.dominio.pagamento import ob_paga_sql
     from compliance_agent.entidades_gov import eh_nao_fornecedor
+    from compliance_agent.processo_da_ob import coluna
     soma: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     nomes: dict[str, str] = {}
-    for proc, cred, nome, v in fonte.execute(f"SELECT processo, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
+    for proc, cred, nome, v in fonte.execute(f"SELECT {coluna(fonte)}, credor, max(nome_credor), sum(valor) FROM ob_orcamentaria_siafe "
                                              f"WHERE processo <> '' AND {ob_paga_sql(fonte)} GROUP BY 1, 2"):
         k, d = PID.chave_processo(proc), re.sub(r"\D", "", cred or "")
         if k in processos and len(d) == 14 and not eh_nao_fornecedor(nome or ""):
