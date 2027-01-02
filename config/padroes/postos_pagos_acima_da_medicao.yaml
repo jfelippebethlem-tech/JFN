@@ -1,0 +1,19 @@
+id: postos_pagos_acima_da_medicao
+nome: Planilha da Administração paga mais postos do que a empresa mediu
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-080002/025034/2026
+  caso: CEDI Baixada, agosto de 2026 — medição 140698330 com 87 postos, planilha comparativa 141492472 com 92
+norma:
+  - "Lei 4.320/1964 art. 63, §1º, II, e §2º, III"
+  - "Lei 14.133/2021 art. 149"
+sinal: >
+  Nas linhas com o mesmo preço unitário, no centavo, a planilha comparativa da Administração conta mais postos do que a medição da própria empresa. São precisos quatro preços iguais.
+  Forte: 3 postos ou mais. Médio: 1 ou 2.
+explicacoes_inocentes:
+  - "Quadro da medição tirado no fim do mês, depois de demissões: o posto existiu parte do mês"
+  - "Posto vago descontado depois do total"
+  - "Remanejamento entre funções com a mesma soma (excluído)"
+  - "Medição em várias folhas, uma por unidade (excluído)"
+controle_positivo: SEI-080002/025034/2026 — documentos 140698330 e 141492472
+controle_negativo: tests/test_padrao_postos_pagos_acima_da_medicao.py — correção para menos, remanejamento, proposta no lugar da medição e poucos preços iguais

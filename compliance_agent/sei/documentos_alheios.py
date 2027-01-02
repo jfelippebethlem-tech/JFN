@@ -25,14 +25,14 @@ import re
 
 from compliance_agent.sei.acervo_texto import numero_para_pasta
 
-# O SEI escreve o número com barra ou com ponto conforme a tela que gerou o texto.
-_RE_NUMERO = re.compile(r"SEI[-\s]?(\d{6})[/.](\d{6})[/.](\d{4})", re.IGNORECASE)
+# O SEI escreve o número com barra ou com ponto conforme a tela que gerou o texto; o sequencial pode vir sem os zeros.
+_RE_NUMERO = re.compile(r"SEI[-\s]?(\d{6})[/.](\d{1,6})[/.](\d{4})", re.IGNORECASE)
 
 
 def numero_do_contexto(contexto: str | None) -> str | None:
     """`"... Nº SEI-030001/006436/2026"` → `"030001/006436/2026"`. `None` se não houver."""
     m = _RE_NUMERO.search(str(contexto or ""))
-    return f"{m.group(1)}/{m.group(2)}/{m.group(3)}" if m else None
+    return f"{m.group(1)}/{int(m.group(2)):06d}/{m.group(3)}" if m else None
 
 
 def separar_alheios(documentos, numero_do_processo: str) -> dict:
@@ -43,6 +43,7 @@ def separar_alheios(documentos, numero_do_processo: str) -> dict:
     simplesmente apagar.
     """
     alvo = numero_para_pasta(numero_do_processo).replace("_", "/")
+    alvo = numero_do_contexto("SEI-" + alvo) or alvo
     proprios, alheios, sem_numero = [], [], 0
     por_processo: dict[str, int] = {}
     for doc in documentos or []:

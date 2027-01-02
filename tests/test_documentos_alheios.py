@@ -82,3 +82,14 @@ def test_pasta_toda_do_processo_nao_perde_nada():
     todos = [{"i": i, "contexto": "Nº SEI-080001/000744/2024"} for i in range(5)]
     r = separar_alheios(todos, "080001/000744/2024")
     assert len(r["proprios"]) == 5 and r["alheios"] == []
+
+
+def test_numero_sem_os_zeros_e_o_mesmo_processo():
+    """«SEI-040014/1296/2024» é o 040014/001296/2024: ficava sem número e o documento de outro processo passava por próprio."""
+    assert numero_do_contexto("Licitação Nº SEI-040014/1296/2024") == "040014/001296/2024"
+    docs = [{"i": 0, "contexto": "Nº SEI-040014/1296/2024"}, {"i": 1, "contexto": "Nº SEI-040014/001296/2024"},
+            {"i": 2, "contexto": "Nº SEI-040014/77/2024"}]
+    for alvo in ("SEI-040014/1296/2024", "040014/001296/2024"):
+        r = separar_alheios(docs, alvo)
+        assert [d["i"] for d in r["proprios"]] == [0, 1]
+        assert r["por_processo_alheio"] == {"040014/000077/2024": 1}
