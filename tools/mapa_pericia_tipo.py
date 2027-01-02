@@ -171,7 +171,7 @@ def texto(tipos: dict[str, str], pago: dict[str, float], acesos: dict[str, set[s
           "- «Não se aplica» é juízo escrito no código (`NAO_SE_APLICA`), a confirmar pelo dono.",
           f"- «{SEM_TIPO}»: o SIGA, o empenho e os autos lidos na VM-1 não trazem a modalidade. Não é o mesmo que irregular.",
           "- Regra calada pode ser tipo limpo, falta de texto lido ou regra que não alcança o tipo: o mapa não distingue.",
-          f"- Regras acesas sem ponto da perícia ligado: {', '.join(f'`{x}`' for x in sem_ponto) or 'nenhuma'}."]
+          f"- Regras acesas que falam da unidade ou do fornecedor, não do processo, e por isso fora dos pontos (S1, S3 e S6 podem ter sinal delas): {', '.join(f'`{x}`' for x in sem_ponto) or 'nenhuma'}."]
     return "\n".join(L) + "\n"
 
 
