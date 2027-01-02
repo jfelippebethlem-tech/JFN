@@ -315,6 +315,10 @@ detectores:
       excluida_por: compliance_agent/pagamento_competencia_futura.py:pagamento_competencia_futura
     - hipotese: restos a pagar com ano trocado
       excluida_por: compliance_agent/pagamento_competencia_futura.py:pagamento_competencia_futura
+    - hipotese: vale-transporte, refeição ou alimentação, comprado antes do mês
+      excluida_por: compliance_agent/pagamento_competencia_futura.py:pagamento_competencia_futura
+    - hipotese: competência digitada errada, com o mês certo, a DEA ou o termo de ajuste no histórico da OB (fica fraco)
+      excluida_por: compliance_agent/pagamento_competencia_futura.py:pagamento_competencia_futura
     dominio: null
     fp_medida: null
     estado: ativo
@@ -2399,7 +2403,7 @@ detectores:
     - hipotese: mês atrasado pago junto (vizinho ausente) → severidade baixa
       excluida_por: compliance_agent/duplicidade_competencia.py:detectar
     - hipotese: devolução bancária + reemissão
-      excluida_por: null
+      excluida_por: compliance_agent/cruzamentos_intel.py:_ob_paga
     dominio: contrato contínuo com pagamento mensal
     fp_medida: null
     estado: ativo
@@ -6263,6 +6267,40 @@ detectores:
     tier_motivo: n=4<30; amostra_nao_estratificada; ponto=50.0%>15%; ic95_sup=85.0%>25%; cobertura_desconhecida
     fp_ic95: [0.15, 0.85]
     manchete_efetiva: false
+  padrao.competencia_do_pagamento:
+    modulo: compliance_agent/padroes/competencia_do_pagamento.py
+    simbolo: varrer
+    afirma: O mesmo mês e a mesma nota fiscal pagos em duas Ordens Bancárias, ou serviço de um ano pago com empenho de outro fora da DEA
+    fonte:
+    - ob_orcamentaria_siafe (_ob_paga), nl_siafe, ne_siafe
+    - ordens_bancarias (TFE, só o texto do histórico) × Receita
+    grava: data/padroes/competencia_do_pagamento.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_competencia_do_pagamento.py::test_positivo_mesma_nota_paga_duas_vezes_com_a_serie_completa
+    controle_negativo: tests/test_padrao_competencia_do_pagamento.py::test_negativo_o_historico_distingue_os_dois_pagamentos
+    hipoteses_inocentes:
+    - hipotese: Parcelas, notas, meses ou unidades diferentes, ou nota que o histórico diz dividida
+      excluida_por: compliance_agent/padroes/competencia_do_pagamento.py:mes_dobrado
+    - hipotese: OB do mesmo dia, liquidações vizinhas ou três OB iguais (lotes e turmas)
+      excluida_por: compliance_agent/padroes/competencia_do_pagamento.py:pares_iguais
+    - hipotese: OB devolvida, com guia de devolução ou reemitida
+      excluida_por: compliance_agent/padroes/competencia_do_pagamento.py:varrer
+    - hipotese: Ano da competência digitado errado, desmentido pelo histórico
+      excluida_por: compliance_agent/padroes/competencia_do_pagamento.py:ano_anterior
+    - hipotese: Histórico copiado do mês anterior sem outro sinal, ou nota substituída por outra de mesmo número
+      excluida_por: null
+    dominio: OB orçamentária paga a pessoa jurídica privada, de R$ 10.000,00 ou mais, com competência preenchida
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/competencia_do_pagamento.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.mesma_conta_bancaria:
     modulo: compliance_agent/padroes/mesma_conta_bancaria.py
     simbolo: varrer
@@ -6279,11 +6317,13 @@ detectores:
     hipoteses_inocentes:
     - hipotese: Matriz e filial, órgão público ou conta coletora (depósito judicial, instituição de pagamento)
       excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:cruzar
-    - hipotese: Boleto, retenção ou pagamento a pessoa física
+    - hipotese: Boleto, retenção, pagamento a pessoa física ou cessão de crédito citada na ordem
       excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:ler
-    - hipotese: Credor errado no empenho, cessão de crédito, sucessão, consórcio pago na conta da líder ou conta digitada errada e devolvida
+    - hipotese: Conta digitada errada, com a OB devolvida ou anulada, ou Programação de Desembolso refeita e não paga
+      excluida_por: compliance_agent/padroes/mesma_conta_bancaria.py:confirmar
+    - hipotese: Credor errado no empenho, cessão de crédito não citada, sucessão ou consórcio pago na conta da líder
       excluida_por: null
-    dominio: OB orçamentária juntada aos autos, com um só credor e a conta em texto legível
+    dominio: OB orçamentária, ou PD com a OB paga, juntada aos autos, com um só credor e a conta em texto legível
     fp_medida: null
     estado: ativo
     familia: pagamento_atesto_retencoes_mrosc

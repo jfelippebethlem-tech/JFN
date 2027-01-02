@@ -5,7 +5,10 @@ import sqlite3
 from compliance_agent.pagamento_competencia_futura import pagamento_competencia_futura
 
 
-def _bases(tmp_path):
+CONFIRMA = [("OB1", "036100", "11111111000101", "serviço de junho/2024")]
+
+
+def _bases(tmp_path, historicos=CONFIRMA):
     db, est = tmp_path / "c.db", tmp_path / "e.db"
     c = sqlite3.connect(db)
     c.execute("CREATE TABLE ob_orcamentaria_siafe(numero_ob,ug_emitente,credor,nome_credor,status,valor,"
@@ -24,6 +27,8 @@ def _bases(tmp_path):
         # pago em fev/2025 com competência 12/2025: RP de 12/2024 com o ano trocado, não antecipação
         ("OBB", "036100", "77777777000101", "RP ANO TROCADO", "Contabilizado", 900.0, "10/02/2025", "12/2025", ""),
     ])
+    c.execute("CREATE TABLE ordens_bancarias(numero_ob,ug_codigo,favorecido_cpf,observacao)")
+    c.executemany("INSERT INTO ordens_bancarias VALUES (?,?,?,?)", historicos)
     c.commit()
     c.close()
     e = sqlite3.connect(est)
@@ -74,3 +79,46 @@ def test_ob_de_ano_trocado_nao_puxa_a_forca_do_grupo(tmp_path):
     c.close()
     a = next(x for x in pagamento_competencia_futura(db, est)["achados"] if x["credor_cnpj"].startswith("3333"))
     assert a["forca"] == "fraco" and a["meses_max"] == 1
+
+
+def test_historico_que_da_mes_ja_vencido_mostra_competencia_digitada_errada(tmp_path):
+    """O histórico da OB (espelho TFE, só como texto) diz o mês do serviço: se ele já tinha vencido no pagamento, errada é a competência."""
+    db, est = _bases(tmp_path, [
+        ("OB1", "036100", "11111111000101", "serviço de junho/2024"),                 # confirma o mês futuro
+        ("OB3", "294200", "22222222000101", "plantões de AGOSTO/2024"),               # desmente 08/2027
+    ])
+    por = {a["credor_cnpj"][:8]: a for a in pagamento_competencia_futura(db, est)["achados"]}
+    assert por["22222222"]["forca"] == "fraco" and por["22222222"]["obs"][0]["competencia_digitada_errada"] is True
+    assert por["11111111"]["forca"] == "forte" and por["11111111"]["historico_confirma"] == 1
+    assert por["33333333"]["historico_confirma"] == 0
+
+
+def test_vale_transporte_e_refeicao_sao_comprados_antes_do_mes(tmp_path):
+    db, est = _bases(tmp_path)
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO ordens_bancarias VALUES ('OB4','036100','33333333000101','recarga de vale-transporte, abril/2024')")
+    c.commit()
+    c.close()
+    e = sqlite3.connect(est)
+    e.execute("UPDATE estabelecimentos SET cnae_principal='8299702' WHERE cnpj_basico='22222222'")
+    e.commit()
+    e.close()
+    por = {a["credor_cnpj"][:8] for a in pagamento_competencia_futura(db, est)["achados"]}
+    assert "33333333" not in por and "22222222" not in por and "11111111" in por
+
+
+def test_dea_e_termo_de_ajuste_quitam_servico_ja_prestado(tmp_path):
+    """2024OB31619 (LEFE, R$ 6.389.726,52): competência 08/2027, mas o histórico é de termo de ajuste de contas."""
+    db, est = _bases(tmp_path, [
+        ("OB3", "294200", "22222222000101", "Indenização de Termo de Ajuste de Contas - 01/08/2024 a 31/08/2024"),
+        ("OB1", "036100", "11111111000101", "PAGAMENTO DE DEA - reajustamento da 5ª medição"),
+        ("OB2", "036100", "11111111000101", "despesa de exercício anterior")])
+    por = {a["credor_cnpj"][:8]: a["forca"] for a in pagamento_competencia_futura(db, est)["achados"]}
+    assert por["22222222"] == por["11111111"] == "fraco"
+
+
+def test_sem_o_historico_confirmar_o_mes_futuro_nao_e_forte(tmp_path):
+    """SEI-070002/014759/2026: competência 12/2026 na OB e dezembro/2025 na nota. Só o campo do SIAFE não sustenta «pago antes»."""
+    db, est = _bases(tmp_path, [])
+    por = {a["credor_cnpj"][:8]: a["forca"] for a in pagamento_competencia_futura(db, est)["achados"]}
+    assert por["11111111"] == "medio"

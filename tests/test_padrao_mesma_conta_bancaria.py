@@ -54,10 +54,43 @@ def test_layout_de_2026_traz_o_credor_longe_da_conta():
     assert D.ler(t.format(c=f"{A} - Alfa\nCredor\n{B} - Beta")) is None          # dois credores: não se sabe de quem é a conta
 
 
-def test_negativo_programacao_de_desembolso_nao_e_pagamento():
+def _pd(doc, nome, conta, num="2026PD00001"):
+    return (f"[Anexo {num} (100)] (tipo: tramitacao)\nProgramação de Desembolso Orçamentária\nIdentificação\nUG Liquidante\nDocumento\n"
+            f"166100 - FUNDO\n{num}\n25/11/26\nFavorecido\nDomicílio Bancário \nDestino\n{doc} - {nome}\n{conta}\n")
+
+
+def _confirmados(situacao, *textos):
+    return D.confirmar([{**p, "tag": f"t{i}", "doc": str(i)} for i, t in enumerate(textos) if (p := D.ler(t))], situacao)
+
+
+def test_programacao_de_desembolso_so_conta_quando_a_ordem_bancaria_dela_foi_paga():
     """Ensaio de 01/01/2027: PD emitida com o credor errado, anulada no mesmo dia e refeita com o credor certo."""
     c = "237 - 0799 - 0000000335517"
-    assert _grupos(_ob(A, "Entidade errada", c, "Programação de Desembolso Orçamentária", "2026PD00001"), _ob(B, "Entidade certa", c)) == []
+    errada, certa = _pd(A, "Entidade errada", c), _pd(B, "Entidade certa", c, "2026PD00002")
+    so_a_certa = {("2026PD00002", "166100"): [(B, "2026OB00009", True)]}
+    assert [p["numero"] for p in _confirmados(so_a_certa, errada, certa)] == ["2026OB00009"]
+    as_duas = {**so_a_certa, ("2026PD00001", "166100"): [(A, "2026OB00008", True)]}
+    (g,) = D.cruzar(_confirmados(as_duas, errada, certa), lambda d: False)
+    assert sorted(g["empresas"]) == ["11111111", "22222222"]
+    # mesmo número em outra unidade, ou OB da PD a outro credor: não é este pagamento
+    assert _confirmados({("2026PD00001", "294200"): [(A, "2026OB00008", True)]}, errada) == []
+    assert _confirmados({("2026PD00001", "166100"): [(B, "2026OB00008", True)]}, errada) == []
+
+
+def test_conta_na_linha_de_baixo_e_varias_ordens_no_mesmo_arquivo():
+    assert D.ler(_pd(A, "Alfa", "2 3 7 - 1 0 4 7 - \n0000000012866"))["conta"] == ("237", "1047", "12866")
+    assert D.ler(_pd(A, "Alfa Construcoes 237 - 3086 - 04828291", "Valor por Extenso"))["conta"] == ("237", "3086", "4828291")
+    juntas = _ob(A, "Alfa", "237 - 2013 - 203149") + _ob(B, "Beta", "237 - 2014 - 303149", num="2026OB00002")
+    assert [(p["documento"], p["numero"]) for p in D.ler_todas(juntas)] == [(A, "2026OB00001"), (B, "2026OB00002")]
+    assert len(D.ler_todas(_ob(A, "Alfa", "237 - 2013 - 203149"))) == 1
+
+
+def test_negativo_ordem_bancaria_devolvida_ou_anulada_nao_e_pagamento():
+    """Conta digitada errada: o banco devolve e o SIAFE marca «Erro no Pagamento»."""
+    ob = _ob(A, "Alfa", "237 - 2013 - 203149")
+    assert _confirmados({("2026OB00001", "166100"): [(A, "2026OB00001", False)]}, ob) == []
+    assert len(_confirmados({("2026OB00001", "166100"): [(A, "2026OB00001", True)]}, ob)) == 1
+    assert _confirmados({}, ob)[0]["na_base"] is False      # fora da base: vale o papel, e a cobertura diz
 
 
 def test_a_propria_ordem_bancaria_diz_que_a_conta_e_de_outro_cnpj():
@@ -70,3 +103,10 @@ def test_a_propria_ordem_bancaria_diz_que_a_conta_e_de_outro_cnpj():
     filial = {**D.ler(t.format(c=A, t="11111111000272")), "tag": "t", "doc": "1"}
     assert D.conta_de_outro([filial], lambda d: False) == []
     assert D.ler(_ob(A, "Alfa", "237 - 2013 - 203149"))["titular"] is None
+
+
+def test_negativo_cessao_de_credito_declarada_na_ordem():
+    """O histórico diz que o dinheiro é do cessionário: conta de outra empresa é o esperado."""
+    ob = _ob(A, "Alfa", "237 - 2013 - 203149")
+    assert D.ler(ob) is not None
+    assert D.ler(ob + "\nObservação\nPAGAMENTO CONFORME TERMO DE CESSÃO DE CRÉDITO\n") is None

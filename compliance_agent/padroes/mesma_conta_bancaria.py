@@ -8,9 +8,11 @@ SINAL: o mesmo banco, agência e conta como destino de dois ou três CNPJ de ra�
 tem um titular só: ou as empresas são ligadas, ou uma recebeu na conta da outra. Também conta a OB
 que imprime, ao lado da conta, CNPJ de outra empresa. Grau `medio` nesse caso e quando as duas foram pagas no mesmo processo;
 `fraco` no resto. Nunca `forte`: o primeiro caso real (SEI-150001/004088/2025) era empenho no nome do credor errado.
-FORA (por código): Programação de Desembolso (não é pagamento, e a refeita por credor errado dava falso), matriz e filial, órgão público, retenção, boleto (CODBARRAS), pessoa física, conta que também é destino de
+A Programação de Desembolso só entra quando a OB dela foi paga ao mesmo credor (02/01/2027: 6.059 pares PD × OB dos autos com a mesma conta,
+nenhum diferente); a refeita por credor errado dava falso.
+FORA (por código): OB devolvida pelo banco ou anulada no SIAFE, matriz e filial, órgão público, cessão de crédito declarada na ordem, retenção, boleto (CODBARRAS), pessoa física, conta que também é destino de
 unidade gestora e conta de quatro empresas ou mais (depósito judicial, instituição de pagamento, operadora).
-Inocentes que o código não exclui: cessão de crédito, sucessão ou incorporação, consórcio pago na conta da líder e conta
+Inocentes que o código não exclui: cessão de crédito que a ordem não cita, sucessão ou incorporação, consórcio pago na conta da líder e conta
 digitada errada com devolução posterior, credor errado no empenho. Indício para requerer a ficha cadastral da conta, não acusação.
 """
 from __future__ import annotations
@@ -23,21 +25,38 @@ from compliance_agent.padroes import _pagamento_comum as C
 
 ID = "mesma_conta_bancaria"
 GREP = r"domic.{1,2}lio banc.{1,2}rio destino"
-NOMES = ["ordem", "ob", "anexo"]
+NOMES = ["ordem", "ob", "anexo", "pd", "programa"]
+TETO = 400_000                  # cerca de cem ordens no mesmo arquivo
 MAX_EMPRESAS = 3                # acima disto é conta coletora
 
-_TIPO = re.compile(r"Ordem\s+Banc[áa]ria\s+Or[çc]ament[áa]ria", re.I)
+_TIPO = re.compile(r"(?:Ordem\s+Banc[áa]ria|Programa[çc][ãa]o\s+de\s+Desembolso)\s+Or[çc]ament[áa]ria", re.I)
 _DESTINO = re.compile(r"Favorecido\s*\n\s*Domic[íi]lio\s+Banc[áa]rio\s+Destino\s*\n\s*(\d{6}|\d{14})\s*-\s*([^\n]{2,120})\n([^\n]{8,120})", re.I)
 _CREDOR = re.compile(r"(?:Credor|Favorecido)\s*\n\s*(\d{6}|\d{11}|\d{14})\s*-\s*([^\n]{2,120})", re.I)
 _SO_DESTINO = re.compile(r"Domic[íi]lio\s+Banc[áa]rio\s+Destino\s*\n([^\n]{8,120})", re.I)
 _CONTA = re.compile(r"^\s*(\d{3})\s*-\s*(\d{1,5})\s*-\s*(\d{4,20})(?!\w)")
+_CESSAO = re.compile(r"cess[ãa]o\s+de\s+cr[ée]dito|cession[áa]ri[oa]\s+do\s+cr[ée]dito", re.I)
 _TITULAR = re.compile(r"\((\d{14})\)")
-_NUMERO = re.compile(r"\b(20\d{2}OB\d{5})\b")
+_NUMERO = re.compile(r"\b(20\d{2}(?:OB|PD)\d{5})\b")
+_UG = re.compile(r"^(\d{6}) - ", re.M)
+
+
+_INICIO = re.compile(_TIPO.pattern + r"[\s\S]{0,120}?Identifica[çc][ãa]o", re.I)
+_CONTA_PARTIDA = re.compile(r"(\d[ \t]*-[ \t]*[\d ]{1,12}-)[ \t]*\n[ \t]*(?=\d)")                 # «237 - 1047 -» e a conta na linha de baixo
+_NA_MESMA_LINHA = re.compile(r"(\d{14} - [^\n]{2,100}?)[ \t]+(?=\d{3} - \d{1,5} - \d{4,20}\b)")    # OCR: credor e conta na mesma linha
+
+
+def ler_todas(texto: str) -> list[dict]:
+    """Uma leitura por ordem: a peça do SEI às vezes junta dezenas de OB num arquivo só."""
+    ini = [m.start() for m in _INICIO.finditer(texto or "")]
+    partes = [texto[a:b] for a, b in zip(ini, [*ini[1:], None])] if len(ini) > 1 else [texto]
+    return [p for t in partes if (p := ler(t))]
 
 
 def ler(texto: str) -> dict | None:
     """Favorecido (CNPJ ou unidade gestora) e conta de destino de uma OB orçamentária."""
-    texto = texto or ""
+    texto = _NA_MESMA_LINHA.sub(r"\1\n", _CONTA_PARTIDA.sub(r"\1 ", texto or ""))
+    if _CESSAO.search(texto):
+        return None
     if m := _DESTINO.search(texto):
         documento, nome, linha, antes = m[1], m[2], m[3], m.start()
     else:                                       # layout de 2026: o credor fica no detalhamento, longe da conta
@@ -50,10 +69,40 @@ def ler(texto: str) -> dict | None:
     c = _CONTA.match(re.sub(r"(?<=\d) (?=\d)", "", linha))      # o SIAFE às vezes espaça letra por letra
     if not c or not (conta := c[3].lstrip("0")) or len(conta) < 4:
         return None
-    n = _NUMERO.search(texto)
+    corpo = texto[_TIPO.search(texto).start():]               # a etiqueta da casa também cita número de documento
+    n, ug = _NUMERO.search(corpo), _UG.search(corpo)
     return {"documento": documento, "nome": re.sub(r"\s+", " ", nome).strip(), "conta": (c[1], c[2].lstrip("0"), conta),
             "titular": t[1] if (t := _TITULAR.search(linha)) else None,
-            "numero": n[1] if n else None}
+            "numero": n[1] if n else None, "ug": ug[1] if ug else None}
+
+
+def confirmar(lidos: list[dict], situacao: dict) -> list[dict]:
+    """Só o que foi pago. `situacao`: {(número da OB ou da PD, UG): [(credor, número da OB, paga)]} do SIAFE. A PD vale pela OB paga
+    dela, ao mesmo credor; a OB devolvida ou anulada sai; a OB que a base não tem fica, com `na_base` falso."""
+    out = []
+    for p in lidos:
+        obs = situacao.get((p["numero"], p["ug"]), [])
+        paga = next((n for c, n, ok in obs if ok and c[:8] == p["documento"][:8]), None)
+        if paga:
+            out.append({**p, "numero": paga, "na_base": True})
+        elif "PD" not in (p["numero"] or "PD") and not any(c[:8] == p["documento"][:8] for c, _, _ in obs):
+            out.append({**p, "na_base": False})
+    return out
+
+
+def _situacao(con, lidos: list[dict]) -> dict:
+    """O que a OB (ou a OB da PD) virou no SIAFE, pela unidade emitente e pela liquidante."""
+    from compliance_agent.cruzamentos_intel import _ob_paga
+    quer, out, paga = sorted({p["numero"] for p in lidos if p["numero"]}), defaultdict(list), _ob_paga(con)
+    for i in range(0, len(quer), 500):
+        lote = quer[i:i + 500]
+        for campo in ("numero_ob", "pd"):
+            for doc, ob, ug, liq, credor, ok in con.execute(
+                    f"SELECT {campo}, numero_ob, ug_emitente, ug_liquidante, credor, ({paga}) FROM ob_orcamentaria_siafe "
+                    f"WHERE {campo} IN ({','.join('?' * len(lote))})", lote):
+                for u in {ug, liq}:
+                    out[(doc, u)].append((credor or "", ob, bool(ok)))
+    return out
 
 
 def mascarar(conta: tuple[str, str, str]) -> str:
@@ -87,7 +136,7 @@ def _publico():
 
 def varrer(limite: int | None = None) -> dict:
     cob = {"docs_com_domicilio": 0, "docs_ilegiveis": 0, "pagamentos_lidos": 0,
-           "nao_coberto": "OB lida por OCR com número trocado, com mais de um credor, ou não juntada aos autos"}
+           "nao_coberto": "OB lida por OCR com número trocado, ou não juntada aos autos (a base do SIAFE não traz a conta)"}
     lidos, tags = [], set()
     for tag, arqs in C.grep_candidatos(GREP, None, limite, nomes=NOMES).items():
         pasta = C.ACERVO / tag
@@ -98,11 +147,19 @@ def varrer(limite: int | None = None) -> dict:
                 continue
             cob["docs_com_domicilio"] += 1
             tags.add(tag)
-            if not (texto := C.ler(pasta, man, idx[a], teto=6000)):
+            if not (texto := C.ler(pasta, man, idx[a], teto=TETO)):
                 cob["docs_ilegiveis"] += 1
-            elif p := ler(texto):
-                cob["pagamentos_lidos"] += 1
-                lidos.append({**p, "tag": tag, "doc": C.numero_doc(idx[a])})
+                continue
+            ps = ler_todas(texto)
+            cob["pagamentos_lidos"] += len(ps)
+            lidos += [{**p, "tag": tag, "doc": C.numero_doc(idx[a])} for p in ps]
+    con = C.con_ro()
+    try:
+        lidos = confirmar(lidos, _situacao(con, lidos))
+    finally:
+        con.close()
+    cob["pagamentos_confirmados"] = sum(p["na_base"] for p in lidos)
+    cob["ob_fora_da_base"] = sum(not p["na_base"] for p in lidos)
     cob["com_titular_impresso"] = sum(bool(p["titular"]) for p in lidos)
     publico, achados, vistos = _publico(), [], set()
     for p in conta_de_outro(lidos, publico):
