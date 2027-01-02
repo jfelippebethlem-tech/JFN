@@ -246,3 +246,152 @@ def test_exercicio_anterior_desce_a_fraco_e_indenizacao_nao(monkeypatch, tmp_pat
         monkeypatch.setattr(D, "VISTOS", tmp_path / "vistos.json")
         a, = (x for x in D.varrer()["achados"] if x["sinal"] == "ne_posterior_a_nf")
         assert a["grau"] == grau and trecho in a["porque"]
+
+
+# ── (e) empenho emitido depois do serviço que a nota de liquidação paga (02/01/2027) ──
+def _nl(ne="2025NE08424", obs="energia das escolas, competência Março/2025.", docs=("Duplicata/Fatura 1063 SEI-030001/018588/25 03/2025 09/04/2025 2.627.213,86",),
+        natureza="339039 - Outros Serviços de Terceiros", alteracao="", emissao="02/06/25", num="2025NL09284"):
+    return (f"Nota de Liquidação Unidade Gestora Documento Emissão 180100 - SECRETARIA DE ESTADO (CNPJ: 42.498.659/0001-60) {num} {emissao} Valor Bruto Valor Líquido 2.627.213,86 2.581.423,56 "
+            f"Tipo de Alteração {alteracao} Documento Alterado Nota de Empenho {ne} Credor 60444437000146 - Empresa de Energia Natureza {natureza} Itens "
+            f"Documentos Comprobatórios Tipo Número Processo Competência Data Valor {' '.join(docs)} Total Documentos Comprobatórios 2.627.213,86 Observação {obs} Emitido/contabilizado por X em 02/06/25")
+
+
+def _siafe(data="2025-05-06", tipo="", do_credor=()):
+    return {("2025NE08424", "180100"): {"data": data, "tipo": tipo, "do_credor": [data, *do_credor]}}
+
+
+def _julga(texto, siafe=None, nes=None, pago=False):
+    return D.achado_da_liquidacao("030001/018588/2025", [{**x, "doc": 44} for x in [D.liquidacao(texto)] if x], nes or {}, _siafe() if siafe is None else siafe, "autos", pago_antes=lambda n: pago)
+
+
+def test_positivo_servico_de_marco_empenhado_em_maio():
+    """SEI-030001/018588/2025, NL 2025NL09284 (101488742): energia de março, fatura de 09/04, empenho de 06/05/2025, nenhum outro do credor na unidade."""
+    l = D.liquidacao(_nl())
+    assert (l["nl"], l["ug"], l["ne"], l["fim"].isoformat()) == ("2025NL09284", "180100", "2025NE08424", "2025-03-31")
+    a = _julga(_nl())
+    assert a["grau"] == "medio" and a["sinal"] == "empenho_depois_do_servico_liquidado" and "36 dias" in a["prova"] and "doc 44" in a["prova"]
+
+
+def test_periodo_sai_do_quadro_de_documentos_quando_a_observacao_nao_diz():
+    assert D.liquidacao(_nl(obs="energia das escolas"))["fim"].isoformat() == "2025-03-31"
+    mesma = _nl(obs="manutenção", docs=("Nota Fiscal 1883 06/2025 18/06/2025 480.954,84",), emissao="22/07/25")
+    assert D.liquidacao(mesma)["fim"].isoformat() == "2025-06-18", "competência do mês da nota: vale a data dela"
+    duas = _nl(obs="manutenção", docs=("Nota Fiscal 1 03/2025 09/04/2025 1,00", "Nota Fiscal 2 05/2025 09/06/2025 1,00"), emissao="22/07/25")
+    assert D.liquidacao(duas)["fim"].isoformat() == "2025-05-31", "a mais recente"
+
+
+def test_negativo_empenho_antes_ou_ate_nove_dias_depois():
+    assert _julga(_nl(), _siafe("2025-01-20")) is None
+    assert _julga(_nl(), _siafe("2025-04-09")) is None
+
+
+def test_negativo_reforco_anulacao_tac_exercicio_anterior_e_folha():
+    assert _julga(_nl(), _siafe(tipo="Reforço")) is None
+    for t in (_nl(alteracao="Anulação"), _nl(obs="Termo de Ajuste de Contas, competência março/2025"), _nl(obs="competência dezembro/2024", docs=()),
+              _nl(natureza="339092 - Despesas de Exercícios Anteriores"), _nl(natureza="319011 - Vencimentos"), _nl(obs="sem mês", docs=())):
+        assert _julga(t) is None, t
+
+
+def test_outro_empenho_anterior_do_credor_ou_janeiro_baixa_a_fraco():
+    a = _julga(_nl(), _siafe(do_credor=("2025-01-20",)))
+    assert a["grau"] == "fraco" and "outro empenho" in a["porque"]
+    assert _julga(_nl(), _siafe(do_credor=("2025-04-15",)))["grau"] == "medio", "o outro também é posterior ao serviço"
+    jan = _nl(obs="competência janeiro/2025", docs=())
+    assert _julga(jan, _siafe("2025-02-20"))["grau"] == "fraco", "abertura do orçamento"
+    assert _julga(jan, _siafe("2025-05-06"))["grau"] == "medio"
+
+
+def test_sem_a_base_vale_a_nota_de_empenho_dos_autos():
+    ne = {"data": "2025-05-06", "reforco": False, "doc": 11, "titulo": "NE", "periodo": None}
+    a = _julga(_nl(), {}, {"2025NE08424": ne})
+    assert a["grau"] == "medio" and "nenhuma OB" in a["porque"]
+    assert _julga(_nl(), {}, {"2025NE08424": ne}, pago=True)["grau"] == "fraco", "credor já pago no exercício: havia empenho"
+    a = _julga(_nl(), {}, {"2025NE08424": ne}, pago=None)
+    assert a["grau"] == "fraco" and "não há como conferir" in a["porque"]
+    assert _julga(_nl(), pago=True)["grau"] == "medio", "com a base, quem diz é o empenho"
+    assert _julga(_nl(), {}, {"2025NE08424": ne, "2025NE00100": {**ne, "data": "2025-01-20"}})["grau"] == "fraco"
+    assert _julga(_nl(), {}, {"2025NE08424": {**ne, "reforco": True}}) is None
+    assert _julga(_nl(), {}, {}) is None, "empenho sem data: INDISPONÍVEL"
+
+
+def _varre(monkeypatch, tmp_path, *pares, siafe=None):
+    docs = _docs(monkeypatch, *pares)
+    monkeypatch.setattr(D.C, "indice", lambda limite=None: {"processos": {"030001_018588_2025": {"docs": docs, "fonte": "autos"}}})
+    monkeypatch.setattr(D, "com_a_frase", lambda *a: [])
+    monkeypatch.setattr(D, "VISTOS", tmp_path / "vistos.json")
+    monkeypatch.setattr(D, "empenhos_do_siafe", lambda: _siafe() if siafe is None else siafe)
+    return D.varrer()
+
+
+def test_varredura_usa_a_liquidacao_so_onde_o_processo_nao_tem_outro_sinal(monkeypatch, tmp_path):
+    nl = ("Nota de Liquidação - NL 2025NL09284 (101488742)", _nl())
+    r = _varre(monkeypatch, tmp_path, nl)
+    assert [a["sinal"] for a in r["achados"]] == ["empenho_depois_do_servico_liquidado"] and r["funil"]["empenho_depois_do_servico_liquidado"] == 1
+    ne = ("Nota de Empenho Original (3)", _nota("2025NE08424", "06/05/25", obs="energia, competência março de 2025"))
+    assert [a["sinal"] for a in _varre(monkeypatch, tmp_path, nl, ne)["achados"]] == ["ne_posterior_ao_periodo_declarado"]
+    nf, ne = ("Nota Fiscal - NF (1)", "Data de Emissão: 09/04/2025"), ("Nota de Empenho Original (3)", _nota("2025NE08424", "06/05/25", obs="energia"))
+    assert [a["sinal"] for a in _varre(monkeypatch, tmp_path, nl, nf, ne)["achados"]] == ["ne_posterior_a_nf"]
+
+
+def test_empenho_anterior_citado_em_qualquer_peca_baixa_a_fraco(monkeypatch):
+    """SEI-150001/003311/2026: a NL paga com a NE 00691, de 31/03, mas a ficha do contrato cita a original 2026NE00114, de outro processo."""
+    def julga(peca, siafe=None):
+        docs = _docs(monkeypatch, ("Ficha do contrato (1)", peca))
+        return D.achado_da_liquidacao("x", [{**D.liquidacao(_nl()), "doc": 44}], {}, _siafe() if siafe is None else siafe, "autos", docs)["grau"]
+    assert julga("NOTA DE EMPENHO ORIGINAL: | 2025NE00114") == "fraco"
+    assert julga("2025NE08001 10/03/25 Credor 60444437000146") == "fraco"
+    for t in ("2025NE08001 02/05/25 Credor 60444437000146", "2024NE00114", "2025NE09999", "insuficiência de saldo no empenho 2025NE008424", "2025NE08424"):
+        assert julga(t) == "medio", t
+    outro = {**_siafe(), ("2025NE08001", "180100"): {"data": "2025-02-10", "tipo": "", "do_credor": []}}
+    assert julga("2025NE08001", outro) == "medio", "a base diz que é de outro credor: do_credor já teria o dele"
+
+
+def test_reforco_anterior_ao_servico_prova_que_havia_empenho():
+    """SEI-330001/000497/2026: reforço de 26/05 para serviço de agosto."""
+    ne = {"data": "2025-05-06", "reforco": False, "doc": 11, "titulo": "NE", "periodo": None}
+    assert _julga(_nl(), {}, {"2025NE08424": ne, "2025NE00200": {**ne, "data": "2025-02-20", "reforco": True}})["grau"] == "fraco"
+
+
+def test_unidade_que_ainda_nao_empenhava_obra_e_abertura_do_orcamento():
+    """UG 530100: a primeira NE original de obra de 2025 é de 07/03; janeiro e fevereiro inteiros foram medidos sem empenho. É uma causa só, não dezenove achados."""
+    obra = _nl(obs="medição de 01/02/25 à 28/02/25", natureza="449051 - Obras e Instalações")
+    s = _siafe("2025-04-02")
+    s[("2025NE00050", "180100")] = {"data": "2025-03-07", "tipo": "", "do_credor": [], "grupo": "4490"}
+    s[("2025NE00001", "180100")] = {"data": "2025-01-02", "tipo": "", "do_credor": [], "grupo": "3390"}
+    a = _julga(obra, s)
+    assert a["grau"] == "fraco" and "abertura" in a["porque"]
+    s[("2025NE00002", "180100")] = {"data": "2025-02-03", "tipo": "", "do_credor": [], "grupo": "4490"}
+    assert _julga(obra, s)["grau"] == "medio", "a unidade já empenhava obra antes do fim do serviço"
+
+
+def test_sem_a_base_janeiro_e_fevereiro_empenhados_ate_marco_sao_abertura():
+    ne = lambda d: {"2025NE08424": {"data": d, "reforco": False, "doc": 11, "titulo": "NE", "periodo": None}}  # noqa: E731
+    fev = _nl(obs="competência fevereiro/2025", docs=())
+    assert _julga(fev, {}, ne("2025-03-20"))["grau"] == "fraco"
+    assert _julga(fev, {}, ne("2025-04-20"))["grau"] == "medio"
+
+
+def test_material_vale_a_data_da_nota_e_diferenca_ou_reajuste_nao_conta():
+    """SEI-080002/014784/2026: equipamento com «NO MES 04/2026» na observação e nota de 22/05. SEI-030001/008749/2024: diferença de fevereiro cobrada em outubro."""
+    mat = _nl(obs="aquisição de material permanente, no mes 03/2025", natureza="449052 - Equipamentos", docs=("Nota Fiscal 245002 04/2025 22/04/2025 38.000,00",))
+    assert D.liquidacao(mat)["fim"].isoformat() == "2025-04-22"
+    for obs in ("consumo de energia (Diferença do mês de março de 2025)", "referente aos Reajustes das 22ª e 23ª medições, março/2025", "fatura complementar de março/2025"):
+        assert D.liquidacao(_nl(obs=obs)) is None, obs
+
+
+def test_pagamento_anterior_ao_mesmo_credor_na_unidade(monkeypatch, tmp_path):
+    """SEI-490002/003235/2024: sem a base do empenho, a OB de 28/05/2024 à mesma empresa prova que havia empenho antes do serviço de julho."""
+    import sqlite3
+    b = tmp_path / "c.db"
+    con = sqlite3.connect(b)
+    con.execute("CREATE TABLE ob_orcamentaria_siafe (nl, ug_emitente, credor, valor, data_emissao)")
+    con.executemany("INSERT INTO ob_orcamentaria_siafe VALUES (?,?,?,?,?)", [
+        ("2024NL01409", "197100", "30017321000160", 5458999.84, "20/09/2024"), ("2024NL01409", "197100", "42498733000148", 218587.10, "20/09/2024"),
+        ("2024NL00617", "197100", "30017321000160", 10.0, "28/05/2024"), ("2023NL09999", "197100", "30017321000160", 10.0, "10/01/2024")])
+    con.commit()
+    con.close()
+    monkeypatch.setattr(D.C, "con_ro", lambda: sqlite3.connect(b))
+    n = {"nl": "2024NL01409", "ug": "197100", "fim": D.dt.date(2024, 7, 16)}
+    assert D.pago_no_exercicio_antes(n) is True
+    assert D.pago_no_exercicio_antes({**n, "fim": D.dt.date(2024, 5, 1)}) is False, "restos a pagar de 2023 não contam"
+    assert D.pago_no_exercicio_antes({**n, "nl": "2024NL07777"}) is None, "sem OB da NL: INDISPONÍVEL"
