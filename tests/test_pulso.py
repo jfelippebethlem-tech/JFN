@@ -46,3 +46,8 @@ def test_original_sumido_so_avisa_se_a_triagem_nao_resolver(esquema_tmp):  # noq
                         "VALUES ('texto', %s, 'quarentena', %s, now() - make_interval(mins => %s))", (chave, erro, idade))
         erros = [e for _, e, _ in con.execute(P._SQL_FALHAS, {"tentativas": 3}).fetchall()]
     assert sorted(erros) == sorted([SUMIU, "ValueError: x"])
+
+
+def test_acusa_a_fila_em_que_nada_sai_ha_horas():
+    r = P.avaliar_sem_saida([("capturar", 1000, False, "estágio fechado pela trava de disco: itcampo com 1.3% livre"), ("arvore", 500, True, None), ("arquivar", 0, False, None)])
+    assert list(r) == ["parada:capturar"] and "trava de disco" in r["parada:capturar"] and "1.000 ou mais" in r["parada:capturar"]

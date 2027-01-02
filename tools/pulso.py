@@ -52,6 +52,20 @@ SELECT t.tipo,
     ORDER BY criado_em DESC LIMIT 1)
 FROM unnest(%(tipos)s::text[]) t(tipo)"""
 
+# 02/01/2027: a captura do SEI ficou 13 h parada, com 1.154 na fila e a VM-3 livre, porque a trava de disco do it-campo fechou o estágio. Nenhum aviso.
+SEM_SAIDA_H = 2
+_SQL_SEM_SAIDA = """
+SELECT t.tipo, (SELECT count(*) FROM (SELECT 1 FROM jobs WHERE tipo = t.tipo AND estado = 'fila' AND disponivel_em < now() - make_interval(hours => %(h)s) LIMIT 1000) x),
+  EXISTS (SELECT 1 FROM jobs WHERE tipo = t.tipo AND (estado = 'reservado' OR (estado = 'feito' AND concluido_em > now() - make_interval(hours => %(h)s)))),
+  (SELECT 'estágio fechado pela trava de disco: ' || no || ' com ' || round(livre_pct::numeric, 1) || '%% livre' FROM pausas_disco WHERE estagio = t.estagio)
+FROM (VALUES ('arvore', 'E2'), ('capturar', 'E3'), ('arquivar', 'E7')) t(tipo, estagio)"""
+
+
+def avaliar_sem_saida(linhas: list[tuple]) -> dict[str, str]:
+    """{parada:<tipo>: motivo} da fila que espera há horas sem nada sair, em máquina nenhuma. Puro."""
+    return {f"parada:{tipo}": f"{tipo}: {n if n < 1000 else '1.000 ou mais'} na fila e nada saiu em {SEM_SAIDA_H} h" + (f"; {motivo}" if motivo else "")
+            for tipo, n, saiu, motivo in linhas if n and not saiu}
+
 
 def avaliar(linhas: list[tuple], itcampo_vivo: bool) -> dict[str, str]:
     """{chave: o que está errado}. Puro. Máquina desligada não é defeito; fila pequena também não."""
@@ -125,12 +139,13 @@ def main() -> int:
         vivo = con.execute("SELECT heartbeat_em > now() - interval '10 minutes' FROM nos WHERE no = 'itcampo'").fetchone()
         linhas = con.execute(_SQL, {"teto": FILA_MIN, "janela": JANELA_MIN, "tipos": list(MINIMO)}).fetchall()
         falhas = con.execute(_SQL_FALHAS, {"tentativas": TENTATIVAS_AVISO}).fetchall()
+        sem_saida = con.execute(_SQL_SEM_SAIDA, {"h": SEM_SAIDA_H}).fetchall()
     finally:
         con.close()
     from compliance_agent.collectors.folha_mes import sem_conferir
     from tools.automelhoria_geral import rotinas_declaradas
     errado = avaliar(linhas, bool(vivo and vivo[0])) | {f"fonte:{k}": v for k, v in sem_conferir().items()}
-    errado |= avaliar_falhas(falhas, rotinas_declaradas()) | _quedas()
+    errado |= avaliar_falhas(falhas, rotinas_declaradas()) | _quedas() | avaliar_sem_saida(sem_saida)
     novo, registro = mudancas(ler(), errado, f"{datetime.now():%F %T}")
     tmp = DATA / "pulso.json.tmp"
     tmp.write_text(json.dumps(novo, ensure_ascii=False, indent=1), encoding="utf-8")
