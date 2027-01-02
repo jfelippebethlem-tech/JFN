@@ -8468,6 +8468,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.ato_durante_sancao:
+    modulo: compliance_agent/padroes/ato_durante_sancao.py
+    simbolo: varrer
+    afirma: Contrato, prorrogação ou acréscimo com data dentro de sanção em vigor da contratada, ou contrato de sancionada passado a outra empresa
+    fonte:
+    - data/sei_arquivo (contratos e termos aditivos)
+    - compliance.db/sancoes_federais, sancoes_federais_vencidas e siga_sancoes
+    - compliance.db/contratos_siga
+    - compliance.db/ob_orcamentaria_siafe (valor pago)
+    grava: data/padroes/ato_durante_sancao.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_ato_durante_sancao.py::test_positivo_impedimento_do_estado_sem_consulta_e_forte
+    controle_negativo: tests/test_padrao_ato_durante_sancao.py::test_negativo_ato_que_nao_renova_o_vinculo
+    hipoteses_inocentes:
+    - hipotese: Sanção que não alcança o Estado
+      excluida_por: compliance_agent/padroes/ato_durante_sancao.py:alcance
+    - hipotese: Rescisão, apostila, supressão ou só reajuste
+      excluida_por: compliance_agent/padroes/ato_durante_sancao.py:tipo_do_ato
+    - hipotese: Consulta a CEIS ou CNEP juntada aos autos
+      excluida_por: compliance_agent/padroes/ato_durante_sancao.py:consulta_nos_autos
+    - hipotese: Consulta guardada no processo da contratação
+      excluida_por: null
+    - hipotese: Decisão judicial que suspendeu a sanção
+      excluida_por: null
+    dominio: 'Processo com contrato ou termo aditivo de empresa que tem ou teve sanção no CEIS, CNEP ou SIGA-RJ (compliance_agent/padroes/ato_durante_sancao.py:atos_dos_autos)'
+    fp_medida: null
+    estado: ativo
+    familia: habilitacao_registros
+    especificacao: config/padroes/ato_durante_sancao.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer

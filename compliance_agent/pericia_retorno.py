@@ -38,6 +38,7 @@ ASSUNTO = {
     "C4": ("errata_sem_reabrir_prazo", "EDITAL-PRAZO", "e10.prazo_edital"),
     "C5": ("CLAUSULA-JULGADO", "fianca_de_quem_nao_e_banco"),
     "C6": ("e10.p4_fracionamento_objeto",),
+    "F5": ("ato_durante_sancao",),
     "J1": ("inexigibilidade_bem_comum", "obra_dentro_da_manutencao", "carona_aderente_vedado", "carona_acima_do_limite", "contrato_acima_do_ato"),
     "J2": ("inexigibilidade_bem_comum",),
     "J3": ("EMG-ESPEROU", "EMG-RECONTRATADA", "emergencia_para_data_marcada", "e10.emergencia_esperou", "e10.emergencia_recontratada",
