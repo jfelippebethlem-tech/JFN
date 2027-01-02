@@ -6,6 +6,8 @@ segunda dispensa. Caso de prova: Bravo na Fundação Saúde, SEI-080002/004743/3
 
 SINAL: contrato enquadrado como emergência no TCE-RJ; depois do fim da vigência (com os aditivos), termo de ajuste da mesma empresa, na mesma unidade e no mesmo serviço;
 nenhum outro contrato dela cobre o mês; e a OB do termo foi paga.
+  Segundo braço, `no_diario` (02/01/2027): o contrato emergencial lido no extrato do Diário, para quem não está no SIGA (estatal). Caso de prova: Instituto Vital Brazil ×
+  Betel, geradores, SEI-080005/000501/2023: 180 dias em 06/2023, três prorrogações e termo mensal até 11/2026.
   forte = três termos pagos ou mais (a falta de contrato virou rotina); medio = um ou dois, ou existe contrato da empresa que não diz a unidade.
 O termo que serve a dois lotes conta uma vez, no lote que venceu por último. Valor = OB paga à empresa nos processos dos termos, nunca o valor publicado.
 FORA (por código): termo dentro da vigência ou coberto por contrato que cita a unidade; termo sem OB paga. Processo de uma vez só, sem contrato antes, fica em `pago_por_tac`.
@@ -19,11 +21,16 @@ nesta máquina (Conserv, MTB, Supplex): dois dizem «sem cobertura contratual v�
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from compliance_agent import emergencia_prazo as EP
+from compliance_agent import tac_irregularidades as TI
+from compliance_agent import tac_pago as TP
 from compliance_agent.detectores.emergencia_e_prazo import processo_sei
+from compliance_agent.nome_empresa import nome_empresa
+from compliance_agent.padroes import _extrato_doe as E
 from compliance_agent.padroes import _pagamento_comum as C
+from compliance_agent.padroes import emergencia_prorrogada_por_aditivo as PA
 from compliance_agent.padroes._comum import con_ro
 
 ID = "emergencia_seguida_de_tac"
@@ -53,6 +60,58 @@ def termos_pagos(c: dict, obs: dict[str, list[dict]]) -> tuple[list[dict], float
     return sorted(pagos, key=lambda t: t["de"]), round(sum(por_processo.values()), 2)
 
 
+def _chave_das_partes(partes: str) -> str:
+    """As partes do extrato sem acento, espaço nem preposição, na grafia de `nome_empresa`."""
+    return re.sub(r"\b(E|DE|DO|DA|DOS|DAS)\b|[^A-Z0-9]", "", TP._maiusculas(re.sub(r"(?<=\w)- (?=\w)", "", partes)))
+
+
+def no_diario(x: dict, termos: list[dict], contratos: list[dict]) -> tuple[list[dict], date, list[str]] | None:
+    """Contrato emergencial `x` do Diário → (termos da mesma empresa, órgão e serviço depois do fim, o fim, outros contratos que podem cobrir), ou None. Função pura."""
+    dias = PA._duracao(x)
+    if not dias or not PA.emergencial(x):
+        return None
+    fim = x["assinatura"] + timedelta(days=dias)
+    for a in sorted((a for a in contratos if a["termo"] and a["assinatura"] and a["assinatura"] > x["assinatura"] and E.mesmo_contrato(a, x)), key=lambda a: a["assinatura"]):
+        fim = max(fim, a["assinatura"]) + timedelta(days=PA._duracao(a) or dias)        # sem duração no extrato, supõe a do contrato
+    partes, orgaos, objeto = _chave_das_partes(x["partes"]), E._proprias(x["partes"]), TP._maiusculas(x["campos"].get("OBJETO", ""))
+    palavras = TI._palavras(objeto) - EP._FORMULA
+    meus = []
+    for t in termos:
+        o = E._proprias(t["orgao"] or "")
+        if len(t["chave"]) < 6 or t["chave"] not in partes or not o or not o <= orgaos or len(palavras & TI._palavras(t["objeto"])) < 2:
+            continue
+        rx, de = TI._rx_unidade(TI._lugar(t["objeto"])), TI._janela(t)[0] if t["periodo"] else t["assinado"]
+        if de and de >= fim and (not rx or rx.search(objeto)):
+            meus.append({**t, "de": str(de)})
+    if not meus:
+        return None
+    outros = sorted({k["contrato"] for k in contratos if k["contrato"] and k["contrato"] != x["contrato"] and not k["termo"] and k["assinatura"] and k["assinatura"] > x["assinatura"]
+                     and meus[0]["chave"] in _chave_das_partes(k["partes"]) and orgaos & E._proprias(k["partes"]) and len(palavras & TI._palavras(k["campos"].get("OBJETO", ""))) >= 2})
+    return sorted(meus, key=lambda t: t["de"]), fim, outros
+
+
+def julgar_no_diario(x: dict, meus: list[dict], fim: date, outros: list[str], obs: dict[str, list[dict]]) -> dict | None:
+    """Só contam os termos com OB paga à empresa; cada processo uma vez. Função pura."""
+    pagos = {}
+    for t in meus:
+        p = processo_sei(t["processo"])
+        v = sum(float(o["valor"] or 0) for o in obs.get(p, []) if nome_empresa(o.get("nome") or "") == t["chave"])
+        if p and v:
+            pagos[p] = (t, v)
+    if not pagos or not x["processo"]:
+        return None
+    valor = round(sum(v for _, v in pagos.values()), 2)
+    lista = ", ".join(f"{t['numero']} ({p}, {_br(t['de'])})" for p, (t, _) in list(pagos.items())[:4])
+    return {"processo": x["processo"], "grau": "forte" if len(pagos) >= ROTINA and not outros else "medio", "sinal": "no_diario", "contrato": x["contrato"], "fato": f"{x['processo']}|{x['contrato']}",
+            "empresa": meus[0]["empresa"], "fim_do_contrato": str(fim), "termos_pagos": len(pagos), "termos_publicados": len(meus), "valor_pago_nos_termos": valor, "processos_dos_termos": list(pagos),
+            "prova": (f"DOERJ de {x['publicado']:%d/%m/%Y}, contrato emergencial {x['contrato']} ({E.partes_publicas(x['partes'])}), assinado em {x['assinatura']:%d/%m/%Y}; com os aditivos publicados, até "
+                      f"{fim:%d/%m/%Y}. Depois disso, {len(meus)} termo(s) de ajuste publicados e {len(pagos)} com OB paga, R$ {C.fmt(valor)}: {lista}" + (", e outros" if len(pagos) > 4 else "")
+                      + (f". Conferir se cobrem o serviço: contratos {', '.join(outros)}" if outros else "")),
+            "porque": ("a emergência acabou no papel e seguiu sem contrato nem disputa, com a mesma empresa. Pedir a licitação que deveria ter substituído o contrato e a apuração de quem deu causa "
+                       "(Lei 14.133/2021, art. 75, §6º; nas estatais, Lei 13.303/2016, art. 29, §2º). Inocentes não excluídas: licitação parada por decisão de terceiro; contrato novo não publicado. Não prova dano"),
+            "fonte": "Diário Oficial (contrato, aditivos e termos) × OB do SIAFE"}
+
+
 def _br(iso: str) -> str:
     return f"{date.fromisoformat(iso):%d/%m/%Y}"
 
@@ -80,15 +139,19 @@ def varrer(limite: int | None = None, so: list[str] | None = None) -> dict:
     try:
         base = EP.apurar(con)
         casos = sem_repetir(base["nao_acabou"])
-        obs = C.obs_pagas(con, sorted({p for c in casos for t in c["termos"] if (p := processo_sei(t["processo"]))}))
+        ja = {p for c in casos for t in c["termos"] if (p := processo_sei(t["processo"]))}
+        contratos = [x for x in E.ultimos(E.publicados(con, PA.CONSULTA)) if x["contrato"] and x["assinatura"]]
+        termos = TI.termos(con)
+        diario = [(x, *r) for x in contratos if x["processo"] and (r := no_diario(x, termos, contratos)) and not {processo_sei(t["processo"]) for t in r[0]} & ja]
+        obs = C.obs_pagas(con, sorted(ja | {p for _, ts, _, _ in diario for t in ts if (p := processo_sei(t["processo"]))}))
     finally:
         con.close()
-    achados = [a for c in casos if (a := julgar(c, obs))]
+    achados = [a for c in casos if (a := julgar(c, obs))] + [a for d in diario if (a := julgar_no_diario(*d, obs))]
     if so is not None:
         alvo = {C.processo(t) for t in so}
         achados = [a for a in achados if a["processo"] in alvo]
     achados.sort(key=lambda a: (a["grau"] != "forte", -a["valor_pago_nos_termos"]))
     achados = achados[: limite or None]
     C.completar_com_ob(achados)
-    cob = {"contratos_emergenciais": base["emergenciais"], "com_termo_depois_do_fim": len(base["nao_acabou"]), "sem_ob_paga": len(casos) - sum(1 for c in casos if julgar(c, obs))}
+    cob = {"contratos_emergenciais": base["emergenciais"], "com_termo_depois_do_fim": len(base["nao_acabou"]), "no_diario": len(diario), "sem_ob_paga": len(casos) - sum(1 for c in casos if julgar(c, obs))}
     return C.resultado(ID, base["emergenciais"], cob, achados, "compliance.db: compras_diretas_tcerj, contratos_siga, doerj_tac, ob_orcamentaria_siafe (_ob_paga)")
