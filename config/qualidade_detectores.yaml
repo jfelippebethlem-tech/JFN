@@ -9141,6 +9141,36 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.quem_recebe_cotou_na_pesquisa_do_pagamento:
+    modulo: compliance_agent/padroes/quem_recebe_cotou_na_pesquisa_do_pagamento.py
+    simbolo: varrer
+    afirma: "Quem recebe cotou na pesquisa que diz que o preço dele é de mercado"
+    fonte:
+    - "data/sei_arquivo (planilhas de custos)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/quem_recebe_cotou_na_pesquisa_do_pagamento.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_quem_recebe_cotou_na_pesquisa_do_pagamento.py::test_le_quem_cotou
+    controle_negativo: tests/test_padrao_quem_recebe_cotou_na_pesquisa_do_pagamento.py::test_contrato_do_pncp_nao_e_cotacao
+    hipoteses_inocentes:
+    - hipotese: "Contrato do PNCP, ata ou banco de preços listado na mesma planilha"
+      excluida_por: compliance_agent/padroes/quem_recebe_cotou_na_pesquisa_do_pagamento.py:_PUBLICO
+    - hipotese: "Poucas empresas no mercado"
+      excluida_por: null
+    - hipotese: "Resultado igual sem a cotação de quem recebe"
+      excluida_por: null
+    dominio: "Processo pago com planilha que nomeia quem cotou (compliance_agent/padroes/quem_recebe_cotou_na_pesquisa_do_pagamento.py:cotantes)"
+    fp_medida: null
+    estado: ativo
+    familia: superfaturamento_sobrepreco
+    especificacao: config/padroes/quem_recebe_cotou_na_pesquisa_do_pagamento.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer

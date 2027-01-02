@@ -1,0 +1,17 @@
+id: quem_recebe_cotou_na_pesquisa_do_pagamento
+nome: "Quem recebe cotou na pesquisa que diz que o preço dele é de mercado"
+familia: superfaturamento_sobrepreco
+origem:
+  processo: SEI-080002/017927/2026
+  caso: "Fundação Saúde, pagamento sem contrato: a média que aprova o preço da Eco Rio inclui a cotação da própria Eco Rio, 67,8% acima do que ela cobra"
+norma:
+  - "Lei 14.133/2021 art. 23, §1º, IV"
+  - "Decreto estadual 48.816/2023 (pesquisa de preços)"
+sinal: >
+  A planilha de custos do processo pago nomeia quem cotou, com CNPJ, e a raiz do CNPJ é a do credor da OB. Sempre médio: a lei não proíbe pedir cotação a quem já presta.
+explicacoes_inocentes:
+  - "Contrato do PNCP, ata ou banco de preços listado na mesma planilha (excluído)"
+  - "Poucas empresas no mercado"
+  - "Resultado igual sem a cotação de quem recebe"
+controle_positivo: SEI-080002/017927/2026
+controle_negativo: tests/test_padrao_quem_recebe_cotou_na_pesquisa_do_pagamento.py::test_contrato_do_pncp_nao_e_cotacao
