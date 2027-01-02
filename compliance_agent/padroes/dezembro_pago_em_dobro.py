@@ -84,8 +84,8 @@ def nos_autos(textos: list[tuple[str, str]], ano: str) -> tuple[str | None, str 
     return ("atrasado", atraso) if atraso else ("outra parcela", outra) if outra else (None, None)
 
 
-def _mes_a_mes(con) -> dict[tuple, list[dict]]:
-    """{(processo, credor, ano): OBs pagas} dos credores privados que não são concessionária nem ente público."""
+def _mes_a_mes(con, com_dezembro: bool = True) -> dict[tuple, list[dict]]:
+    """{(processo, credor, ano): OBs pagas} dos credores privados que não são concessionária nem ente público; `com_dezembro` = só o par que recebeu em dezembro."""
     from compliance_agent.cruzamentos_intel import _ob_paga
     from compliance_agent.dominio.processo_id import analisar
     from compliance_agent.fracionamento_siafe import credor_nao_licitavel
@@ -96,7 +96,7 @@ def _mes_a_mes(con) -> dict[tuple, list[dict]]:
     fora: dict[str, bool] = {}
     out = defaultdict(list)
     for p, cred, nome, ob, ug, data, valor, comp in con.execute(f"SELECT {cols} FROM ob_orcamentaria_siafe WHERE length(credor)=14 AND processo LIKE '%/%/%' AND {_ob_paga(con)}"):
-        if (p, cred) not in alvo or not (d := C.data_br(data)):
+        if com_dezembro and (p, cred) not in alvo or not (d := C.data_br(data)):
             continue
         if cred not in fora:
             fora[cred] = credor_nao_licitavel(nome) or bool(motivo_inocente(nome or ""))

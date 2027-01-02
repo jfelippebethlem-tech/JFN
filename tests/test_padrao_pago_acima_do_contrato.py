@@ -51,3 +51,31 @@ def test_dois_contratos_do_mesmo_credor_e_contrato_de_funcionario(autos):
     assert autos(Contrato=EVOLUTEC, Contrato_2=EVOLUTEC.replace("010/2024", "011/2024")) == "mais_de_um_contrato"
     assert autos(Anexo_Contrato_dos_Funcionários=EVOLUTEC) == "sem_contrato"
     assert autos() == "sem_autos"
+
+
+MENDES = EVOLUTEC.replace("010/2024", "015/2024").replace("2.664.390,29", "7.897.185,00").replace("24 (vinte e quatro)", "30 (trinta)")
+
+
+@pytest.mark.parametrize("aditivos, grau", [({(RAIZ, "15/2024"): 0}, "medio"), ({(RAIZ, "15/2024"): 1}, "fraco"), ({}, "fraco")])
+def test_soma_dos_processos_passa_do_valor_total(monkeypatch, aditivos, grau):
+    """Degase × Mendes dos Santos: um processo por ano, o contrato estoura na soma; e quem não recebeu em dezembro também entra."""
+    ob = lambda v, ug="210700": [{"numero_ob": "1", "ug": ug, "data": "2025-03-01", "valor": v, "competencia": "", "nome": "EMPRESA"}]
+    pediu = []
+    monkeypatch.setattr(P, "con_ro", lambda: type("X", (), {"close": lambda s: None})())
+    monkeypatch.setattr(P.D, "_mes_a_mes", lambda con, com_dezembro=True: pediu.append(com_dezembro) or {
+        ("030002/000309/2025", RAIZ + "000102", "2025"): ob(3900000.0), ("030002/000520/2026", RAIZ + "000102", "2026"): ob(4497185.0),
+        ("999999/000001/2026", RAIZ + "000102", "2026"): ob(900000.0, "999999")})                  # mesmo número em outra unidade: não soma
+    monkeypatch.setattr(P, "_aditivos_no_siafe", lambda con: aditivos)
+    monkeypatch.setattr(P.C, "documentos", lambda tag: ([{"i": 0, "titulo": "Contrato Nº 015/2024", "caminho": "x"}], {}))
+    monkeypatch.setattr(P.C, "ler", lambda d, teto=None: MENDES)
+    monkeypatch.setattr(P.C, "eh_termo_aditivo", lambda d: False)
+    monkeypatch.setattr(P.C, "resultado", lambda id_, n, cob, achados, funil=None: achados)
+    r = P.varrer()
+    assert pediu == [False]
+    assert [(a["sinal"], a["grau"], a["pago_total"], a["acima_do_contrato"], a["processos"]) for a in r if a.get("sinal")] == [
+        ("acima_do_total", grau, 8397185.0, 500000.0, ["030002/000309/2025", "030002/000520/2026"])]
+
+
+def test_soma_igual_ao_contrato_nao_acende():
+    assert P.julgar_a_soma(7897185.00, 7897185.00, True) is None
+    assert P.julgar_a_soma(10436269.35, 7897185.00, True) == ("medio", 1.32)
