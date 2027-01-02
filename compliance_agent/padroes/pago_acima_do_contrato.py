@@ -34,6 +34,8 @@ from compliance_agent.reporting.intel_base import moeda
 ID = "pago_acima_do_contrato"
 LIMITE, ALTO = 1.30, 1.50
 PISO = 50_000.0                     # pago no ano
+RAZAO_ABSURDA = 10.0                # Locasem 909 vezes, Construsan 181: o que se leu foi o preço de um item, não o valor do contrato
+POUCAS_OBS = 2                      # compra entregue de uma vez se paga de uma vez: não há mensalidade a comparar
 FOLGA_MESES = 2                     # a última parcela se paga depois do fim do prazo
 _TIT_NAO = re.compile(r"minuta|extrato|publica|fisca|gest|rescis|saldo|consulta|parecer|despacho|designa|social|funcion[áa]rio|check", re.I)
 _ADITIVO = re.compile(r"aditivo|apostila|\d\s*[º°o]\s*TA\b", re.I)
@@ -60,6 +62,11 @@ def julgar(pago: float, teto: float, sem_aditivo_no_siafe: bool) -> tuple[str, f
     if r < LIMITE or pago < PISO:
         return None
     return ("medio" if r >= ALTO and sem_aditivo_no_siafe else "fraco"), r
+
+
+def parcela_unica(n_obs: int, pago: float, valor: float) -> bool:
+    """Uma ou duas ordens que cabem no valor total: compra paga na entrega, sem excesso a acusar. Pura."""
+    return n_obs <= POUCAS_OBS and pago <= valor
 
 
 def julgar_a_soma(pago: float, valor: float, sem_aditivo_no_siafe: bool) -> tuple[str, float] | None:
@@ -123,7 +130,7 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         siafe, da_ug = _aditivos_no_siafe(con), _contratos_da_unidade(con)
     finally:
         con.close()
-    funil = dict.fromkeys(("ok", "sem_autos", "com_aditivo", "sem_contrato", "mais_de_um_contrato", "acima_do_total"), 0)
+    funil = dict.fromkeys(("ok", "sem_autos", "com_aditivo", "sem_contrato", "mais_de_um_contrato", "valor_mal_lido", "parcela_unica", "acima_do_total"), 0)
     vistos: dict = {}
     somas: dict = {}
     pagos_ug: dict = {}
@@ -151,7 +158,14 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
             s["datas"] += [o["data"] for o in obs]
             if c["valor"] > s["c"]["valor"]:
                 s.update(c=c, d=d)
-        if not (j := julgar(pago, c["teto"], adit == 0)):
+        sobra = sobra_depois_dos_outros(pagos_ug.get((cred[:8], obs[0]["ug"]), {}), {int(ano): pago}, da_ug.get((cred[:8], obs[0]["ug"]), []), int("20" + c["numero"][-2:])) if c["numero"] else None
+        if not (j := julgar(pago, c["teto"], adit == 0 and (sobra or 0) > 0)):
+            continue
+        if pago > RAZAO_ABSURDA * c["valor"]:
+            funil["valor_mal_lido"] += 1
+            continue
+        if parcela_unica(len(obs), pago, c["valor"]):
+            funil["parcela_unica"] += 1
             continue
         no_siafe = "o SIAFE registra o contrato sem aditivo" if adit == 0 else f"o SIAFE registra {adit} aditivo(s), cujo valor não está aqui" if adit else "contrato não achado no SIAFE: aditivo INDISPONÍVEL"
         achados.append(C.achado(
@@ -169,6 +183,9 @@ def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
         no_prazo = meses <= c["meses"] + FOLGA_MESES
         sobra = sobra_depois_dos_outros(pagos_ug.get((raiz, ug), {}), s["anos"], da_ug.get((raiz, ug), []), int("20" + num[-2:]))
         if not (j := julgar_a_soma(total, c["valor"], s["adit"] == 0 and no_prazo and (sobra or 0) > 0)):
+            continue
+        if j[1] > RAZAO_ABSURDA:
+            funil["valor_mal_lido"] += 1
             continue
         funil["acima_do_total"] += 1
         maior = max(s["por"], key=s["por"].get)

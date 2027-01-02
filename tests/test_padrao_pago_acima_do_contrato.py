@@ -94,3 +94,9 @@ def test_aditivo_juntado_no_arquivo_do_contrato_e_dois_contratos_no_titulo(autos
     assert autos(Contrato=EVOLUTEC + " CLÁUSULA QUINTA: Em razão deste Termo Aditivo, o CONTRATANTE deverá pagar") == "com_aditivo"
     assert autos(Contrato=EVOLUTEC, **{"Contrato_Nº_085/2023_(65023238)": "sem prazo legível"}) == "mais_de_um_contrato"
     assert autos(**{"Contrato_12/2020_até_o_5º_TA": EVOLUTEC}) == "com_aditivo"
+
+
+def test_compra_paga_de_uma_vez_nao_e_excesso():
+    assert P.parcela_unica(1, 164205.60, 166200.0)                  # Alcala: cozinha entregue e paga, contrato de 28 meses por causa da garantia
+    assert not P.parcela_unica(1, 200000.0, 166200.0)
+    assert not P.parcela_unica(23, 2065739.39, 2664390.29)          # Evolutec: mensal
