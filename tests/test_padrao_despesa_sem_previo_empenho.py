@@ -246,3 +246,52 @@ def test_exercicio_anterior_desce_a_fraco_e_indenizacao_nao(monkeypatch, tmp_pat
         monkeypatch.setattr(D, "VISTOS", tmp_path / "vistos.json")
         a, = (x for x in D.varrer()["achados"] if x["sinal"] == "ne_posterior_a_nf")
         assert a["grau"] == grau and trecho in a["porque"]
+
+
+def test_positivo_falta_do_empenho_admitida_em_parecer_interno():
+    """SES × Rike, SEI-080001/029187/2026, despacho 139955574: a falta é admitida sem as palavras «sem prévio empenho»."""
+    t = ("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio\nempenho. 2 - Todavia, no caso em que a despesa foi regularmente "
+         "contratada, a falha da administração\nou a ausência de emissão do prévio empenho não afasta o dever de quitar o débito junto ao fornecedor.")
+    assert len(confissoes(t)) == 1
+    assert confissoes("É ponto pacífico que toda e qualquer despesa só poderá ser efetuada mediante o prévio empenho até o limite das dotações") == []
+
+
+def test_nota_do_distrito_federal_tem_a_data_depois_dos_rotulos(monkeypatch):
+    from compliance_agent.padroes import despesa_sem_previo_empenho as S
+    t = "Número da Nota Fiscal 349 Data de Geração da NFS-e Data de Competência Código de Autenticidade 14/07/2026 23:51:06 14/07/2026 530010"
+    monkeypatch.setattr(S.C, "ler", lambda d, teto=None: t)
+    assert S.nfs_dos_autos([{"i": 28, "titulo": "Anexo NF SES RJ Renovação das Licenças 07 2026 (139198042)"}])[0]["data"] == "2026-07-14"
+
+
+CONTA = ("Detalhamento da Conta Contábil Encerrado até Fevereiro Unidade Gestora 240200 - SEA - PSAM Conta Contábil 622920101 - EMPENHOS  EMITIDOS Mês {} Conta Corrente "
+         "02354917000110.240200.2024NE00005. Conta Corrente Saldo Anterior Débito Crédito Saldo Atual 02354917000110.240200.2024NE00005.    3362.24.010. 1.17.512 "
+         "00000000000.000000.03.4.4.90.51.03.04.000000.000000.  23002427 {} 0,00 {} 5.000.000,00 TOTAL 5.000.000,00 Impresso em 18/04/24")
+RELATORIO = ("MEDIÇÃO 10 Parcial Periodo de 01/04/2024 a 10/04/2024 No período de janeiro foram medidos os serviços de assentamento de tubulação nas frentes: "
+             "No período de março foram medidos os serviços de")
+
+
+def test_positivo_empenho_nascido_depois_do_mes_medido():
+    """SEAS × União Norte, SEI-070001/000748/2024: a conta dos empenhos mostra a 2024NE00005 com saldo zero antes de abril; a 10ª medição,
+    de 1º a 10 de abril, mede serviço de janeiro a março."""
+    from compliance_agent.padroes import despesa_sem_previo_empenho as S
+    assert S.empenho_nascido_no_mes(CONTA.format("Abril", "0,00", "5.000.000,00")) == ("2024NE00005", 2024, 4)
+    assert S.empenho_nascido_no_mes(CONTA.format("Maio", "5.000.000,00", "0,00")) is None              # já existia
+    assert S.meses_medidos_fora_do_periodo(RELATORIO) == (2024, 4, [1, 3])
+    assert S.meses_medidos_fora_do_periodo(RELATORIO.replace("janeiro", "abril").replace("março", "abril")) is None
+
+
+def test_varredura_casa_a_conta_dos_empenhos_com_o_relatorio(monkeypatch, tmp_path):
+    from compliance_agent.padroes import despesa_sem_previo_empenho as S
+    docs = [{"i": 12, "titulo": "Relatório Med 10P - 1 a 10-04-24 (72421851)"}, {"i": 22, "titulo": "Anexo DETALHAMENTO CONTA CONTABIL (72605149)"}]
+    (tmp_path / "022_anexo_detalhamento_conta_contabil_726051.txt").write_text("x")
+    monkeypatch.setattr(S, "_pastas_de", lambda tag: (tmp_path, tmp_path / "nao_ha"))
+    def rodar(mes):
+        monkeypatch.setattr(S, "VISTOS", tmp_path / "v.json")
+        monkeypatch.setattr(S, "com_a_frase", lambda tag, vistos: [])
+        monkeypatch.setattr(S.C, "indice", lambda limite=None: {"processos": {"070001_000748_2024": {"fonte": "arquivo", "docs": []}}})
+        monkeypatch.setattr(S.C, "documentos", lambda tag: (docs, "arquivo"))
+        monkeypatch.setattr(S.C, "ler", lambda d, teto=None: {12: RELATORIO, 22: CONTA.format(mes, "0,00", "5.000.000,00")}[d["i"]])
+        return S.varrer()["achados"]
+    a, = rodar("Abril")
+    assert a["sinal"] == "medido_antes_de_haver_empenho" and a["grau"] == "medio" and "2024NE00005" in a["prova"] and "doc 12" in a["prova"]
+    assert rodar("Janeiro") == []                          # o empenho nasceu no primeiro mês medido

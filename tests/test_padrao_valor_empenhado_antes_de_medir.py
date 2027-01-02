@@ -51,3 +51,15 @@ def test_positivo_inea_medicao_no_valor_do_empenho():
     t = "serviços do período 01/12/2026 à 15/12/2026, constantes nas notas fiscais. Valor da fatura: R$ 2.499.320,67 - 59ª Medição"
     r = casar(medicoes(t), [_ne("2026NE02515", date(2026, 12, 9), 2499320.67)])
     assert len(r) == 1 and r[0]["faltavam"] == 6
+
+
+def test_processo_sem_medicao_no_titulo_tambem_e_lido(monkeypatch):
+    """02/01/2027: os processos da Scalle trazem «Planilha Valorada» e «Atestado de Realização de Serviços», sem «medição» em título
+    nenhum, e a varredura os pulava (SEI-330003/000737/2026 e 000718/2026)."""
+    from compliance_agent.padroes import valor_empenhado_antes_de_medir as V
+    textos = {1: SCALLE + " obra de manutenção", 0: "Nota de Empenho 045200 - EMOP 2026NE00162 20/02/26 Credor X Valor 25.186.279,34"}
+    docs = [{"i": 0, "titulo": "Nota de Empenho Reforço - NE (128145991)"}, {"i": 1, "titulo": "Atestado de Realização de Serviços 128153009"}]
+    monkeypatch.setattr(V.C, "indice", lambda limite=None: {"processos": {"330003_000737_2026": {"fonte": "arquivo", "docs": docs}}})
+    monkeypatch.setattr(V.C, "ler", lambda d, teto=None: textos[d["i"]])
+    a, = V.varrer()["achados"]
+    assert a["grau"] == "forte" and a["empenho"] == "2026NE00162" and a["faltavam_dias"] == 8

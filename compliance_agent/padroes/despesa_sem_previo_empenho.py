@@ -6,7 +6,7 @@ DESPESAS SEM PREVIO EMPENHO ... está sendo efetuado sem seu prévio empenho"; I
 (023359/2024: "pois no período não existia o prévio empenho"); SEEDUC × Cesgranrio (030001/047970/2026: NE original
 2026NE08145 de 14/05/2026 × NF de 04/05/2026); SEEDUC × Estudo Play e Casa Civil × MRC (NE de reforço após a NF).
 
-QUATRO SINAIS:
+CINCO SINAIS:
   (a) CONFISSÃO nos autos (forte): a própria administração escreve que a despesa foi/está sendo feita sem prévio
       empenho ("justificativa de despesa(s) sem prévio empenho", "efetuad[ao]/realizad[ao]/executad[ao] sem (seu)
       prévio empenho", "não existia/havia o prévio empenho"). EXCLUÍDO o texto NORMATIVO — "é vedada a realização de
@@ -22,6 +22,8 @@ QUATRO SINAIS:
       Também quando só PARTE do período acabou (competência de até seis meses, primeiro mês encerrado há dez dias ou mais; SEI-420001/002097/2026: NE de 19/02 para janeiro e fevereiro).
   (d) DIÁRIA EMPENHADA DEPOIS DA VIAGEM (medio, 01/01/2027; SEI-050001/001570/2026 e mais oito da mesma UG): a observação da NE de diária não diz as
       datas; elas estão no formulário de solicitação ou no relatório de viagem. Cala se outra NE original de diária é anterior ao fim da viagem.
+  (e) MEDIDO ANTES DE HAVER EMPENHO (medio, 02/01/2027; SEI-070001/000748/2024): o extrato da conta 622920101 mostra a NE entrando com saldo zero num mês, e o
+      relatório da medição desse mês diz que mediu serviço de meses anteriores.
 FORA (01/01/2027): NE de anulação não é original; a original do mesmo dia da anulação refaz a anterior e fica fraca; nota fiscal cancelada, sem efeito ou substituída não é marco; no PDF que junta a original e os
 reforços dela, vale o cabeçalho da primeira. Em (b), NE do elemento 92 (exercício anterior) é fraca; a do 93 (indenização) segue média.
 EXPLICAÇÕES INOCENTES: NE global/estimativa emitida em outro processo (contrato) — por isso (b) exige a NE original
@@ -46,7 +48,8 @@ _PRE = re.compile(rb"pr[\xc3][\xa9a]vio\s+empenho|previo\s+empenho|PR[\xc3][\x89
 _RE_CONFISSAO = re.compile(
     r"justificativa\s+(?:de\s+|para\s+(?:a\s+)?)?(?:realiza[çc][ãa]o\s+de\s+)?despesas?\s+sem\s+(?:o\s+)?pr[ée]vio\s+empenho|"
     r"(?:efetuad|realizad|executad|prestad|feit)[oa]s?\s+sem\s+(?:o\s+|seu\s+|a\s+emiss[ãa]o\s+d[eo]\s+)?pr[ée]vio\s+empenho|"
-    r"n[ãa]o\s+(?:existia|havia|houve)\s+(?:o\s+)?pr[ée]vio\s+empenho", re.I)
+    r"n[ãa]o\s+(?:existia|havia|houve)\s+(?:o\s+)?pr[ée]vio\s+empenho|"
+    r"aus[êe]ncia\s+(?:d[ae]\s+emiss[ãa]o\s+)?d[eo]\s+pr[ée]vio\s+empenho\s+n[ãa]o\s+(?:afasta|exime|desobriga)", re.I)
 _RE_NORMATIVO = re.compile(r"vedad|\bveda\b|proib|n[ãa]o\s+(?:ser[áa]|poder[áa]|se\s+admite)|art(?:igo)?\.?\s*60|"
                            r"4\.?320", re.I)
 _RE_TIT_NF = re.compile(r"nota\s+fiscal|\bNF|DANFE|NFS-?e", re.I)
@@ -58,7 +61,8 @@ _DO_ELEMENTO = {
     "92": " Inocente provável: elemento 92, despesa de exercício anterior, cujo empenho sai depois por rito próprio (Lei 4.320/1964, art. 37); conferir o reconhecimento da dívida.",
     "93": " A NE é do elemento 93 (indenização): pagamento de despesa feita sem contrato ou sem empenho, a conferir com o termo de ajuste."}
 _RE_NF_SEM_VALOR = re.compile(r"cancela|sem\s+efeito|substitu[íi]d[ao]", re.I)
-_RE_NF_DATA = re.compile(r"(?:data\s+(?:e\s+hora\s+)?d[ae]\s+emiss[ãa]o|emiss[ãa]o)\s*:?\s*(\d{2}/\d{2}/\d{4})", re.I)
+_RE_NF_DATA = re.compile(r"(?:data\s+(?:e\s+hora\s+)?d[ae]\s+emiss[ãa]o|emiss[ãa]o)\s*:?\s*(\d{2}/\d{2}/\d{4})"
+                         r"|data\s+de\s+gera[çc][ãa]o\s+da\s+NFS-?e\b\D{0,90}(\d{2}/\d{2}/\d{4})", re.I)      # no Distrito Federal os rótulos vêm antes dos valores
 _RE_NE = re.compile(r"(\d{4})NE(\d{3,6})\s*\n?\s*(\d{2})[/-](\d{2})[/-](\d{2,4})")
 _RE_REFORCO_DE = re.compile(r"refor[çc]o\s*:?\s*(\d{4}NE\d{3,6})", re.I)
 
@@ -267,7 +271,7 @@ def nfs_dos_autos(docs: list[dict]) -> list[dict]:
         t = C.ler(d, 8000)
         m = _RE_NF_DATA.search(t)
         if m:
-            out.append({"data": C.data_br(m.group(1)), "doc": d["i"], "titulo": d["titulo"],
+            out.append({"data": C.data_br(m.group(1) or m.group(2)), "doc": d["i"], "titulo": d["titulo"],
                         "trecho": C.trecho(t, m.start(), m.end(), 30)})
     return out
 
@@ -351,10 +355,57 @@ def achado_da_viagem(chave: str, nes: dict, docs: list[dict], fonte: str) -> dic
         fonte=fonte, n_docs=len(vs), nes=[ne["numero"]])
 
 
+# 02/01/2027, SEAS × União Norte (SEI-070001/000748/2024): a NE não está nos autos, mas o extrato da conta dos empenhos mostra o mês em que ela nasceu
+_RE_CONTA_NE = re.compile(r"622920101\b.{0,60}?M[êe]s\s+([A-Za-zçÇ]+)\s.*?\d{14}\.\d{6}\.((20\d\d)NE\d{5})\..*?((?:\d[\d.]*,\d\d\s+){4})")
+_RE_PERIODO_MEDIDO = re.compile(r"per[ií]odo\s+(?:de\s+)?\d\d/(\d\d)/(20\d\d)\s*(?:a|à|até)\s*\d\d/\1/\2", re.I)
+_RE_MES_MEDIDO = re.compile(rf"no\s+per[ií]odo\s+de\s+({_M})\s+(?:foram|foi)\s+(?:medid|executad|realizad)", re.I)
+
+
+def empenho_nascido_no_mes(texto: str) -> tuple[str, int, int] | None:
+    """(NE, ano, mês) do extrato da conta «Empenhos emitidos» em que o empenho entra com saldo anterior zero. Função pura."""
+    m = _RE_CONTA_NE.search(re.sub(r"\s+", " ", texto or ""))
+    mes = m and _MES.get(m.group(1).lower().replace("marco", "março"))
+    if not mes:
+        return None
+    anterior, _, credito, _ = (C.num_br(x) or 0.0 for x in m.group(4).split())
+    return (m.group(2), int(m.group(3)), mes) if anterior == 0 and credito > 0 else None
+
+
+def meses_medidos_fora_do_periodo(texto: str) -> tuple[int, int, list[int]] | None:
+    """(ano, mês do período da medição, meses anteriores em que o relatório diz ter medido serviço). Função pura."""
+    t = re.sub(r"\s+", " ", texto or "")
+    p = _RE_PERIODO_MEDIDO.search(t)
+    antes = sorted({n for m in _RE_MES_MEDIDO.findall(t) if (n := _MES[m.lower().replace("marco", "março")]) < int(p[1])}) if p else []
+    return (int(p[2]), int(p[1]), antes) if antes else None
+
+
+def achado_da_conta(tag: str, fonte: str) -> dict | None:
+    """Serviço medido em mês anterior ao do nascimento do empenho, pelo extrato da conta juntado aos autos."""
+    if not any("622920101" in f.name or re.search(r"conta_?cont", f.name) for f in _pastas_de(tag)[0].glob("*detalhamento*.txt")):
+        return None
+    docs = [d for d in C.documentos(tag)[0] if not d.get("alheio")]
+    nascidos = [(d, n) for d in docs if re.search(r"detalhamento|622920101", d["titulo"] or "", re.I) and (n := empenho_nascido_no_mes(C.ler(d, 6000)))]
+    if not nascidos:
+        return None
+    for d in docs:
+        if re.search(r"\bmed", d["titulo"] or "", re.I) and (r := meses_medidos_fora_do_periodo(C.ler(d, 30000))):
+            for c, (ne, ano, mes) in nascidos:
+                if ano == r[0] and (antes := [m for m in r[2] if m < mes]):
+                    nomes = list(_MES)
+                    return C.achado(
+                        C.chave_de_tag(tag), "medio", sinal="medido_antes_de_haver_empenho",
+                        prova=(f"doc {c['i']} ({c['titulo'][:60]}) — a NE {ne} entra na conta 622920101 em {nomes[mes - 1]} de {ano}, com saldo anterior de R$ 0,00; "
+                               f"doc {d['i']} ({d['titulo'][:60]}) — a medição do período de {nomes[r[1] - 1]} mede serviço de {', '.join(nomes[m - 1] for m in antes)}"),
+                        porque=("O serviço foi feito em meses em que o empenho ainda não tinha saldo (Lei 4.320/1964, art. 60), e a medição saiu com o período posterior. Não é dano por "
+                                "si. Inocentes não excluídas: outra NE do contrato cobria esses meses; a mesma NE já existia e estava com o saldo todo liquidado."),
+                        fonte=f"extrato da conta 622920101 e relatório de medição nos autos ({fonte})", nes=[ne])
+    return None
+
+
 def varrer(limite: int | None = None) -> dict:
     idx = C.indice(limite=limite)["processos"]
     funil = {"processos": len(idx), "com_frase_previo_empenho": 0, "confissao": 0, "normativo_descartado": 0,
-             "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "diaria_empenhada_depois_da_viagem": 0, "ne_original_posterior_a_nf": 0}
+             "com_nf_e_ne_original": 0, "ne_original_posterior_ao_periodo": 0, "diaria_empenhada_depois_da_viagem": 0, "ne_original_posterior_a_nf": 0, "medido_antes_de_haver_empenho": 0}
     cob = {"nota": "(a) varre todo .txt do processo (arquivo + cache); (b) só processos com NF e NE ORIGINAL juntadas"}
     achados, vistos = [], C._ler_json(VISTOS) or {}
     for i, (tag, p) in enumerate(idx.items(), 1):
@@ -385,6 +436,9 @@ def varrer(limite: int | None = None) -> dict:
         # o índice da família não guarda o formulário de diária: a lista inteira só se abre onde há NE de diária
         elif any(v["diaria"] for v in nes.values()) and (a := achado_da_viagem(chave, nes, C.documentos(tag)[0], f"NE e pedido ou relatório de viagem ({p['fonte']})")):
             funil["diaria_empenhada_depois_da_viagem"] += 1
+            achados.append(a)
+        if a := achado_da_conta(tag, p["fonte"]):
+            funil["medido_antes_de_haver_empenho"] += 1
             achados.append(a)
         if prova_a:
             funil["confissao"] += 1
