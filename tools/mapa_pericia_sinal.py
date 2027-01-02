@@ -36,9 +36,10 @@ _MODALIDADE = tuple((nome, re.compile(rx)) for nome, rx in (
     ("Inexigibilidade", r"INEXIGIB|CREDENCIAMENTO"),
     ("Dispensa", r"DISPENSA (?:DE LICIT|ELETR|N[O. ])")))
 _PARCERIA = re.compile(r"CONTRATO (?:DE )?GESTAO|TERMO DE (?:COLABORACAO|FOMENTO|PARCERIA)|CONVERJ|ALIMENTACAO ESCOLAR|PNAE|ORGANIZACAO SOCIAL|"
-                       r"(?:CONFORME|TERMO DE|REFERENTE AO|DO) CONVENIO|INCENTIVO (?:FINANCEIRO )?CULTURAL|\bPROPONENTES?\b")
+                       r"(?:CONFORME|TERMO DE|REFERENTE AO|DO) CONVENIO")
+_CULTURA = re.compile(r"INCENTIVO (?:FINANCEIRO )?CULTURAL|\bPROPONENTES?\b")
 _CEDIDO = re.compile(r"RESSARC.*(?:SERVIDOR|CESSAO|REMUNERACAO)")
-_ESCOLA = re.compile(r"^A\.?A\.?E\b|APOIO A ESCOLA(?! TEC)|^CAIXA ESCOLAR|^ASSOC\w*\.? (?:DE |DO )?APOIO (?:A|AO) (?:ESC|CE |CIEP|COL)")
+_ESCOLA = re.compile(r"^A\.?A\.?E\b|APOIO A ESCOLA(?! TEC)|^CAIXA ESCOLAR|^ASSOC\w*\.? (?:DE |DO )?APOIO (?:A|AO|DO) (?:ESC|CE |CIEP|COL)")
 _CREDOR_GERAL = tuple((nome, re.compile(rx)) for nome, rx in (
     (FORNECEDOR, r"\b(?:INC|LLC|LTDA?|LDA|GMBH|CORP|B\.?V|AG|AB|OY|S\.?P\.?A|S\.?A\.?S|S/A|S\.A)\.?$|^CONSORCIO"),
     (TRIBUTO, r"^ISS\b|DARJ|TAXA DE INCENDIO|^DARF|^IRRF|^ITBI|^IPTU"),
@@ -58,14 +59,14 @@ _UG_PRECATORIO, _UG_PESQUISA = {"370300", "370301"}, {"404100", "406100"}       
 _UNIAO = {"00394460", "29979036"}                                               # Receita/PGFN (DARF) e INSS
 _BANCO = {"00000000", "00360305"}
 _TRANSPORTE = {"09127934", "10324624", "62340220", "02735385", "33644865"}      # Riocard (Bilhete Único), MetrôRio, trens (PY13 e SuperVia), Barcas S/A
-_MUNICIPAL = {"1244", "1031", "1066", "1120", "1155", "1180", "1210", "1333"}
+_MUNICIPAL = {"1244", "1031", "1066", "1180"}
 _AGUA_LUZ_GAS = {"60444437", "42644220", "14863079", "33050071", "42310775", "02150336", "33938119", "32504706", "01280003", "42353180", "33352394", "19527639",
                  "42292007", "02013199", "02382073", "03119806", "17002138", "09195493", "01695370", "02150327", "39523638", "29053402", "19080515", "39754247",
                  "04867429", "30419220", "57768498", "37353051", "33249046"}
 _PF = tuple((nome, re.compile(rx)) for nome, rx in (
     (UNIDADE, r"ADIANTAMENTO|SUPRIMENTO DE FUNDO|PRONTO PAGAMENTO|DESPESAS MIUDAS"),
     (SENTENCA, r"\bRPV\b|PRECATORIO|SENTENCA|(?:DECISAO|DEPOSITO|ACAO|MANDADO) JUDICIAL|HONORARIOS PERICIA"),
-    (FOLHA, r"FERIAS|LICENCAS?.PREMIO|PECUNIA|AUXILIO.(?:FUNERAL|SAUDE|ALIMENT|CRECHE|EDUCA|TRANSP|LOCOMO)|RESCISAO|FOLHA|CRECHE|SEGURO POS MORTE|DEA PESSOAL|"
+    (FOLHA, r"FERIAS|LICENCAS?.PREMIO|PECUNIA|AUXILIO.(?:FUNERAL|SAUDE|ALIMENT|CRECHE|EDUCA|TRANSP|LOCOMO)|RESCISAO|FOLHA|CRECHE|\bPENSAO\b|SEGURO POS MORTE|DEA PESSOAL|"
             r"(?:EX-?|AO |DO |A |DA )SERVIDORA?\b.{0,40}INATIV|VERBAS? (?:RESCIS|INDENIZ)"),
     (DIARIA, r"\bDIARIAS?\b"),
     (BOLSA, r"\bBOLSA|BOLSISTA|ESTAGI|OUTORGA|PESQUISA|\bEDITAL\b|PREMIACAO|FOMENTO"),
@@ -137,17 +138,17 @@ def classe_ob(credor: str, nome: str, natureza: str = "", observacao: str = "", 
         return TARIFA
     if juridica in ("1074", "1082"):                # tribunal: depósito e custas
         return SENTENCA
+    if juridica[:1] == "1" and _CEDIDO.search(obs):  # servidor cedido por outro ente
+        return FOLHA
     if juridica in ("1023", "1147", "1171"):        # órgão e fundação do Estado com CNPJ próprio (regional de ensino, quartel, escola técnica)
         return UNIDADE
     if juridica == "1112":                          # autarquia do Estado (junta comercial, por exemplo)
         return ORGAO
-    if juridica in _MUNICIPAL and _CEDIDO.search(obs):   # servidor cedido pelo município
-        return FOLHA
     if juridica in ("1333", "1120", "1155", "1210", "1317"):
         return REPASSE
     if juridica in _MUNICIPAL:
         return TRIBUTO if re.search(r"\bISS(?:QN)?\b|IPTU|\bTAXA\b|MULTA|JUROS|TRIBUT", obs) else None
-    if _ESCOLA.search(nm) or _PARCERIA.search(obs) or nat[4:] in ("34", "85") and juridica[:1] == "3":
+    if _ESCOLA.search(nm) or _CULTURA.search(obs) or juridica[:1] in ("3", "") and _PARCERIA.search(obs) or nat[4:] in ("34", "85") and juridica[:1] == "3":
         return REPASSE
     if c := _primeiro(_MODALIDADE, obs):
         return c
