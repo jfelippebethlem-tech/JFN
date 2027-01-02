@@ -180,26 +180,36 @@ _COLS = ("numero_ob", "ug_emitente", "data_emissao", "nl", "credor", "nome_credo
 
 
 def obs_pagas(con, processos: list[str]) -> dict[str, list[dict]]:
-    """OB pagas (filtro canônico `_ob_paga`) por processo SEI."""
+    """OB pagas (filtro canônico `_ob_paga`) por processo SEI, pela régua de `processo_da_ob`: a que veio de outro processo traz `processo_na_ob`, e a
+    que ficou apesar de a NL dizer outro traz `processo_na_nl`."""
+    from compliance_agent import processo_da_ob as PO
     from compliance_agent.cruzamentos_intel import _ob_paga
     from compliance_agent.ob_processo import grafias_gravadas
     out: dict[str, list[dict]] = {}
     paga = _ob_paga(con)
     de = grafias_gravadas(con, sorted(set(processos)))
+    div, pedido = PO.divergencias(con), {PO.PID.chave_processo(p): p for p in processos}
+
+    def juntar(rowid, *r):
+        o, d = dict(zip(_COLS, r)), div.get(rowid)
+        proc = de.get(o["processo"]) if d is None or d.vale == d.na_ob else pedido.get(d.vale)
+        if proc is None:
+            return
+        if d:
+            o["processo_na_nl" if d.vale == d.na_ob else "processo_na_ob"] = PO.PID.legivel(d.na_nl if d.vale == d.na_ob else d.na_ob)
+        out.setdefault(proc, []).append(o)
+
     processos = sorted(de)
     if len(processos) > 200:   # sem índice em `processo`: uma varredura só, filtrada em Python
-        for r in con.execute(f"SELECT {', '.join(_COLS)} FROM ob_orcamentaria_siafe WHERE {paga}"):
-            if r[-1] in de:
-                o = dict(zip(_COLS, r))
-                out.setdefault(de[o["processo"]], []).append(o)
+        for r in con.execute(f"SELECT rowid, {', '.join(_COLS)} FROM ob_orcamentaria_siafe WHERE {paga}"):
+            juntar(*r)
         return out
     for i in range(0, len(processos), 500):
         lote = processos[i:i + 500]
-        q = (f"SELECT {', '.join(_COLS)} FROM ob_orcamentaria_siafe WHERE processo IN ({','.join('?' * len(lote))}) "
+        q = (f"SELECT rowid, {', '.join(_COLS)} FROM ob_orcamentaria_siafe WHERE {PO.onde(con, 'processo IN (' + ','.join('?' * len(lote)) + ')', lote)} "
              f"AND {paga}")
         for r in con.execute(q, lote):
-            o = dict(zip(_COLS, r))
-            out.setdefault(de[o["processo"]], []).append(o)
+            juntar(*r)
     return out
 
 

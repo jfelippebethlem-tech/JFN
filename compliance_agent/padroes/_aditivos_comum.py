@@ -219,11 +219,12 @@ def ob_por_processo() -> dict[str, dict]:
     """chave → {valor, n, credor, nome_credor, ug}. Valor = PISO (grafias variantes normalizadas; OB sem processo
     fica de fora). Só OB paga (`_ob_paga`)."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.processo_da_ob import coluna
     out: dict[str, dict] = {}
     try:
         con = con_ro()
         try:
-            sql = (f"SELECT processo, credor, nome_credor, ug_emitente, SUM(valor), COUNT(*) FROM ob_orcamentaria_siafe "
+            sql = (f"SELECT {coluna(con)}, credor, nome_credor, ug_emitente, SUM(valor), COUNT(*) FROM ob_orcamentaria_siafe "
                    f"WHERE {_ob_paga(con)} AND processo LIKE '%/%/%' GROUP BY 1, 2, 3, 4")
             for proc, cred, nome, ug, v, n in con.execute(sql):
                 k = chave_processo(proc)
@@ -255,19 +256,19 @@ def pago(chave: str) -> float | None:
 def ob_mensal(chave: str) -> dict[str, float]:
     """'AAAA-MM' (data de EMISSÃO da OB) → soma paga. Para comparar faturamento antes × depois de um termo."""
     from compliance_agent.cruzamentos_intel import _ob_paga
+    from compliance_agent.processo_da_ob import onde
     a, b, ano = chave.split("/")
     variantes = [f"%{a}/{b}/{ano}%", f"%{a}/{b}/{ano[2:]}"]
     out: dict[str, float] = {}
     try:
         con = con_ro()
         try:
-            for var in variantes:
-                for data, v in con.execute(f"SELECT data_emissao, valor FROM ob_orcamentaria_siafe WHERE "
-                                           f"{_ob_paga(con)} AND processo LIKE ?", (var,)):
-                    m = re.match(r"(\d{2})/(\d{2})/(\d{4})", str(data or ""))
-                    if m:
-                        k = f"{m.group(3)}-{m.group(2)}"
-                        out[k] = out.get(k, 0.0) + float(v or 0)
+            for data, v in con.execute(f"SELECT data_emissao, valor FROM ob_orcamentaria_siafe WHERE "
+                                       f"{_ob_paga(con)} AND {onde(con, 'processo LIKE ? OR processo LIKE ?', [chave])}", variantes):
+                m = re.match(r"(\d{2})/(\d{2})/(\d{4})", str(data or ""))
+                if m:
+                    k = f"{m.group(3)}-{m.group(2)}"
+                    out[k] = out.get(k, 0.0) + float(v or 0)
         finally:
             con.close()
     except sqlite3.Error:

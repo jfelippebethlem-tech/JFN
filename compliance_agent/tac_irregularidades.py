@@ -129,9 +129,10 @@ def termos(con: sqlite3.Connection) -> list[dict]:
 
 def pagamentos(con: sqlite3.Connection, processos: set[str]) -> dict[str, list[dict]]:
     """{processo: ordens bancárias PAGAS}, com credor e competência."""
+    from compliance_agent.processo_da_ob import coluna
     out: dict[str, list[dict]] = defaultdict(list)
     for proc, ob, em, v, cred, nome, comp, ug in con.execute(
-            "SELECT processo, numero_ob, data_emissao, valor, credor, nome_credor, competencia, ug_emitente FROM ob_orcamentaria_siafe "
+            f"SELECT {coluna(con)}, numero_ob, data_emissao, valor, credor, nome_credor, competencia, ug_emitente FROM ob_orcamentaria_siafe "
             f"WHERE coalesce(processo,'') <> '' AND {ob_paga_sql(con)}"):
         k = PID.chave_processo(proc)
         if k in processos:
