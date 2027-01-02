@@ -302,25 +302,6 @@ def mesmos_erros(x: str, y: str, orgao: str, terceiras: list[str]) -> dict | Non
     return {"erros": erros, "de": de} if len(erros) >= max(MIN_ERROS, PARTE_ERROS * de) else None
 
 
-MIN_COLADAS = 5
-
-
-def coladas_sobre_o_orgao(texto: str, orgao: list[str]) -> set[str]:
-    """Duas palavras que o órgão escreveu separadas e a proposta traz juntas («completacom», «segundopc»)."""
-    dele, pares = set(orgao), {a + b for a, b in zip(orgao, orgao[1:]) if a.isalpha() and b.isalpha() and min(len(a), len(b)) >= 2}
-    return {w for w in _palavras(texto) if len(w) >= 7 and w in pares and w not in dele}
-
-
-def mesmas_coladas(x: str, y: str, orgao: str) -> dict | None:
-    """As mesmas palavras coladas nas duas peças, que o papel do órgão não tem. A junção nasce ao copiar de um arquivo para outro, no fim de cada linha: quem copia
-    do arquivo já colado herda todas. Caso: 080005/000631/2022, três cotações que formaram R$ 70.516.666,66. Aqui a terceira empresa não desmente: o arquivo comum
-    pode ter servido às três. Inocente não excluída: outra versão do termo de referência, mandada por e-mail com a junção pronta."""
-    dele = _palavras(orgao)
-    ex, ey = coladas_sobre_o_orgao(x, dele), coladas_sobre_o_orgao(y, dele)
-    de, iguais = min(len(ex), len(ey)), sorted(ex & ey, key=lambda w: (-len(w), w))
-    return {"coladas": iguais, "de": de} if len(iguais) >= max(MIN_COLADAS, de / 2) else None
-
-
 # 1º/01/2027, primeira passada no acervo inteiro (1.696 processos, 50 achados): 27 eram dois laboratórios que cotam pela tabela SUS (080002/028381/2026).
 # Preço de tabela oficial é igual nas duas por ofício. Outros 7 eram planilha com o preço dado, em que se disputa só o desconto:
 # mesmo total de R$ 6.902.193,12, um com 1% e o outro com 20% (080002/004811/2026). Desconto linear sobre a EMOP dá diferença fixa entre quaisquer duas (270042/001138/2021).
@@ -449,8 +430,6 @@ def comparar(pecas: list[dict], texto_do_orgao: str = "", referencias: list[tupl
         if not any(tabela_oficial(d["texto"]) for d in (x, y)) and (
                 n := mesmos_erros(x["texto"], y["texto"], texto_do_orgao, [d["texto"] for k, d in dados.items() if k not in (a, b)])):
             ind.append({"tipo": "mesmos_erros", **base, **n})
-        if n := mesmas_coladas(x["texto"], y["texto"], texto_do_orgao):
-            ind.append({"tipo": "mesmas_coladas", **base, **n})
         fr = sorted((x["frases"] & y["frases"]) - do_orgao - f3, key=len, reverse=True)
         # Trecho igual SOZINHO não é indício: na varredura de 23/12/2026 os 85 eram convenção coletiva, resolução da
         # Anvisa, planilha-modelo e frase pronta de proposta. Só entra como apoio de um sinal de preço do mesmo par.
@@ -504,8 +483,6 @@ def do_processo(documentos: list[tuple[str, str, str]], publicos: frozenset[str]
 _DIZ = {
     "mesmos_erros": lambda i: (f"os mesmos {len(i['erros'])} erros de digitação nas duas, de {i['de']} na que tem menos, em frases que o órgão escreveu certo: " + ", ".join(
         f"«{e['errado']}» por {e['certo']}" for e in i["erros"][:5])),
-    "mesmas_coladas": lambda i: (f"as mesmas {len(i['coladas'])} palavras coladas nas duas, de {i['de']} na que tem menos, que o órgão escreveu separadas: " + ", ".join(
-        f"«{w.lower()}»" for w in i["coladas"][:5])),
     "mesmo_numero": lambda i: f"o mesmo número de orçamento («{i['numero']}») e a mesma data ({i['data']}) nas duas",
     "markup_uniforme": lambda i: f"{i['n_itens']} itens com a mesma diferença de {i['pct']:+.2f}% entre as duas listas",
     "markup_linear": lambda i: f"os preços de uma lista são os da outra multiplicados por um fator constante ({i.get('n_itens')} itens)",

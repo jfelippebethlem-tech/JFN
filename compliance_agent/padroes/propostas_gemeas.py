@@ -11,7 +11,6 @@ SINAL, entre peças de CNPJ diferentes no mesmo processo:
   · preços unitários iguais, ou 40% dos valores com centavos repetidos (concorrentes de verdade: até 11%);
   · o mesmo número de orçamento com a mesma data, que o órgão não escreve em peça dele;
   · 2 erros de digitação iguais ou mais, em frase que o órgão escreveu certo, e um terço dos erros da peça que tem menos (`propostas_autos.mesmos_erros`).
-  · 5 palavras coladas iguais ou mais («completacom»), que o órgão escreveu separadas, e metade das que tem a peça com menos (`propostas_autos.mesmas_coladas`).
   forte = percentual fixo, fator constante ou dois sinais no mesmo par; medio = um sinal só, ou percentual fixo em planilha
   de postos de trabalho (o piso salarial é o mesmo, e a diferença pode ser só a dos encargos).
 FORA (por código, em `propostas_autos`): lista de preço oficial nas duas (SUS, EMOP, SINAPI); lotes diferentes; a mesma empresa em duas partes; formulário e preço do próprio edital; o que 3 ou mais empresas trazem (convenção, tabela oficial); versão refeita

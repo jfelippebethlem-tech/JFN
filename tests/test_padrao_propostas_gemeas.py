@@ -85,21 +85,3 @@ def test_mesmos_erros_entram_na_comparacao_das_propostas():
     assert prova["grau"] == "medio" and "«REGATE» por RESGATE" in prova["prova"] and "que o órgão escreveu certo" in prova["prova"]
     emop = " ".join(f"12.003.008{n}-A" for n in range(6))                       # catálogo oficial com erro próprio: 350006/010440/2024
     assert PA.do_processo([a, (b[0], b[1], b[2] + emop), tr])["indicios"] == []
-
-
-_TR_BLISTER = ("TERMO DE REFERÊNCIA: estrutura completa com coberturas; controlada por um segundo PC B&R; relatórios de teste de hardware; backup completo do sistema; "
-               "blísteres com mais de 100 mm; pinça de indexação; trilho sob os bolsos")
-_COLADA = ("estrutura completacom coberturas; controlada por um segundopc B&R; relatórios deteste de hardware; backupcompleto do sistema; blísteres commais de 100 mm; pinça deindexação; trilho sob osbolsos")
-
-
-def test_mesmas_palavras_coladas_080005_000631_2022():
-    r = PA.mesmas_coladas(_COLADA, _COLADA + " Entrega em 180 dias", _TR_BLISTER)
-    assert r["de"] == 7 and "COMPLETACOM" in r["coladas"] and "SEGUNDOPC" in r["coladas"]
-
-
-def test_palavras_coladas_inocentes():
-    assert PA.mesmas_coladas(_COLADA, _COLADA, _TR_BLISTER + _COLADA) is None                       # o arquivo do órgão já vinha colado
-    assert PA.mesmas_coladas(_COLADA, _TR_BLISTER, _TR_BLISTER) is None
-    assert PA.mesmas_coladas("completacom segundopc", "completacom segundopc", _TR_BLISTER) is None  # duas só: acaso
-    outra = "estrutura completacom coberturas; controlada porum segundo PC; relatórios dehardware; completodo sistema; maisde 100 mm; deteste"
-    assert PA.mesmas_coladas(_COLADA, outra, _TR_BLISTER) is None                                    # cada leitura cola palavras diferentes
