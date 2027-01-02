@@ -11,7 +11,7 @@ FORA (por código): termo aditivo e instrumento que não é contrato; assinatura
 início condicionado à publicação; data só da execução ou do reajuste; extrato depois republicado com a correção; contratado sem tipo de empresa.
 MEDIÇÃO (02/01/2027), nos 19.245 extratos de contrato com assinatura legível: antes, 0. Acendem 12: 1 forte, 9 médios, 2 fracos. Lidos os 12 no extrato do Diário: as datas são as escritas.
 O forte foi aberto inteiro e está certo. A UERJ 133/2026 (refeições, R$ 6.498.488,64, 120 dias) fica em médio por falta de OB no processo.
-INOCENTES NÃO EXCLUÍDAS: data errada no extrato; início só nominal, sem serviço antes da assinatura (DEGASE 3/2026: a única OB é posterior); locação de imóvel; curso em andamento.
+INOCENTES NÃO EXCLUÍDAS: data errada no extrato; início só nominal, sem serviço antes da assinatura; locação de imóvel; curso em andamento.
 LIMITE: depende do que o extrato escreve; 3 achados sem número de processo ficam só na cobertura. A CEDAE não está no SIAFE: o valor pago é INDISPONÍVEL.
 Norma: Lei 8.666/1993 arts. 60, parágrafo único, e 62; Lei 14.133/2021 arts. 91, 94 e 95, §2º.
 """
