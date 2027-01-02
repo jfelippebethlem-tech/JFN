@@ -1,0 +1,21 @@
+id: emergencia_prorrogada_por_aditivo
+nome: "Contrato de emergência prorrogado além do teto"
+familia: carona_adesao_contratacao_direta
+origem:
+  processo: SEI-080005/000501/2023
+  caso: "Instituto Vital Brazil, contrato 4/2023 (Betel do Brasil), geradores: 180 dias desde 05/06/2023 e três prorrogações, a última de 90 dias assinada em 03/06/2024"
+norma:
+  - "Lei 8.666/1993 art. 24, IV"
+  - "Lei 13.303/2016 art. 29, XV"
+  - "Lei 14.133/2021 art. 75, VIII"
+sinal: >
+  Contrato que o extrato do Diário Oficial dá como emergencial teve aditivo de prorrogação e, somados os prazos escritos, passou do teto: 180 dias na Lei 8.666 e na Lei das Estatais, 365 na Lei 14.133. Forte: 30 dias ou mais além do teto. Médio: obra, ou menos de 30 dias.
+explicacoes_inocentes:
+  - "Contratação com licitação, cujo extrato cita emergência (excluído)"
+  - "Prorrogação dentro de um ano na Lei 14.133 (excluído)"
+  - "Outro contrato de mesmo número (excluído)"
+  - "Fato superveniente e excepcional que impediu a conclusão"
+  - "Obra suspensa com devolução do prazo"
+  - "Licitação parada por decisão de terceiro"
+controle_positivo: SEI-080005/000501/2023
+controle_negativo: tests/test_padrao_emergencia_prorrogada_por_aditivo.py::test_negativos_do_contrato

@@ -1,0 +1,19 @@
+id: mesma_pessoa_atesta_e_autoriza
+nome: "A mesma pessoa atesta e autoriza o pagamento"
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-020001/000459/2026
+  caso: "Secretaria de Agricultura, contrato 016/2023 (Pavibras): o atesto 131071531 e o «autorizo» 131567637, de 11/05/2026, têm a assinatura da mesma autoridade; OB em 14/05/2026"
+norma:
+  - "Lei 14.133/2021 arts. 7º, §1º, e 5º (segregação de funções)"
+  - "Lei 4.320/1964 arts. 62 a 64"
+sinal: >
+  O despacho que autoriza o pagamento tem uma só assinatura, de quem também assinou o atesto mais recente, até 30 dias antes, e há OB paga nos 30 dias seguintes. Forte: ninguém mais assinou o atesto. Médio: fiscais também assinaram o atesto.
+explicacoes_inocentes:
+  - "Despacho assinado também pela autoridade, em que a outra pessoa só preparou o papel (excluído)"
+  - "Despacho que só narra o autorizo de outro (excluído)"
+  - "Autoridade que só deu o visto no atesto dos fiscais"
+  - "Substituição eventual por ato formal"
+  - "Autorização de outra nota do mesmo processo (excluído)"
+controle_positivo: SEI-020001/000459/2026
+controle_negativo: tests/test_padrao_mesma_pessoa_atesta_e_autoriza.py::test_negativos

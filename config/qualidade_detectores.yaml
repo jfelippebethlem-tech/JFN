@@ -8864,6 +8864,146 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.contrato_assinado_depois_do_inicio:
+    modulo: compliance_agent/padroes/contrato_assinado_depois_do_inicio.py
+    simbolo: varrer
+    afirma: "Contrato assinado depois do início do prazo"
+    fonte:
+    - compliance.db/publicacoes_doerj (extratos de contrato e de termo aditivo)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/contrato_assinado_depois_do_inicio.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_contrato_assinado_depois_do_inicio.py::test_positivo_prazo_comecou_120_dias_antes_da_assinatura
+    controle_negativo: tests/test_padrao_contrato_assinado_depois_do_inicio.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Data de assinatura posterior à publicação, ou mais de seis meses antes dela: erro no extrato"
+      excluida_por: compliance_agent/padroes/_extrato_doe.py:assinatura_plausivel
+    - hipotese: "Extrato republicado com a data corrigida"
+      excluida_por: compliance_agent/padroes/_extrato_doe.py:ultimos
+    - hipotese: "Locação de imóvel, que se rege pela Lei 8.245/1991"
+      excluida_por: null
+    - hipotese: "Início só nominal, sem serviço antes da assinatura"
+      excluida_por: null
+    - hipotese: "Data digitada errada no extrato"
+      excluida_por: null
+    - hipotese: "Contrato de adesão de concessionária de serviço público"
+      excluida_por: compliance_agent/padroes/contrato_assinado_depois_do_inicio.py:julgar
+    dominio: "Extrato de contrato no Diário Oficial do Estado com data de assinatura legível (compliance_agent/padroes/contrato_assinado_depois_do_inicio.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/contrato_assinado_depois_do_inicio.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.prorrogacao_assinada_depois_do_fim:
+    modulo: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py
+    simbolo: varrer
+    afirma: "Prorrogação assinada depois do fim do contrato"
+    fonte:
+    - compliance.db/publicacoes_doerj (extratos de contrato e de termo aditivo)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/prorrogacao_assinada_depois_do_fim.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_prorrogacao_assinada_depois_do_fim.py::test_positivo_quarenta_e_cinco_dias_depois
+    controle_negativo: tests/test_padrao_prorrogacao_assinada_depois_do_fim.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Termo anterior que cobria o intervalo"
+      excluida_por: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:coberto
+    - hipotese: "Obra ou contrato de escopo, cuja vigência se estende até a conclusão"
+      excluida_por: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:julgar
+    - hipotese: "Prazo de execução, que não extingue o contrato"
+      excluida_por: compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:ler
+    - hipotese: "Data digitada errada no extrato"
+      excluida_por: null
+    - hipotese: "Termo anterior não publicado ou não achado"
+      excluida_por: null
+    dominio: "Extrato de termo aditivo de prorrogação no Diário Oficial do Estado com data de assinatura legível (compliance_agent/padroes/prorrogacao_assinada_depois_do_fim.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/prorrogacao_assinada_depois_do_fim.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.emergencia_prorrogada_por_aditivo:
+    modulo: compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py
+    simbolo: varrer
+    afirma: "Contrato de emergência prorrogado além do teto"
+    fonte:
+    - compliance.db/publicacoes_doerj (extratos de contrato e de termo aditivo)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/emergencia_prorrogada_por_aditivo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_emergencia_prorrogada_por_aditivo.py::test_positivo_estatal_tres_termos_passam_de_180_dias
+    controle_negativo: tests/test_padrao_emergencia_prorrogada_por_aditivo.py::test_negativos_do_contrato
+    hipoteses_inocentes:
+    - hipotese: "Contratação com licitação, cujo extrato cita emergência"
+      excluida_por: compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py:emergencial
+    - hipotese: "Prorrogação dentro de um ano na Lei 14.133"
+      excluida_por: compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py:ler
+    - hipotese: "Outro contrato de mesmo número"
+      excluida_por: compliance_agent/padroes/_extrato_doe.py:mesmo_contrato
+    - hipotese: "Fato superveniente e excepcional que impediu a conclusão"
+      excluida_por: null
+    - hipotese: "Obra suspensa com devolução do prazo"
+      excluida_por: null
+    - hipotese: "Licitação parada por decisão de terceiro"
+      excluida_por: null
+    dominio: "Extrato de contrato emergencial no Diário Oficial do Estado com lei e prazo escritos (compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/emergencia_prorrogada_por_aditivo.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.mesma_pessoa_atesta_e_autoriza:
+    modulo: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py
+    simbolo: varrer
+    afirma: "A mesma pessoa atesta e autoriza o pagamento"
+    fonte:
+    - "data/sei_arquivo e data/sei_cache (atesto e despacho de autorização)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/mesma_pessoa_atesta_e_autoriza.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_mesma_pessoa_atesta_e_autoriza.py::test_positivo_secretario_assina_o_atesto_e_manda_pagar_dois_dias_depois
+    controle_negativo: tests/test_padrao_mesma_pessoa_atesta_e_autoriza.py::test_negativos
+    hipoteses_inocentes:
+    - hipotese: "Despacho assinado também pela autoridade, em que a outra pessoa só preparou o papel"
+      excluida_por: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:julgar
+    - hipotese: "Despacho que só narra o autorizo de outro"
+      excluida_por: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:ler
+    - hipotese: "Autoridade que só deu o visto no atesto dos fiscais"
+      excluida_por: null
+    - hipotese: "Substituição eventual por ato formal"
+      excluida_por: null
+    - hipotese: "Autorização de outra nota do mesmo processo"
+      excluida_por: compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:julgar
+    dominio: "Processo com atesto e despacho de autorização de pagamento, ambos com assinatura eletrônica legível (compliance_agent/padroes/mesma_pessoa_atesta_e_autoriza.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/mesma_pessoa_atesta_e_autoriza.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.aditivo_grande_no_primeiro_ano:
     modulo: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py
     simbolo: varrer

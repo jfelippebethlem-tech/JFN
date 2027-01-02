@@ -1,0 +1,20 @@
+id: contrato_assinado_depois_do_inicio
+nome: "Contrato assinado depois do início do prazo"
+familia: aditivos_execucao_contratual
+origem:
+  processo: SEI-150001/018651/2022
+  caso: "CEDAE, contrato 146/2022 (CTIS): assinado em 13/12/2022, prazo desde 20/08/2022, «antes da assinatura do contrato» (DOERJ de 19/12/2022)"
+norma:
+  - "Lei 8.666/1993 arts. 60, parágrafo único, e 62"
+  - "Lei 14.133/2021 arts. 91, 94 e 95, §2º"
+sinal: >
+  O extrato do contrato no Diário Oficial põe o começo do prazo 10 dias ou mais antes da assinatura. Forte: 30 dias ou mais, com OB paga à mesma empresa no processo antes da assinatura, ou com o extrato dizendo que a execução veio antes. Médio: 30 dias ou mais sem essa prova, ou concessionária. Fraco: menos de 30 dias.
+explicacoes_inocentes:
+  - "Data de assinatura posterior à publicação, ou mais de seis meses antes dela: erro no extrato (excluído)"
+  - "Extrato republicado com a data corrigida (excluído)"
+  - "Locação de imóvel, que se rege pela Lei 8.245/1991"
+  - "Início só nominal, sem serviço antes da assinatura"
+  - "Data digitada errada no extrato"
+  - "Contrato de adesão de concessionária de serviço público (excluído)"
+controle_positivo: SEI-150001/018651/2022
+controle_negativo: tests/test_padrao_contrato_assinado_depois_do_inicio.py::test_negativos
