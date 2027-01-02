@@ -2557,7 +2557,7 @@ rotinas:
     descricao: 'Pessoas da contratada × folha do Estado no mesmo mês: diretor ou comissionado que trabalha para a empresa paga sem contrato'
     comando: ['{py}', -m, compliance_agent.pessoas_tac, cruzar]
     nos: [vm1]
-    timeout_s: 900
+    timeout_s: 1800                     # 02/01/2027: 900 estourou duas vezes (11h13 e 11h46) com a VM-1 ocupada pelo portão
     trava: data/locks/pessoas_tac_cruzar.lock
     recursos: [cpu_leve]
     evento: {depende: [pessoas_tac_ler, folha_orquestrador, socios_receita], debounce_s: 300, intervalo_min_s: 1800, agrupar: true}   # 24/12/2026: a agenda fica de rede
