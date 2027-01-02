@@ -127,3 +127,20 @@ def test_servico_no_teto_ou_disco_disputado_abre_item():         # 29/12/2026: l
     assert "disco_disputado" not in chaves({**BOM, "memoria_wsl": bom})
     assert "disco_disputado" in chaves({**BOM, "memoria_wsl": {**bom, "no_teto": "jfn-ppocrv6"}})
     assert "disco_disputado" in chaves({**BOM, "memoria_wsl": {**bom, "espera_disco": 48.0}})
+
+
+def test_pausa_so_mede_nao_verifica_nem_derruba_o_linux(monkeypatch, tmp_path):
+    """02/01/2027: o Linux estava sendo importado do HD2 e a rotina varreu o mesmo disco; na 2ª passada mandaria `wsl --shutdown`."""
+    import json as _j
+    from tools import itcampo_saude as S
+    monkeypatch.setattr(S, "ESTADO", tmp_path / "e.json"); monkeypatch.setattr(S, "HIST", tmp_path / "h.jsonl")
+    (tmp_path / "e.json").write_text(_j.dumps({"wsl_mudo": 5, "integridade": {"boot": "antigo", "ok": True}}))
+    monkeypatch.setattr(S, "_ps", lambda c, prazo=0: type("R", (), {"stdout": _j.dumps({"boot": "2027-01-02 07:32:05", "pausa": True, "gpu_responde": True})})())
+    proibido = lambda *a, **k: (_ for _ in ()).throw(AssertionError("não podia"))
+    for f in ("sondar_gpu_wsl", "sondar_memoria_wsl", "verificar_integridade", "religar_wsl", "reconferir"):
+        monkeypatch.setattr(S, f, proibido)
+    monkeypatch.setattr(S.sys if hasattr(S, "sys") else __import__("sys"), "argv", ["x"])
+    assert S.main() == 0
+    e = _j.loads((tmp_path / "e.json").read_text())
+    assert (e["wsl_mudo"], e["integridade"]["boot"]) == (0, "antigo")          # saiu a pausa, o boot novo ainda será verificado
+    assert not [p for p in S.avaliar(e) if p["chave"].startswith("integridade")]

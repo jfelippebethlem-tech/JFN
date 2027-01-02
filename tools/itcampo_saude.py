@@ -46,7 +46,7 @@ ESTADO_VELHO_S = 3600          # sem passada há 1 h = sensor cego (o job roda a
 _SONDA_WIN = r"""
 $ErrorActionPreference = "SilentlyContinue"
 $os = Get-CimInstance Win32_OperatingSystem; $b = $os.LastBootUpTime; $h24 = (Get-Date).AddHours(-24)
-$o = [ordered]@{ boot = $b.ToString("yyyy-MM-dd HH:mm:ss") }
+$o = [ordered]@{ boot = $b.ToString("yyyy-MM-dd HH:mm:ss"); pausa = (Test-Path C:\JFN-Fluxo\PAUSA) }
 $o.ram_livre_gb = [math]::Round($os.FreePhysicalMemory/1MB, 1)
 $o.paginacao_gb = [math]::Round((Get-CimInstance Win32_PageFileUsage | Measure-Object AllocatedBaseSize -Sum).Sum/1024, 1)
 $o.queda_nao_limpa = [bool](Get-WinEvent -FilterHashtable @{LogName="System"; Id=41,6008; StartTime=$b} -MaxEvents 1)
@@ -105,6 +105,8 @@ def sondar() -> dict:
         d = json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
         return {"t": agora, "ok": False, "erro": type(e).__name__}
+    if d.get("pausa"):                       # alguém está trabalhando no Linux: nem chamar o wsl, que o acordaria
+        return {"t": agora, "ok": True, **d, "gpu_wsl": "nao_medido", "memoria_wsl": None}
     return {"t": agora, "ok": True, **d, "gpu_wsl": sondar_gpu_wsl(), "memoria_wsl": sondar_memoria_wsl()}
 
 
@@ -310,6 +312,8 @@ def avaliar(est: dict | None, agora: float | None = None) -> list[dict]:
                         f"(mínimo {C_LIVRE_MIN_GB}): a 0 o WSL para com erro de E/S",
                         "acao_humana": "mover do C: para o HD2 (F:) o que é grande e parado; não apagar"})
     integ = est.get("integridade") or {}
+    if est.get("pausa"):
+        return out
     if integ.get("boot") != est.get("boot"):
         out.append({"chave": "integridade:pendente", "titulo": "boot do it-campo "
                     + ("depois de QUEDA não limpa " if est.get("queda_nao_limpa") else "") + "ainda sem verificação de "
@@ -336,7 +340,10 @@ def main() -> int:
         ant = {}
     est = sondar()
     integ = est["integridade"] = ant.get("integridade")
-    if est.get("ok") and precisa_verificar(integ, est.get("boot"), forcar=a.integridade):
+    # 02/01/2027: a verificação pós-boot leu o HD2 junto com a importação do Linux (16 MB/s em vez de 65), e na 2ª passada viria o `wsl --shutdown`
+    if est.get("pausa"):
+        pass
+    elif est.get("ok") and precisa_verificar(integ, est.get("boot"), forcar=a.integridade):
         tent = (integ or {}).get("tentativas", 0) + 1 if (integ or {}).get("boot") == est.get("boot") else 1
         est["integridade"] = {"boot": est["boot"], "queda_nao_limpa": est.get("queda_nao_limpa"),
                               "tentativas": tent, **verificar_integridade()}
@@ -344,7 +351,7 @@ def main() -> int:
         seguem = reconferir(integ["falhas"])
         if seguem is not None:
             integ["falhas"] = seguem
-    est["wsl_mudo"] = ant.get("wsl_mudo", 0) + 1 if est.get("gpu_wsl") == "sem_resposta" else 0
+    est["wsl_mudo"] = 0 if est.get("pausa") else ant.get("wsl_mudo", 0) + 1 if est.get("gpu_wsl") == "sem_resposta" else 0
     est["wsl_remedio"] = ant.get("wsl_remedio") if est["wsl_mudo"] else None
     if deve_religar_wsl(est["wsl_mudo"], est["wsl_remedio"], time.time()):
         religar_wsl()
