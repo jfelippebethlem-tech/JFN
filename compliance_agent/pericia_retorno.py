@@ -70,7 +70,7 @@ ASSUNTO = {
            "mesma_medicao_em_duas_unidades", "abastecimento_valor_repetido", "parceria_parcela_sem_prova_de_execucao", "mrosc_atesto_contra_relatorio",
            "mrosc_execucao_igual_limiar", "boletim_rateado_por_igual", "despesa_estranha_ao_objeto", "mesmo_link_cobrado_duas_vezes", "memoria_de_calculo_nao_fecha",
            "marcacao_de_quadra_pela_area_cheia", "agua_cobrada_pela_media"),
-    "X7": ("abatimento_fora_da_liquidacao", "desconto_do_imr_nao_aplicado", "conta_glosada_sem_devolucao"),
+    "X7": ("multa_devolvida_a_empresa", "abatimento_fora_da_liquidacao", "desconto_do_imr_nao_aplicado", "conta_glosada_sem_devolucao"),
 }
 # sinal da unidade ou do fornecedor, não do processo: o laudo de um processo não o confirma nem desmente
 DA_UNIDADE = {"conta_da_parceria_para_a_propria_osc", "e10.c_concentracao_nicho", "e10.c_sede_fachada", "e10.p5_emergencia_recorrente", "e10.r052_pe_na_porta",

@@ -1,0 +1,20 @@
+id: multa_devolvida_a_empresa
+nome: "Multa aplicada à contratada e depois devolvida ou trocada por obrigação de fazer"
+familia: pagamento_atesto_retencoes_mrosc
+origem:
+  processo: SEI-100006/000171/2026
+  caso: "CRRC: duas multas somando R$ 17.243.255,56 trocadas por obrigações de fazer, doc 12 (124808800)"
+norma:
+  - "Lei 8.666/1993 arts. 86 e 87"
+  - "Lei 14.133/2021 art. 156"
+  - "Lei 13.140/2015 art. 32"
+sinal: >
+  Despacho, parecer, acordo ou nota do SIAFE manda devolver à empresa a multa (ou glosa) ou trocá-la por obrigação de fazer, com valor de R$ 10.000,00 ou mais. Forte: uma ordem bancária paga do processo tem esse valor. Médio: não tem.
+explicacoes_inocentes:
+  - "Multa devolvida para ser cobrada em parcelas (excluído)"
+  - "Pedido negado (excluído)"
+  - "Cláusula de contrato, multa de trânsito, parceria ou convenção (excluído)"
+  - "Recurso provido, retenção em duplicidade ou ordem judicial"
+  - "Acordo homologado com contrapartida medida"
+controle_positivo: SEI-100006/000171/2026
+controle_negativo: tests/test_padrao_multa_devolvida_a_empresa.py::test_parcelamento_da_multa_nao_e_perdao

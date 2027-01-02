@@ -8498,6 +8498,40 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.multa_devolvida_a_empresa:
+    modulo: compliance_agent/padroes/multa_devolvida_a_empresa.py
+    simbolo: varrer
+    afirma: "Multa aplicada à contratada e depois devolvida ou trocada por obrigação de fazer"
+    fonte:
+    - "data/sei_arquivo (despachos, pareceres, acordos e notas do SIAFE)"
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/multa_devolvida_a_empresa.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_multa_devolvida_a_empresa.py::test_grau_forte_quando_a_ob_paga_o_valor
+    controle_negativo: tests/test_padrao_multa_devolvida_a_empresa.py::test_parcelamento_da_multa_nao_e_perdao
+    hipoteses_inocentes:
+    - hipotese: "Multa devolvida para ser cobrada em parcelas"
+      excluida_por: compliance_agent/padroes/multa_devolvida_a_empresa.py:julgar
+    - hipotese: "Pedido negado"
+      excluida_por: compliance_agent/padroes/multa_devolvida_a_empresa.py:devolucoes
+    - hipotese: "Cláusula de contrato, multa de trânsito, parceria ou convenção"
+      excluida_por: compliance_agent/padroes/multa_devolvida_a_empresa.py:devolucoes
+    - hipotese: "Recurso provido, retenção em duplicidade ou ordem judicial"
+      excluida_por: null
+    - hipotese: "Acordo homologado com contrapartida medida"
+      excluida_por: null
+    dominio: "Processo com despacho ou nota legível (compliance_agent/padroes/multa_devolvida_a_empresa.py:_do_processo)"
+    fp_medida: null
+    estado: ativo
+    familia: pagamento_atesto_retencoes_mrosc
+    especificacao: config/padroes/multa_devolvida_a_empresa.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer
