@@ -170,6 +170,7 @@ def texto(tipos: dict[str, str], pago: dict[str, float], acesos: dict[str, set[s
     L += ["", "## 4. Limites", "", "- Um tipo por processo, na ordem: " + "; ".join(TIPOS) + ".",
           "- «Não se aplica» é juízo escrito no código (`NAO_SE_APLICA`), a confirmar pelo dono.",
           f"- «{SEM_TIPO}»: o SIGA, o empenho e os autos lidos na VM-1 não trazem a modalidade. Não é o mesmo que irregular.",
+          "- «Aditivo e renovação» só traz o processo que o SIGA cadastra como aditivo; o aditivo costuma correr no processo da própria contratação. A cobertura dele está nos pontos P3, J4 e J5 de cada tipo.",
           "- Regra calada pode ser tipo limpo, falta de texto lido ou regra que não alcança o tipo: o mapa não distingue.",
           f"- Regras acesas que falam da unidade ou do fornecedor, não do processo, e por isso fora dos pontos (S1, S3 e S6 podem ter sinal delas): {', '.join(f'`{x}`' for x in sem_ponto) or 'nenhuma'}."]
     return "\n".join(L) + "\n"

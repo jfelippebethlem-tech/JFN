@@ -56,3 +56,9 @@ def test_processo_que_paga_herda_o_tipo_do_processo_do_empenho():
       INSERT INTO doerj_tac VALUES('SEI-080001/000003/2025');""")
     t = M.classificar(con, {"080001/000004/2025"}, {"080001_000005_2025": {"mod": "12 - Adesão ao"}})
     assert {k[7:13]: v for k, v in t.items()} == {"000001": "Pregão", "000002": "Pregão", "000003": "TAC", "000004": "TAC", "000005": "Adesão a ata"}
+
+
+def test_nota_avisa_que_o_aditivo_corre_no_processo_da_contratacao():
+    """Sem o aviso, «Aditivo e renovação» com 14 processos parece falta de aditivo, e não o lugar onde ele corre."""
+    t = M.texto({}, {}, {}, set(), set(), {}, set(), {})
+    assert "aditivo costuma correr no processo da própria contratação" in t and "P3, J4 e J5" in t
