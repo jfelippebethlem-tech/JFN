@@ -9,14 +9,19 @@ mesmo erro de grafia, por R$ 8.600,00 e R$ 3.600,00 (documentos 129100968 e 1291
 SINAL, entre peças de CNPJ diferentes no mesmo processo:
   · percentual fixo ou fator constante em 5 itens ou mais;
   · preços unitários iguais, ou 40% dos valores com centavos repetidos (concorrentes de verdade: até 11%);
-  · o mesmo número de orçamento com a mesma data, que o órgão não escreve em peça dele.
+  · o mesmo número de orçamento com a mesma data, que o órgão não escreve em peça dele;
+  · 2 erros de digitação iguais ou mais, em frase que o órgão escreveu certo, e um terço dos erros da peça que tem menos (`propostas_autos.mesmos_erros`).
   forte = percentual fixo, fator constante ou dois sinais no mesmo par; medio = um sinal só, ou percentual fixo em planilha
   de postos de trabalho (o piso salarial é o mesmo, e a diferença pode ser só a dos encargos).
 FORA (por código, em `propostas_autos`): lista de preço oficial nas duas (SUS, EMOP, SINAPI); lotes diferentes; a mesma empresa em duas partes; formulário e preço do próprio edital; o que 3 ou mais empresas trazem (convenção, tabela oficial); versão refeita
 da mesma empresa; mapa montado pelo órgão; pacotes que trazem as mesmas cotações dentro; trecho igual sozinho.
-INOCENTES NÃO EXCLUÍDAS: tabela de fabricante comum; mesmo grupo econômico declarado; programa de orçamento com modelo pronto.
+INOCENTES NÃO EXCLUÍDAS: tabela de fabricante comum; mesmo grupo econômico declarado; programa de orçamento com modelo pronto; erro de uma versão
+anterior do termo de referência, corrigida depois de enviada.
 MEDIÇÃO (1º/01/2027, 42.922 pastas, 1.696 com duas propostas de CNPJ lido): 50 achados na primeira passada, 27 deles o mesmo par de laboratórios com preço
 da tabela SUS, que saiu. Conferidos nos autos: 080001/011663/2024 (83 itens a +2,98%), 100005/007407/2025 (três empresas), 040014/019624/2025.
+ITEM B3 DO DONO, medido em 02/01/2027: 240 processos da VM-1 com 2 empresas ou mais, 1.230 pares. Erros iguais: 0 acesos; os 44 pares com algum
+erro em comum eram leitura ruim da imagem ou texto do órgão, então a regra não tem acerto real medido. Mesma ordem de itens: 37 pares, quase todos na ordem do próprio
+órgão, e não entrou. Mesmos centavos com preços diferentes: 0 pares.
 IRMÃS: `concorrentes_mesma_autoria`, `concorrentes_mesmo_contato`, `cotantes_ligados`, `cotacoes_diferenca_fixa`.
 Norma: Lei 14.133/2021 art. 23; Lei 12.529/2011 art. 36, §3º, I, d; Código Penal art. 337-F.
 """

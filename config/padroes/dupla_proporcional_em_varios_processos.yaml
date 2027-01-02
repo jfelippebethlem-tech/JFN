@@ -1,0 +1,26 @@
+id: dupla_proporcional_em_varios_processos
+nome: Mesma dupla de empresas com diferença percentual fixa em várias pesquisas de preços
+familia: planejamento_pesquisa_precos
+origem:
+  processo: SEI-080007/015787/2023
+  caso: Instituto Avelar = IDESI × 1,19128 nos postos e no total, em duas pesquisas de 2023, e × 1,083 em outras duas da Fundação Saúde
+norma:
+  - Lei 14.133/2021 art. 23 (pesquisa de preços)
+  - Lei 14.133/2021 art. 155, X e XI (comportamento inidôneo e atos para frustrar a licitação)
+  - Lei 12.529/2011 art. 36, §3º, I, d (combinação em licitação)
+  - Código Penal art. 337-F (frustração do caráter competitivo)
+sinal: >
+  Prova 1: duas colunas da planilha de custos ligadas pelo mesmo fator em ao menos 3 preços unitários e metade dos itens, e o mapa do SIGA com a mesma razão entre
+  os totais de duas empresas. Forte: 3 ou mais pesquisas, ou o mesmo fator em 2. Médio: 2 com fatores diferentes. Planilha que repete os preços de outro processo não soma.
+  Prova 2: só o mapa do SIGA, quando a razão entre os totais da dupla se repete no centavo, com preços diferentes, em 2 processos ou mais. Forte: 3 ou mais totais e percentual redondo. Médio: 3 ou mais com outro fator, ou 2 com percentual redondo.
+  Lotes de uma pesquisa só, divididos em processos do mesmo órgão, são ditos assim.
+explicacoes_inocentes:
+  - "Planilha-modelo comum em que só muda uma taxa"
+  - "Grupo econômico declarado"
+  - "As duas cotações corrigidas depois pelo mesmo câmbio ou índice (um fato só)"
+  - "Revenda do mesmo fabricante com margem fixa"
+  - "Serviço de preço único × quantidade, em que o total guarda razão fixa entre quaisquer duas (excluído)"
+  - "Remédio e exame, de preço regulado (excluído)"
+  - "Correção por índice, BDI ou desconto sobre tabela oficial (excluído)"
+controle_positivo: SEI-270042/001221/2021 (23801353) e SEI-270042/001222/2021 (23808954), fator 1,25; SEI-080007/015787/2023 (60155505), fator 1,19128
+controle_negativo: SEI-270042/001237/2021 × SEI-270042/001238/2021, Bravo × Hawk, que diferem em 1 por 100 mil; SEI-080002/009949/2025 (103755540), mesma pesquisa reaproveitada

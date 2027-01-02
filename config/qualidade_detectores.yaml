@@ -5479,7 +5479,7 @@ detectores:
   padrao.propostas_gemeas:
     modulo: compliance_agent/padroes/propostas_gemeas.py
     simbolo: varrer
-    afirma: Propostas de empresas diferentes no mesmo processo com percentual fixo, mesmos preços ou mesmo número e data
+    afirma: Propostas de empresas diferentes no mesmo processo com percentual fixo, mesmos preços, mesmos erros de digitação ou mesmo número e data
     fonte:
     - data/sei_arquivo (propostas, cotações e orçamentos juntados aos autos)
     - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
@@ -5495,6 +5495,10 @@ detectores:
       excluida_por: compliance_agent/sei/propostas_autos.py:comparar
     - hipotese: Versão refeita da mesma empresa
       excluida_por: compliance_agent/sei/propostas_autos.py:_primeira
+    - hipotese: Erro de digitação que já estava no papel do órgão ou leitura ruim da imagem
+      excluida_por: compliance_agent/sei/propostas_autos.py:mesmos_erros
+    - hipotese: Erro que estava numa versão anterior do termo de referência, enviada às empresas e corrigida depois
+      excluida_por: null
     - hipotese: Tabela oficial ou convenção que três ou mais empresas trazem
       excluida_por: compliance_agent/sei/propostas_autos.py:comparar
     - hipotese: Tabela de fabricante comum
@@ -5506,6 +5510,46 @@ detectores:
     estado: ativo
     familia: planejamento_pesquisa_precos
     especificacao: config/padroes/propostas_gemeas.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
+  padrao.dupla_proporcional_em_varios_processos:
+    modulo: compliance_agent/padroes/dupla_proporcional_em_varios_processos.py
+    simbolo: varrer
+    afirma: A mesma dupla de empresas cota com diferença percentual fixa em pesquisas de preços de dois ou mais processos
+    fonte:
+    - data/sei_arquivo (mapas do SIGA e planilhas de custos juntados aos autos)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/dupla_proporcional_em_varios_processos.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_dupla_proporcional_em_varios_processos.py::test_positivo_mesmo_fator_em_dois_certames
+    controle_negativo: tests/test_padrao_dupla_proporcional_em_varios_processos.py::test_negativo_empresas_diferentes_e_precos_independentes
+    hipoteses_inocentes:
+    - hipotese: A mesma pesquisa reaproveitada em outro processo
+      excluida_por: compliance_agent/padroes/dupla_proporcional_em_varios_processos.py:_certames
+    - hipotese: Serviço de preço único multiplicado pela quantidade
+      excluida_por: compliance_agent/padroes/dupla_proporcional_em_varios_processos.py:_preco_unico
+    - hipotese: Preço de contrato, pregão ou ata de outro órgão usado como referência
+      excluida_por: compliance_agent/padroes/dupla_proporcional_em_varios_processos.py:totais_siga
+    - hipotese: Correção por índice, BDI ou desconto sobre tabela oficial
+      excluida_por: compliance_agent/padroes/dupla_proporcional_em_varios_processos.py:proporcoes
+    - hipotese: Remédio ou exame, de preço regulado por tabela pública
+      excluida_por: compliance_agent/padroes/dupla_proporcional_em_varios_processos.py:totais_siga
+    - hipotese: As duas cotações corrigidas depois pelo mesmo câmbio ou índice
+      excluida_por: null
+    - hipotese: Planilha-modelo comum em que só muda uma taxa
+      excluida_por: null
+    - hipotese: Grupo econômico declarado
+      excluida_por: null
+    dominio: 'Processo com mapa do SIGA ou planilha de custos legível (compliance_agent/padroes/dupla_proporcional_em_varios_processos.py:_do_processo)'
+    fp_medida: null
+    estado: ativo
+    familia: planejamento_pesquisa_precos
+    especificacao: config/padroes/dupla_proporcional_em_varios_processos.yaml
     tier: 3
     tier_motivo: sem_medida
     fp_ic95: null
