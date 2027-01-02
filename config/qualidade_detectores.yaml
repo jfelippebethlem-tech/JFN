@@ -8504,6 +8504,41 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.pago_acima_do_contrato:
+    modulo: compliance_agent/padroes/pago_acima_do_contrato.py
+    simbolo: varrer
+    afirma: As ordens bancárias do ano passam de doze mensalidades do contrato juntado aos autos em mais que o acréscimo que a lei admite, e não se vê termo aditivo
+    fonte:
+    - data/sei_arquivo (contratos juntados)
+    - compliance.db/ob_orcamentaria_siafe (ordens bancárias pagas)
+    - compliance.db/contrato_siafe (número de aditivos)
+    grava: data/padroes/pago_acima_do_contrato.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_pago_acima_do_contrato.py::test_positivo_evolutec_usa_o_maior_valor_escrito
+    controle_negativo: tests/test_padrao_pago_acima_do_contrato.py::test_negativo_dentro_do_acrescimo_legal_ou_abaixo_do_piso
+    hipoteses_inocentes:
+    - hipotese: Acréscimo legal de 25% e reajuste do ano
+      excluida_por: compliance_agent/padroes/pago_acima_do_contrato.py:julgar
+    - hipotese: Termo aditivo ou apostila nos autos
+      excluida_por: compliance_agent/padroes/pago_acima_do_contrato.py:_contrato_dos_autos
+    - hipotese: Dois contratos do mesmo credor no processo
+      excluida_por: compliance_agent/padroes/pago_acima_do_contrato.py:_contrato_dos_autos
+    - hipotese: Aditivo guardado no processo da contratação
+      excluida_por: null
+    - hipotese: Valor estimado, com demanda maior
+      excluida_por: null
+    dominio: 'Processo de pagamento com o contrato do credor nos autos, com valor e prazo, e sem termo aditivo ou apostila (compliance_agent/padroes/pago_acima_do_contrato.py:_contrato_dos_autos)'
+    fp_medida: null
+    estado: ativo
+    familia: aditivos_execucao_contratual
+    especificacao: config/padroes/pago_acima_do_contrato.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.medicao_acima_da_ordem_de_servico:
     modulo: compliance_agent/padroes/medicao_acima_da_ordem_de_servico.py
     simbolo: varrer

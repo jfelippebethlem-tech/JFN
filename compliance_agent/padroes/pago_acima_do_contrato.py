@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""Pago por OB num ano muito acima de doze mensalidades do contrato que está nos autos, sem termo aditivo que explique.
+
+ORIGEM: SEI-030002/000517/2026 (Degase, Evolutec): Contrato 010/2024 (122683940), R$ 2.664.390,29 em 24 meses; doze meses valem R$ 1.332.195,15 e saíram R$ 2.065.739,39 em 2026.
+E SEI-030002/000327/2025 (Degase, Ideal): Contrato 017/2023 (91007666), R$ 323.304,30 em 30 meses; R$ 1.427.460,79 pagos em 2025, onze vezes o ano do contrato.
+
+SINAL: contrato juntado aos autos do pagamento, com o CNPJ do credor, valor total e prazo em meses. Teto do ano = valor ÷ prazo × 12, com o maior valor e o menor prazo escritos.
+Acende a partir de 1,30: os 25% que a lei admite acrescer, mais folga de reajuste. Médio: 1,5 ou mais, e o SIAFE registra o mesmo contrato com zero aditivo. Fraco (a conferir): o resto.
+Nunca forte: o aditivo pode estar no processo da contratação.
+
+FORA: processo com termo aditivo ou apostila nos autos (o valor atualizado é outro: conta como INDISPONÍVEL); dois contratos do mesmo credor no processo; contrato sem valor ou prazo legível.
+
+POR QUE NÃO O SIGA-RJ: «pago acima do valor do contrato» pelo cadastro foi testado e descartado duas vezes (28/12/2026): o valor do cadastro é errado ou parcial. Aqui o teto sai do texto do
+contrato. Serviço depois do fim da vigência também ficou de fora: descartado em 31/12/2026, e a prorrogação costuma estar em outro processo.
+
+MEDIÇÃO (02/01/2027): ver `config/padroes/pago_acima_do_contrato.yaml`.
+INOCENTES: aditivo ou reajuste guardado no processo da contratação; valor estimado, com quantidade medida maior por demanda; conta do ano anterior paga no ano.
+Norma: Lei 14.133/2021, arts. 125 e 132; Lei 8.666/1993, arts. 60, parágrafo único, e 65, §1º; Lei 4.320/1964, art. 63, §2º, I (a liquidação tem por base o contrato).
+"""
+from __future__ import annotations
+
+import re
+
+from compliance_agent.padroes import _aditivos_comum as C
+from compliance_agent.padroes import dezembro_pago_em_dobro as D
+from compliance_agent.padroes._comum import con_ro, credor_publico
+from compliance_agent.reporting.intel_base import moeda
+
+ID = "pago_acima_do_contrato"
+LIMITE, ALTO = 1.30, 1.50
+PISO = 50_000.0                     # pago no ano
+_TIT_NAO = re.compile(r"minuta|extrato|publica|fisca|gest|rescis|saldo|consulta|parecer|despacho|designa|social|funcion[áa]rio|check", re.I)
+_ADITIVO = re.compile(r"aditivo|apostila", re.I)
+_TOTAL = re.compile(r"(?:pre[çc]o|valor)\s+(?:total|global)\s*(?:estimado\s*)?(?:d[oe]\s+(?:presente\s+)?contrato\s*)?(?:[ée]\s*)?(?:de\s*)?:?\s*R\$\s*([\d.]{1,15},\d{2})", re.I)
+_PRAZO = re.compile(r"(?:prazo\s+de\s+)?vig[êe]ncia[^.;]{0,80}?\b(\d{1,2})\s*\([^)]{3,40}\)\s*meses", re.I)
+
+
+def ler_contrato(texto: str, raiz: str) -> dict | None:
+    """{numero, valor, meses, teto} do contrato com o credor de CNPJ `raiz`; None = é de outra empresa, ou o valor ou o prazo não se leem. Função pura."""
+    t = re.sub(r"\s+", " ", texto)
+    valores, prazos = [C.num_br(v) for v in _TOTAL.findall(t)], [int(n) for n in _PRAZO.findall(t)]
+    if raiz not in re.sub(r"\D", "", t[:8000]) or not valores or not prazos or not min(prazos):
+        return None
+    num = C.RE_CONTRATO_NO.search(t[:8000])
+    valor, meses = max(valores), min(prazos)          # o teto mais alto que o texto admite
+    return {"numero": C.norm_contrato(num.group(1)) if num else None, "valor": valor, "meses": meses, "teto": round(valor / meses * 12, 2)}
+
+
+def julgar(pago: float, teto: float, sem_aditivo_no_siafe: bool) -> tuple[str, float] | None:
+    """(grau, pago ÷ teto do ano) ou None. Função pura."""
+    r = round(pago / teto, 2) if teto else 0
+    if r < LIMITE or pago < PISO:
+        return None
+    return ("medio" if r >= ALTO and sem_aditivo_no_siafe else "fraco"), r
+
+
+def _aditivos_no_siafe(con) -> dict[tuple[str, str], int]:
+    """{(raiz do CNPJ, contrato): maior número de aditivos registrado}."""
+    out: dict = {}
+    for nome, num, q in con.execute("SELECT nome_contratado, numero_original, qtd_aditivos FROM contrato_siafe WHERE numero_original LIKE '%/%'"):
+        if re.match(r"\d{14}\b", nome or "") and str(q or "").isdigit() and (m := re.search(r"\d{1,4}\s*/\s*\d{2,4}", num)):
+            k = (nome[:8], C.norm_contrato(m.group(0)))
+            out[k] = max(out.get(k, 0), int(q))
+    return out
+
+
+def _contrato_dos_autos(chave: str, raiz: str) -> tuple[str, dict | None, dict | None]:
+    """('ok' | 'sem_autos' | 'com_aditivo' | 'sem_contrato' | 'mais_de_um_contrato', contrato, documento)."""
+    docs = [d for d in C.documentos(C.tag_de(chave))[0] if not d.get("alheio")]
+    if not docs:
+        return "sem_autos", None, None
+    if any(_ADITIVO.search(d.get("titulo") or "") or C.eh_termo_aditivo(d) for d in docs):
+        return "com_aditivo", None, None
+    lidos = [(c, d) for d in docs if re.search(r"\bcontrato\b|\bctt\b", d.get("titulo") or "", re.I) and not _TIT_NAO.search(d["titulo"]) and d.get("caminho") and (c := ler_contrato(C.ler(d), raiz))]
+    if not lidos:
+        return "sem_contrato", None, None
+    if len({c["numero"] for c, _ in lidos}) > 1:
+        return "mais_de_um_contrato", None, None
+    return ("ok", *max(lidos, key=lambda x: x[0]["teto"]))
+
+
+def varrer(so: list[str] | None = None, limite: int | None = None) -> dict:
+    con = con_ro()
+    try:
+        grupos = D._mes_a_mes(con)
+        siafe = _aditivos_no_siafe(con)
+    finally:
+        con.close()
+    funil = dict.fromkeys(("ok", "sem_autos", "com_aditivo", "sem_contrato", "mais_de_um_contrato"), 0)
+    vistos: dict = {}
+    achados = []
+    for (p, cred, ano), obs in sorted(grupos.items()):
+        pago = round(sum(o["valor"] for o in obs), 2)
+        if pago < PISO or so is not None and C.tag_de(p) not in so or limite and len(vistos) >= limite:
+            continue
+        k = (p, cred[:8])
+        if k not in vistos:
+            vistos[k] = _contrato_dos_autos(*k)
+            funil[vistos[k][0]] += 1
+        _, c, d = vistos[k]
+        adit = siafe.get((cred[:8], c["numero"])) if c else None
+        if not c or not (j := julgar(pago, c["teto"], adit == 0)):
+            continue
+        no_siafe = "o SIAFE registra o contrato sem aditivo" if adit == 0 else f"o SIAFE registra {adit} aditivo(s), cujo valor não está aqui" if adit else "contrato não achado no SIAFE: aditivo INDISPONÍVEL"
+        achados.append(C.achado(
+            p, j[0],
+            prova=(f"doc {d['i']} ({d['titulo'][:70]}): R$ {moeda(c['valor'])} em {c['meses']} meses, ou R$ {moeda(c['teto'])} por ano; pagos R$ {moeda(pago)} em {ano}, {len(obs)} OBs, "
+                   f"{str(j[1]).replace('.', ',')} vezes; nenhum termo aditivo nos autos, e {no_siafe}"),
+            porque=("o que se pagou no ano passa de doze meses do contrato por mais que os 25% que a lei admite acrescer. A conferir: o termo aditivo ou o reajuste no processo da contratação, e a quantidade "
+                    "medida contra a estimada. Inocentes não excluídas: aditivo guardado em outro processo; valor só estimado, por demanda; conta do ano anterior paga no ano"),
+            fonte="autos (SEI) × SIAFE (ordens bancárias pagas e contratos)", ano=ano, contrato=c["numero"], valor_do_contrato=c["valor"], prazo_meses=c["meses"], teto_do_ano=c["teto"],
+            pago_no_ano=pago, acima_do_teto=round(pago - c["teto"], 2), vezes=j[1], aditivos_no_siafe=adit, credor_do_contrato=credor_publico(cred, obs[0]["nome"])))
+    return C.resultado(ID, len(vistos), {"nota": "contrato fora dos autos do pagamento e processo com aditivo não foram avaliados: INDISPONÍVEL"}, achados, funil)

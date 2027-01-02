@@ -56,7 +56,7 @@ ASSUNTO = {
     "O8": ("inss_da_nota_nao_retido", "ir_da_nota_nao_retido", "iss_declarado_retido_nao_retido", "encargo_patronal_cobrado_sem_recolher", "inss_socios", *_ENCARGO),
     "P1": ("preco_de_fonte_unica_interessada", "cotantes_ligados", "cotacoes_diferenca_fixa", "cobrado_igual_a_propria_cotacao"),
     "P2": ("item_acima_de_todas_as_cotacoes", "kit_acima_do_estimado_etp", "item_medido_acima_do_contratado", "reserva_tecnica_multiplicada", "icms_sobre_demanda_nao_usada", "custo_indevido_na_planilha_do_tac"),
-    "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "medicao_acima_da_ordem_de_servico", "execucao_acima_do_valor_antes_do_aditivo", "aditivo_absorve_outro_lote",
+    "P3": ("acrescimo_colado_no_teto", "acrescimo_medido_pelo_objeto", "medicao_acima_da_ordem_de_servico", "execucao_acima_do_valor_antes_do_aditivo", "pago_acima_do_contrato", "aditivo_absorve_outro_lote",
            "faixa_de_volume_estendida"),
     "P5": ("repactuacao_acima_da_convencao", "reajuste_pedido_fora_do_prazo", "retificacao_altera_valor"),
     "S4": ("signatario_do_orgao_e_socio", "gestor_recebe_da_osc", "diretor_socio", "atesta_e_recebe", "assina_pela_empresa", "diretor_na_escala", "inss_socios"),
