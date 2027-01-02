@@ -8934,6 +8934,42 @@ detectores:
     tier_motivo: sem_medida
     fp_ic95: null
     manchete_efetiva: false
+  padrao.emergencia_prorrogada_por_aditivo:
+    modulo: compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py
+    simbolo: varrer
+    afirma: "Contrato de emergência prorrogado além do teto"
+    fonte:
+    - compliance.db/publicacoes_doerj (extratos de contrato e de termo aditivo)
+    - compliance.db/ob_orcamentaria_siafe (valor pago no processo)
+    grava: data/padroes/emergencia_prorrogada_por_aditivo.json (via tools/padroes_varrer.py)
+    consome:
+    - compliance_agent/lex_fatos.py (padroes_do_alvo)
+    - compliance_agent/lex_parecer.py
+    manchete: false
+    controle_positivo: tests/test_padrao_emergencia_prorrogada_por_aditivo.py::test_positivo_estatal_tres_termos_passam_de_180_dias
+    controle_negativo: tests/test_padrao_emergencia_prorrogada_por_aditivo.py::test_negativos_do_contrato
+    hipoteses_inocentes:
+    - hipotese: "Contratação com licitação, cujo extrato cita emergência"
+      excluida_por: compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py:emergencial
+    - hipotese: "Prorrogação dentro de um ano na Lei 14.133"
+      excluida_por: compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py:ler
+    - hipotese: "Outro contrato de mesmo número"
+      excluida_por: compliance_agent/padroes/_extrato_doe.py:mesmo_contrato
+    - hipotese: "Fato superveniente e excepcional que impediu a conclusão"
+      excluida_por: null
+    - hipotese: "Obra suspensa com devolução do prazo"
+      excluida_por: null
+    - hipotese: "Licitação parada por decisão de terceiro"
+      excluida_por: null
+    dominio: "Extrato de contrato emergencial no Diário Oficial do Estado com lei e prazo escritos (compliance_agent/padroes/emergencia_prorrogada_por_aditivo.py:ler)"
+    fp_medida: null
+    estado: ativo
+    familia: carona_adesao_contratacao_direta
+    especificacao: config/padroes/emergencia_prorrogada_por_aditivo.yaml
+    tier: 3
+    tier_motivo: sem_medida
+    fp_ic95: null
+    manchete_efetiva: false
   padrao.aditivo_grande_no_primeiro_ano:
     modulo: compliance_agent/padroes/aditivo_grande_no_primeiro_ano.py
     simbolo: varrer
